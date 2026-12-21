@@ -360,6 +360,8 @@ export default defineLesson({
         prompt:
           "Rewrite all four chords, C F G C, three notes each, over the given bass. Keep each shared note in the same voice. Move every other note three half steps at most. Try writing the voices as Oak hears them, lowest to highest. The last C leads back into the first too.",
         skills: [{ skill: "C05", w: 1 }],
+        // Review finding D-02: the gate seeds the written review of hand voice leading (fam.chd.voice-lead).
+        srs: [{ family: "fam.chd.voice-lead", mode: "seed" }],
         code: { starter: GATE_STARTER },
         reference: { solutions: [HOOK], bars: 4 },
         matcher: GATE_MATCHER,

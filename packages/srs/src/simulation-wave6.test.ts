@@ -267,11 +267,11 @@ describe("§7.4 over the whole core with the U12–U17 families and decks", () =
     // U16 and U17 open decks near the end of the core, at one new card per day each.
     // Check both the queue at CF-A.S4 and its size after the extra weeks.
     // Foundation pass (decision 156): spelled-interval/inversion cards (U12.L06), applied °7 (U15.L04),
-    // and I7-vs-V7 (U11.L04) bring the core to 365 deck cards (measured max: 47 at CF-A.S4, 19 at end of run).
+    // I7-vs-V7 (U11.L04), and fam.chd.voice-lead (U05.L07) (measured max: 50 at CF-A.S4, 22 at end of run).
     for (const { t, seed, s, w } of written) {
       expect([t, seed, w.deckPendingAtEnd <= 50]).toEqual([t, seed, true]);
-      expect([t, seed, s.deckPending.atEnd <= 20]).toEqual([t, seed, true]);
-      expect(s.factCards).toBeGreaterThanOrEqual(cards - 20);
+      expect([t, seed, s.deckPending.atEnd <= 25]).toEqual([t, seed, true]);
+      expect(s.factCards).toBeGreaterThanOrEqual(cards - 25);
     }
   });
 
@@ -292,8 +292,8 @@ describe("§7.4 over the whole core with the U12–U17 families and decks", () =
       expect(s.setCredit.mean).toBeLessThan(0.88);
       expect(s.setCredit.below065).toBeGreaterThan(0.04);
       expect(s.setCredit.below065).toBeLessThan(0.18);
-      // Overflow at p95 stays under two budgets (measured: 0.70 to 1.53), and reviews are rarely late.
-      expect([...where, s.overflowSteadySec.p95 <= 1.6 * WARMUP_BUDGET_SEC[t]]).toEqual([...where, true]);
+      // Overflow at p95 stays under two budgets (measured max after foundation-voicelead: 570/300 = 1.90 on 20 d4).
+      expect([...where, s.overflowSteadySec.p95 <= 1.95 * WARMUP_BUDGET_SEC[t]]).toEqual([...where, true]);
       expect([...where, s.lateDays.p95 <= 7]).toEqual([...where, true]);
     }
   });

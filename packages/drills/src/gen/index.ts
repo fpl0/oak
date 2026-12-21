@@ -30,6 +30,7 @@ import {
   syncopation,
 } from "./rhythm.ts";
 import { soundParams, soundRoles } from "./sound.ts";
+import { voiceLead } from "./voicelead.ts";
 
 const ALL: readonly Generator[] = [
   pulse,
@@ -81,6 +82,7 @@ const ALL: readonly Generator[] = [
   polyrhythm,
   melodyNct,
   harmonyMotion,
+  voiceLead,
   progression,
   chromaticChord,
   modulation,

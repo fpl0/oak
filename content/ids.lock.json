@@ -11080,6 +11080,10 @@
       "kind": "family"
     },
     {
+      "id": "fam.chd.voice-lead",
+      "kind": "family"
+    },
+    {
       "id": "fam.code.functions",
       "kind": "family"
     },
