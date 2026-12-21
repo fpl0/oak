@@ -206,6 +206,8 @@ export interface WorkbenchProps {
   /** Initial (clean) code. A later change of this prop replaces the editor text. */
   code: string;
   lessonCtx: LessonCtx;
+  /** The creator helper realm used for analysis of a walkthrough sketch. */
+  prelude?: string;
   lint: LintContext;
   /** Display only. The editor, save and lint contexts keep the actual course unlocks. */
   displayTools?: ReadonlySet<string>;
@@ -603,6 +605,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const jazzGlyphs =
     props.source !== null && unlockedSet.has(JAZZ_GLYPHS_TOOL) && (!jazzPreview || previewJazz);
   const analysis = useAnalysis(grader, code, {
+    ...(props.prelude === undefined ? {} : { prelude: props.prelude }),
     bandHeard,
     bars: loopBars,
     defaultBpm: props.lessonCtx.defaultBpm,

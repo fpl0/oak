@@ -374,6 +374,7 @@ export class LessonContextAdapter implements LessonContextPort {
     private readonly songs?: LessonSongPort,
     /** Adaptive learning: top confusion pairs for debriefs and practice help; absent: omitted. */
     private readonly confusions?: ConfusionLookupPort,
+    private readonly walkthroughFile?: (id: string, path: string) => Promise<string | null>,
   ) {}
 
   editorBpm(code: string, meter: string): number | null {
@@ -533,8 +534,27 @@ export class LessonContextAdapter implements LessonContextPort {
         const version = sketch ? this.repos.sketches.version(sketch.id, sketch.currentVersion) : null;
         return open(sketch?.title ?? null, musicOf(version));
       }
-      case "walkthrough":
-        return open(this.content.walkthrough(ref.subjectId)?.title ?? null);
+      case "walkthrough": {
+        const def = this.content.walkthrough(ref.subjectId);
+        if (!def) return open(null);
+        const progress = this.repos.walkthroughs.progress(def.id);
+        const step = def.steps.find((s) => s.n === progress?.step) ?? def.steps[0];
+        if (!step) return open(def.title);
+        const code = (await this.walkthroughFile?.(def.id, step.file)) ?? null;
+        return open(def.title, {
+          walkthrough: {
+            title: def.title,
+            creator: def.creator,
+            step: step.n,
+            totalSteps: def.steps.length,
+            stepTitle: step.title,
+            chapterTitle: def.chapters[step.chapter]?.title ?? "",
+            note: step.note,
+            code,
+            helperNames: def.helper?.names ?? [],
+          },
+        });
+      }
       case "general": {
         if (ref.subjectId === "practice") {
           const pairs = (this.confusions?.top() ?? []).slice(0, 2);

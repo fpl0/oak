@@ -10,7 +10,8 @@ import type { TodayState } from "../today-model.ts";
 export type StudioOffer =
   | { kind: "just-play"; toolId: string }
   | { kind: "band-style"; flavour: FlavourId }
-  | { kind: "outside-lane" };
+  | { kind: "outside-lane" }
+  | { kind: "walkthrough"; id: string; resume: boolean };
 
 /** Oak's call of a light day: today's session is done, a light session, a review day, or the edge of the course. */
 export const LIGHT_DAY_STATES: readonly TodayState[] = ["done", "light", "review", "edge"];
@@ -44,9 +45,11 @@ const recent = (at: string | null, day: string): boolean =>
 
 /**
  * Today's Studio offers, in order: at most one "Just play" (a tool, or a Band style) on a light day, then "Outside
- * your lane" when it is due. Never on the first run or while a session is open.
+ * your lane" when it is due. These wait on the first run and while a session is open. A fetched, open
+ * walkthrough can resume on any day; a new one joins only on a light day.
  */
 export function studioOffers(o: {
+  walkthroughs: { id: string; open: boolean; fetched: boolean; inProgress: boolean; finished: boolean }[];
   state: TodayState;
   day: string;
   /** Unlocked tools with a live demo, in a stable order. */
@@ -58,8 +61,15 @@ export function studioOffers(o: {
   /** When "Not now" was last chosen on "Outside your lane", or `null`. */
   outsideDismissedAt: string | null;
 }): StudioOffer[] {
-  if (o.state === "first-run" || o.state === "in-session") return [];
   const out: StudioOffer[] = [];
+  const available = o.walkthroughs.filter((w) => w.open && w.fetched);
+  const resume = available.find((w) => w.inProgress && !w.finished);
+  const fresh = LIGHT_DAY_STATES.includes(o.state)
+    ? available.find((w) => !w.inProgress && !w.finished)
+    : undefined;
+  const walk = resume ?? fresh;
+  if (walk) out.push({ kind: "walkthrough", id: walk.id, resume: !!resume });
+  if (o.state === "first-run" || o.state === "in-session") return out;
   if (LIGHT_DAY_STATES.includes(o.state)) {
     const unused = STUDIO_FLAVOURS.find((f) => !o.usedFlavours.has(f.id));
     if (unused && daySeed(o.day, BAND_STYLE_EVERY) === 0)
@@ -77,6 +87,8 @@ export function studioOffers(o: {
 /** Every string of the offers (descriptive: studio-offers.test.ts). */
 export const STUDIO_OFFER_WORDS = {
   label: "Studio, if you like",
+  walkthroughResume: (title: string) => `Continue the walkthrough: ${title}`,
+  walkthroughNew: (title: string, creator: string) => `A walkthrough is open: ${title}, by ${creator}`,
   justPlay: (tool: string) =>
     `Just play: try ${tool} with nothing riding on it. Keep it only if you like it.`,
   openTool: "Open it",

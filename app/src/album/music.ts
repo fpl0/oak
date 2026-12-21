@@ -44,6 +44,7 @@ export async function musicOf(
     Partial<Pick<SketchVersion, "analysis" | "bpm">>,
   flavour: FlavourId | null,
   signal?: AbortSignal,
+  prelude?: string,
 ): Promise<CoverMusic | null> {
   if (v.flags.reviewBeforeRun) return null;
   checkAborted(signal);
@@ -51,7 +52,17 @@ export async function musicOf(
   const host = await graderHost();
   checkAborted(signal);
   const plan = coverQueryBars(v.code, v.analysis?.bars);
-  let ev = await host.analyze(v.code, { mode: "capstone", bars: plan.bars, lint: null, meter }, signal);
+  let ev = await host.analyze(
+    v.code,
+    {
+      mode: "capstone",
+      bars: plan.bars,
+      lint: null,
+      meter,
+      ...(prelude === undefined ? {} : { prelude }),
+    },
+    signal,
+  );
   checkAborted(signal);
   if (!ev.ok) return null;
   let full = normalize(atEditorTempo(ev, meter, v.bpm ?? v.analysis?.bpm), { meter });
@@ -62,7 +73,17 @@ export async function musicOf(
       : pieceBars(v.code, full.all, plan.bars);
   // If a short probe didn't repeat inside half its window, widen to the full capstone cap so no long loop is clipped.
   if (!plan.exact && bars > PROBE_BARS / 2) {
-    ev = await host.analyze(v.code, { mode: "capstone", bars: MAX_CAPSTONE_BARS, lint: null, meter }, signal);
+    ev = await host.analyze(
+      v.code,
+      {
+        mode: "capstone",
+        bars: MAX_CAPSTONE_BARS,
+        lint: null,
+        meter,
+        ...(prelude === undefined ? {} : { prelude }),
+      },
+      signal,
+    );
     checkAborted(signal);
     if (!ev.ok) return null;
     full = normalize(atEditorTempo(ev, meter, v.bpm ?? v.analysis?.bpm), { meter });
@@ -120,6 +141,7 @@ function writeCoverCache(key: string, music: CoverMusic | null): void {
 export function useCoverMusic(
   ref: { sketchId: string; sketchVersion: number } | null,
   flavour: FlavourId | null,
+  prelude?: string,
 ) {
   const sketch = useQuery({
     ...apiQuery("sketches.get", { params: { id: ref?.sketchId ?? "none" } }),
@@ -139,13 +161,14 @@ export function useCoverMusic(
       ref?.sketchVersion,
       flavour,
       version?.flags.reviewBeforeRun,
+      ...(prelude === undefined ? [] : [prelude]),
     ] as const,
     queryFn: async ({ signal }) => {
       if (cacheKey) {
         const hit = readCoverCache(cacheKey);
         if (hit) return hit;
       }
-      const computed = await musicOf(version as SketchVersion, flavour, signal);
+      const computed = await musicOf(version as SketchVersion, flavour, signal, prelude);
       if (cacheKey && computed) writeCoverCache(cacheKey, computed);
       return computed;
     },

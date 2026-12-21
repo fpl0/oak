@@ -73,7 +73,10 @@ export async function prepareTurn(
   const day = learnerDay(ports.clock.now(), ports.clock.timeZone());
   const key = conversationKey(thread, kind, day);
 
-  const lessonId = request.lessonId ?? (thread.subjectKind === "lesson" ? thread.subjectId : undefined);
+  const lessonId =
+    thread.subjectKind === "walkthrough"
+      ? undefined
+      : (request.lessonId ?? (thread.subjectKind === "lesson" ? thread.subjectId : undefined));
   let lesson: LessonSource | null = null;
   let step: StepSource | null = null;
   let stepState: StepState | null = null;

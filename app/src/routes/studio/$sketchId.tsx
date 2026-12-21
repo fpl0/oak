@@ -1,9 +1,9 @@
 // /studio/$sketchId (ux §2.3): one sketch in the full Workbench. The page lives in app/src/studio.
 import { createFileRoute } from "@tanstack/react-router";
 import { useSketch } from "../../lib/queries.ts";
-import { SketchEditor } from "../../studio/SketchEditor.tsx";
 import { Page } from "../../ui/kit/basics.tsx";
 import { LoadingState, QueryView } from "../../ui/kit/QueryState.tsx";
+import { WalkthroughSketchEditor } from "../../walkthrough/WalkthroughSketchEditor.tsx";
 
 export const Route = createFileRoute("/studio/$sketchId")({ component: SketchRoute });
 
@@ -19,7 +19,7 @@ function SketchRoute() {
         </Page>
       }
     >
-      {(s) => <SketchEditor key={s.id} sketch={s} />}
+      {(s) => <WalkthroughSketchEditor key={s.id} sketch={s} />}
     </QueryView>
   );
 }

@@ -11,8 +11,10 @@ import { ArrowRight, Check, ChevronDown, Download, Lock, Pause, Pencil, Play, X 
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import "./cover.css";
 import { useCapstoneContent } from "../capstone/content.ts";
+import { exportErrorText } from "../capstone/export.ts";
 import { displayLiner } from "../capstone/liner-theory.ts";
 import { ProjectStep } from "../goals/GoalGlance.tsx";
+import { callApi } from "../lib/api.ts";
 import { FLAVOUR_LABEL, formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/nav.ts";
 import {
@@ -45,6 +47,7 @@ import { Chip, Page, Skeleton } from "../ui/kit/basics.tsx";
 import { InlineCodeText } from "../ui/kit/InlineCodeText.tsx";
 import { ErrorState } from "../ui/kit/QueryState.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
+import { renderWalkthroughTrack, WalkthroughFilesError } from "../walkthrough/album-render.ts";
 import { claimAlbumAudio } from "./audio-claim.ts";
 import firstPressing from "./first-pressing.webp";
 import {
@@ -148,6 +151,23 @@ export function AlbumPage() {
   const qc = useQueryClient();
   const audio = useRef<HTMLAudioElement | null>(null);
   const loadingSrc = useRef(false);
+  const renderAbort = useRef<AbortController | null>(null);
+  const renderAudio = useRef<HTMLAudioElement | null>(null);
+  const renderUrl = useRef<string | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const disposeRender = () => {
+    renderAbort.current?.abort();
+    renderAbort.current = null;
+    if (renderUrl.current) URL.revokeObjectURL(renderUrl.current);
+    renderUrl.current = null;
+  };
+  useEffect(
+    () => () => {
+      renderAudio.current?.pause();
+      disposeRender();
+    },
+    [],
+  );
   const releaseClaim = useRef<(() => void) | null>(null);
   const release = () => {
     releaseClaim.current?.();
@@ -193,6 +213,8 @@ export function AlbumPage() {
   }, [playing, rendered.playing, rendered.error]);
   const play = (p: Playing | null) => {
     rendered.stop();
+    disposeRender();
+    setRenderError(null);
     const request = ++generation.current;
     const el = audio.current;
     const was = playing;
@@ -231,6 +253,37 @@ export function AlbumPage() {
     if (!el) return;
     pauseOtherAudio(el);
     loadingSrc.current = true;
+    const walkthroughId = tracks.find((t) => t.id === p.trackId)?.walkthroughId;
+    if (walkthroughId) {
+      renderAudio.current = el;
+      el.pause();
+      const ctrl = new AbortController();
+      renderAbort.current = ctrl;
+      let claim: (() => void) | null = null;
+      void (async () => {
+        const source = await callApi("album.source", { params: { id: p.trackId, v: String(p.version) } });
+        ctrl.signal.throwIfAborted();
+        const piece = await renderWalkthroughTrack(walkthroughId, source, { signal: ctrl.signal });
+        ctrl.signal.throwIfAborted();
+        if (request !== generation.current) return;
+        renderUrl.current = URL.createObjectURL(piece.wavBlob());
+        el.src = renderUrl.current;
+        claim = claimAlbumAudio("album:page", p.title ?? "Album", stopAudio);
+        releaseClaim.current = claim;
+        await el.play();
+        if (renderAbort.current === ctrl) renderAbort.current = null;
+        loadingSrc.current = false;
+      })().catch((e) => {
+        loadingSrc.current = false;
+        if (claim && releaseClaim.current === claim) release();
+        if (!ctrl.signal.aborted && request === generation.current) {
+          setRenderError(e instanceof WalkthroughFilesError ? e.message : exportErrorText(e));
+          setPlaying(null);
+          queue.current = [];
+        }
+      });
+      return;
+    }
     el.src = albumAudioUrl(p.trackId, p.version);
     loadingSrc.current = false;
     const claim = claimAlbumAudio("album:page", p.title ?? "Album", stopAudio);
@@ -335,7 +388,9 @@ export function AlbumPage() {
       const v = d?.versions.find((x) => x.version === t.currentVersion);
       const live = liveCuts.get(t.id);
       if (v && live) return [{ trackId: t.id, version: v.version, title: t.title, live }];
-      return v?.hasAudio ? [{ trackId: t.id, version: v.version, title: t.title }] : [];
+      return v && (v.hasAudio || t.walkthroughId)
+        ? [{ trackId: t.id, version: v.version, title: t.title }]
+        : [];
     }),
     ...songRows.map(({ track, release }) => ({
       trackId: track.id,
@@ -360,13 +415,21 @@ export function AlbumPage() {
 
   return (
     <Page className="@container">
+      {renderError && <p role="alert">{renderError}</p>}
       {/* biome-ignore lint/a11y/useMediaCaption: instrumental recordings of the learner's own pieces. */}
       <audio
         ref={audioRef}
         onEnded={advance}
         onPause={() => {
           // A song of the queue plays on the song player, which pauses this element when it starts.
-          if (loadingSrc.current || audio.current?.ended || playing?.song || playing?.live) return;
+          if (
+            loadingSrc.current ||
+            audio.current?.ended ||
+            playing?.song ||
+            playing?.live ||
+            (renderAbort.current && !renderAbort.current.signal.aborted)
+          )
+            return;
           if (playing && audio.current?.paused) {
             release();
             queue.current = [];
@@ -943,7 +1006,7 @@ function SlotRow({
           <span className="hidden w-14 text-right text-sm text-text-3 tabular-nums @[34rem]:block">
             {v?.durationS ? trackDuration(v.durationS) : ""}
           </span>
-          {v && (v.hasAudio || live) ? (
+          {v && (v.hasAudio || live || t.walkthroughId) ? (
             <Button
               size="sm"
               variant={isPlaying ? "primary" : "secondary"}

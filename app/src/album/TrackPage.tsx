@@ -74,6 +74,7 @@ import { useWorkbenchServices } from "../workbench/services.tsx";
 import { Workbench } from "../workbench/Workbench.tsx";
 import { releaseTags } from "./model.ts";
 import "../workbench/index.ts";
+import { walkthroughs } from "../../../content/walkthroughs/index.ts";
 import { sideLabel } from "../capstone/Ceremony.tsx";
 import { LINER_MAX_WORDS, wordCount } from "../capstone/liner.ts";
 import { displayLiner, linerTags } from "../capstone/liner-theory.ts";
@@ -96,6 +97,10 @@ import { performanceLabel } from "../studio/b-side.ts";
 import { savedScore } from "../studio/compare-passage.ts";
 import { bandReached } from "../studio/model.ts";
 import { StudioFinalListen } from "../studio/StudioFinalListen.tsx";
+import { walkthroughFilesMessage } from "../walkthrough/album-render.ts";
+import { WORDS as WALKTHROUGH_WORDS } from "../walkthrough/compare.ts";
+import { useWalkthroughs } from "../walkthrough/queries.ts";
+import { getWalkthroughPrelude, useWalkthroughScope } from "../walkthrough/use-scope.ts";
 import { LinerNotes } from "./AlbumPage.tsx";
 import { claimAlbumAudio } from "./audio-claim.ts";
 import { ExportButton } from "./ExportButton.tsx";
@@ -113,6 +118,7 @@ import { useCoverMusic } from "./music.ts";
 import { announcePlacement, SHELF_COPY } from "./ShelfDrawer.tsx";
 import { pauseOtherAudio } from "./SideARecord.tsx";
 import { useAlbumPatchTrack } from "./shelf-queries.ts";
+import { WalkthroughTrackPlayer } from "./WalkthroughTrackPlayer.tsx";
 
 export function TrackPage({ trackId, v }: { trackId: string; v: number | undefined }) {
   const track = useAlbumTrack(trackId);
@@ -381,10 +387,18 @@ function Track({
                 </Link>
               </div>
             )}
+            {t.walkthroughId && (
+              <WalkthroughTrackPlayer
+                key={`${t.id}:${version.version}`}
+                trackId={t.id}
+                version={version.version}
+                walkthroughId={t.walkthroughId}
+              />
+            )}
             {(version.hasAudio || version.takes?.some((x) => x.missing)) && (
               <Listen key={`${t.id}-${version.version}`} track={t} version={version} />
             )}
-            {version.hasAudio || songRelease ? null : bside &&
+            {version.hasAudio || songRelease || t.walkthroughId ? null : bside &&
               music &&
               source &&
               !source.band?.song &&
@@ -435,6 +449,7 @@ function Track({
                 capstoneId={t.capstoneId}
                 song={songRelease !== null}
                 pickupStart={pad}
+                walkthroughId={t.walkthroughId}
               />
             )}
           </section>
@@ -1115,7 +1130,7 @@ function CodeSection({
               </pre>
             </Callout>
           ) : (
-            <LiveCode
+            <VersionLiveCode
               key={`${track.id}-${version.version}`}
               track={track}
               version={version}
@@ -1134,19 +1149,51 @@ function CodeSection({
 const BROKEN_VERSION_TEXT =
   "Its code stops at the error shown below, so it can't be played or recorded here. The cover, the liner notes and any recording stay as they are. To hear it again, use Revise: fix the code and release a new version.";
 
-function LiveCode({
-  track,
-  version,
-  code,
-  meter,
-  onModel,
-}: {
+interface LiveCodeProps {
   track: AlbumTrackDetail;
   version: AlbumTrackVersion;
   code: string;
   meter: MeterId;
   onModel(m: WorkbenchModel): void;
-}) {
+  prelude?: string;
+  extraNames?: string[];
+}
+
+function VersionLiveCode(props: LiveCodeProps) {
+  return props.track.walkthroughId ? (
+    <WalkthroughLiveCode {...props} walkthroughId={props.track.walkthroughId} />
+  ) : (
+    <LiveCode {...props} />
+  );
+}
+
+function WalkthroughLiveCode({ walkthroughId, ...props }: LiveCodeProps & { walkthroughId: string }) {
+  const list = useWalkthroughs();
+  const def = walkthroughs.find((w) => w.id === walkthroughId);
+  const status = list.data?.find((w) => w.id === walkthroughId);
+  const scope = useWalkthroughScope(status?.fetched && def ? def : null);
+  if (list.isPending) return <p role="status">{WALKTHROUGH_WORDS.loading}</p>;
+  if (list.isError) return <p role="alert">{WALKTHROUGH_WORDS.loadError}</p>;
+  if (!def || !status?.fetched) return <p role="alert">{walkthroughFilesMessage(walkthroughId)}</p>;
+  if (scope !== "ready")
+    return (
+      <p role="status">
+        {scope === "loading"
+          ? WALKTHROUGH_WORDS.readying
+          : `${scope.error} ${walkthroughFilesMessage(walkthroughId)}`}
+      </p>
+    );
+  const prelude = getWalkthroughPrelude(def);
+  return (
+    <LiveCode
+      {...props}
+      extraNames={def.helper?.names ?? []}
+      {...(prelude === undefined ? {} : { prelude })}
+    />
+  );
+}
+
+function LiveCode({ track, version, code, meter, onModel, prelude, extraNames }: LiveCodeProps) {
   const { oak } = useWorkbenchServices();
   const put = useAlbumPutAudio();
   const addTake = useAlbumAddTake();
@@ -1154,7 +1201,11 @@ function LiveCode({
     music,
     pending,
     version: source,
-  } = useCoverMusic({ sketchId: version.sketchId, sketchVersion: version.sketchVersion }, track.flavour);
+  } = useCoverMusic(
+    { sketchId: version.sketchId, sketchVersion: version.sketchVersion },
+    track.flavour,
+    prelude,
+  );
   const guide = useMemo(
     () => countedMeter(meter, source?.analysis?.countGrouping),
     [meter, source?.analysis?.countGrouping],
@@ -1315,7 +1366,15 @@ function LiveCode({
           loopBars: Math.max(1, Math.min(64, bars)),
           ...(pad && { pickupStart: pad }),
         }}
-        lint={{ profile: "studio", unlocked: new Set(), allowPreview: true, meter, key: null }}
+        {...(prelude === undefined ? {} : { prelude })}
+        lint={{
+          profile: "studio",
+          unlocked: new Set(),
+          allowPreview: true,
+          meter,
+          key: null,
+          ...(extraNames === undefined ? {} : { extraNames }),
+        }}
         views={["roll", "staff"]}
         band={band}
         onModel={onModel}

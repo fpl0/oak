@@ -1842,6 +1842,7 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
                 code={seed.code}
                 lessonCtx={lessonCtx}
                 pickup={pickup ?? null}
+                {...(prelude === undefined ? {} : { prelude })}
                 lint={lintCtx}
                 lenses={lenses}
                 displayTools={displayTools}

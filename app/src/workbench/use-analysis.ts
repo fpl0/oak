@@ -14,6 +14,7 @@ import { atEditorTempo } from "../lib/meter.ts";
 import { buildModel, type WorkbenchModel } from "./model.ts";
 
 export interface AnalysisOptions {
+  prelude?: string;
   bars: number;
   meter: MeterId;
   guideMeter?: MeterSpec;
@@ -68,8 +69,8 @@ export function useAnalysis(
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRunRef = useRef<{ code: string; shape: string } | null>(null);
 
-  const lintKey = `${opts.lint.profile}|${opts.lint.allowPreview}|${[...opts.lint.unlocked].sort().join(",")}`;
-  const shape = `${opts.bars}|${opts.meter}:${opts.guideMeter?.grouping.join("+") ?? ""}|${opts.defaultBpm}|${opts.key?.tonic}:${opts.key?.mode}|${opts.band?.code ?? ""}:${opts.band?.tracks.join("+") ?? ""}|${opts.band?.song ? songShape(opts.band.song) : ""}|${opts.staff}|${opts.staffLabels}|${opts.pickup ? opts.pickup.units.join("/") : ""}|${opts.swing ? `${opts.swing.subdivision}:${opts.swing.amount}` : ""}|${opts.bandHeard?.join("+") ?? "*"}|${opts.chordStyle ?? ""}|${lintKey}`;
+  const lintKey = `${opts.lint.profile}|${opts.lint.allowPreview}|${JSON.stringify("extraNames" in opts.lint ? opts.lint.extraNames : [])}|${[...opts.lint.unlocked].sort().join(",")}`;
+  const shape = `${opts.bars}|${opts.meter}:${opts.guideMeter?.grouping.join("+") ?? ""}|${opts.defaultBpm}|${opts.key?.tonic}:${opts.key?.mode}|${opts.band?.code ?? ""}:${opts.band?.tracks.join("+") ?? ""}|${opts.band?.song ? songShape(opts.band.song) : ""}|${opts.staff}|${opts.staffLabels}|${opts.pickup ? opts.pickup.units.join("/") : ""}|${opts.swing ? `${opts.swing.subdivision}:${opts.swing.amount}` : ""}|${opts.bandHeard?.join("+") ?? "*"}|${opts.chordStyle ?? ""}|${lintKey}|${opts.prelude ?? ""}`;
   const shapeRef = useRef(shape);
   shapeRef.current = shape;
 
@@ -93,6 +94,7 @@ export function useAnalysis(
       setState((s) => ({ ...s, pending: true }));
       const evalOpts = {
         mode: "lesson" as const,
+        ...(o.prelude === undefined ? {} : { prelude: o.prelude }),
         bars: o.bars,
         lint: o.lint,
         meter: o.meter,

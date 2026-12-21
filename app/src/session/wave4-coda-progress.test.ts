@@ -11,6 +11,7 @@ import { albumWindow, ladderRungs, ledgerNow, sourceRank, sourceUnit } from "./p
 
 const track: AlbumTrack = {
   id: "trk_c2",
+  walkthroughId: null,
   capstoneId: "C2" as never,
   sketchId: null,
   side: "A",

@@ -31,6 +31,7 @@ const base = (state: TodayState, day: string, over: Partial<Parameters<typeof st
   state,
   day,
   playableTools: TOOLS,
+  walkthroughs: [],
   usedFlavours: new Set(["flavour.pop", "flavour.jazz-soul"]),
   lastOutside: dayBefore(day, 3),
   outsideDismissedAt: null,
@@ -123,7 +124,7 @@ describe("Outside your lane", () => {
 describe("words", () => {
   test("every string only describes", () => {
     for (const [k, v] of Object.entries(STUDIO_OFFER_WORDS)) {
-      const text = typeof v === "function" ? v("Jazz-soul") : v;
+      const text = typeof v === "function" ? v("Jazz-soul", "Oak") : v;
       expect({ k, ok: isDescriptive(text) }).toEqual({ k, ok: true });
     }
     expect(STUDIO_OFFER_WORDS.justPlay(".rev()")).toStartWith("Just play: try .rev()");
@@ -137,4 +138,44 @@ test("X24 AC24: Today offers a style the learner would never play", () => {
   for (const value of Object.values(STUDIO_OFFER_WORDS)) {
     if (typeof value === "string") expect(value).not.toContain("usually skip");
   }
+});
+
+const walk = (id: string, over = {}) => ({
+  id,
+  open: true,
+  fetched: true,
+  inProgress: false,
+  finished: false,
+  ...over,
+});
+describe("walkthrough offers", () => {
+  const only = (state: TodayState, walkthroughs: ReturnType<typeof walk>[]) =>
+    studioOffers(base(state, "2026-11-25", { walkthroughs })).filter((o) => o.kind === "walkthrough");
+  test("first resume beats new, on every day", () => {
+    for (const state of ["normal", "done", "first-run", "in-session"] as const)
+      expect(
+        only(state, [walk("new"), walk("resume", { inProgress: true }), walk("later", { inProgress: true })]),
+      ).toEqual([{ kind: "walkthrough", id: "resume", resume: true }]);
+  });
+  test("new only on light days; finished is never new", () => {
+    for (const state of LIGHT_DAY_STATES)
+      expect(only(state, [walk("finished", { finished: true }), walk("new")])).toEqual([
+        { kind: "walkthrough", id: "new", resume: false },
+      ]);
+    expect(only("normal", [walk("new")])).toEqual([]);
+  });
+  test("open and fetched are required for new and resume", () => {
+    for (const inProgress of [false, true]) {
+      expect(only("done", [walk("missing", { fetched: false, inProgress })])).toEqual([]);
+      expect(only("done", [walk("locked", { open: false, inProgress })])).toEqual([]);
+    }
+  });
+  test("exact copy is descriptive", () => {
+    const resume = STUDIO_OFFER_WORDS.walkthroughResume("A loop");
+    const fresh = STUDIO_OFFER_WORDS.walkthroughNew("A loop", "Oak");
+    expect(resume).toBe("Continue the walkthrough: A loop");
+    expect(fresh).toBe("A walkthrough is open: A loop, by Oak");
+    expect(isDescriptive(resume)).toBe(true);
+    expect(isDescriptive(fresh)).toBe(true);
+  });
 });

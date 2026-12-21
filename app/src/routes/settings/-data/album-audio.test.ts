@@ -9,6 +9,7 @@ const track = (
   currentVersion: number,
 ): AlbumTrack => ({
   id,
+  walkthroughId: null,
   capstoneId: null,
   sketchId: null,
   side,
