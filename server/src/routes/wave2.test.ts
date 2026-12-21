@@ -138,6 +138,15 @@ describe("onboarding", () => {
       skipped: ["headphones"],
       firstEdit: 4,
     });
+    // A full-state snapshot (`replace: true`) can opt back into setup or reopen mic steps.
+    const reopened = await h.json<OnboardingState>("PUT", "/api/onboarding", {
+      step: "tutor",
+      completed: ["welcome", "loop", "edit"],
+      skipped: [],
+      replace: true,
+    });
+    expect(reopened.body.completed).toEqual(["welcome", "loop", "edit"]);
+    expect(reopened.body.skipped).toEqual([]);
     expect((await h.json("PUT", "/api/onboarding", { sketchId: "sk_nope" })).status).toBe(404);
     expect((await h.json("PUT", "/api/onboarding", { step: "nope" })).status).toBe(400);
     const sk = await sketch("U00.L01");

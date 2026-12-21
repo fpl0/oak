@@ -145,7 +145,7 @@ test("four and eight bass slots cover every sounding root, approach, fifth and o
       lengths.add(ds.length);
     }
     expect(lengths).toEqual(new Set([4, 8]));
-    expect(ex.prompt).toMatch(/eight/i);
+    expect(ex.prompt).toMatch(u === U0805 ? /eight/i : /four/i);
   }
 });
 

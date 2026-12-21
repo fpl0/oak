@@ -70,6 +70,7 @@ export class ContentIndex {
   readonly #decks = new Map<string, FactDeck>();
   readonly #facts = new Map<string, { deck: FactDeck; card: FactCardDef }>();
   readonly #factsBySkill = new Map<string, string[]>();
+  readonly #familiesBySkill = new Map<string, FamilyDef[]>();
   readonly #tools = new Map<string, ToolEntry>();
   readonly #exercises = new Map<string, ExerciseSite>();
   readonly #trackOrder = new Map<string, LessonId[]>();
@@ -104,6 +105,9 @@ export class ContentIndex {
     }
     for (const s of source.skills) this.#skills.set(s.id, s);
     for (const f of source.families) this.#families.set(f.id, f);
+    for (const s of source.skills) {
+      this.#familiesBySkill.set(s.id, directFamilies(s, source.families));
+    }
     for (const d of source.decks) {
       this.#decks.set(d.id, d);
       for (const card of d.cards) {
@@ -280,8 +284,7 @@ export class ContentIndex {
   }
   /** Direct practice families that can demonstrate a skill. Mixed sets use their members. */
   familiesOfSkill(skillId: string): FamilyDef[] {
-    const def = this.skill(skillId);
-    return def ? directFamilies(def, this.source.families) : [];
+    return this.#familiesBySkill.get(skillId) ?? [];
   }
   factIdsOfSkill(skillId: string): readonly string[] {
     return this.#factsBySkill.get(skillId) ?? [];

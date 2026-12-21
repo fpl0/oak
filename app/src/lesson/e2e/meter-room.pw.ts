@@ -69,11 +69,29 @@ for (const [lesson, steps] of [
     for (const step of steps) {
       await test.step(`S${step}`, async () => {
         await page.goto(`/learn/${lesson}?preview=true&step=S${step}`);
+        await expect(page.getByTestId("lesson-step")).toHaveAttribute("data-step", `S${step}`, {
+          timeout: 20_000,
+        });
+        // Listen steps with a recall cue start in by-ear mode and hide the Workbench's lead sheet until revealed.
+        const reveal = page.getByRole("button", { name: "Show Strudel" });
+        if (await reveal.isVisible().catch(() => false)) await reveal.click();
+        // Listen steps with `panels.staff === "lead"` render the lead sheet in the Workbench's StaffView
+        // (suppressing a duplicate LeadSheetView in the prompt column).
         const sheet = page.getByTestId("lead-sheet");
-        await expect(sheet).toHaveCount(1, { timeout: 20_000 });
-        await expect(sheet).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
-        await expect(sheet).toHaveAttribute("data-chords", /\S/);
-        await expect(sheet.locator("svg .abcjs-note").first()).toBeVisible();
+        const staff = page.getByTestId("staff-view");
+        await expect(sheet.or(staff).first()).toBeVisible({ timeout: 20_000 });
+        if ((await sheet.count()) > 0) {
+          await expect(sheet).toHaveCount(1);
+          await expect(sheet).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
+          await expect(sheet).toHaveAttribute("data-chords", /\S/);
+          await expect(sheet.locator("svg .abcjs-note").first()).toBeVisible();
+        } else {
+          await expect(staff).toHaveCount(1);
+          await expect(staff).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
+          await expect(staff).toHaveAttribute("data-lead", "1");
+          await expect(staff).toHaveAttribute("data-chord-symbols", /\S/);
+          await expect(staff.locator("svg .abcjs-note").first()).toBeVisible({ timeout: 20_000 });
+        }
         await noOverflow(page);
       });
     }

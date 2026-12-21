@@ -273,7 +273,7 @@ function curateSoundfonts(manifest: PackManifest): void {
   webaudio.soundMap.set(next);
 }
 
-export const FETCH_JSON_TIMEOUT_MS = 10_000;
+export const FETCH_JSON_TIMEOUT_MS = 30_000;
 
 export async function fetchJson<T>(url: string, timeoutMs = FETCH_JSON_TIMEOUT_MS): Promise<T> {
   const signal =
@@ -296,12 +296,12 @@ export function assertLocal(url: string): void {
  * Prebake: evalScope, visual stubs, synths, soundfonts restricted to the mirrored instruments, sample
  * maps, bank aliases, curated aliases. Call once per realm (the adapter memoizes it).
  */
-export async function prebake(soundsRoot: string): Promise<PackManifest> {
+export async function prebake(soundsRoot: string, initialManifest?: PackManifest): Promise<PackManifest> {
   const root = soundsRoot.replace(/\/+$/, "");
   patchOakVoicings(tonal.voicingRegistry);
   await core.evalScope(core, mini, tonal, draw, webaudio, soundfonts);
   stubVisualMethods(core.Pattern);
-  const manifest = await fetchJson<PackManifest>(`${root}/manifest.json`);
+  const manifest = initialManifest ?? (await fetchJson<PackManifest>(`${root}/manifest.json`));
   for (const map of manifest.sampleMaps) {
     assertLocal(map.json);
     assertLocal(map.base);

@@ -4,7 +4,7 @@
 // section with its bars, the scale built on the keyboard, the bar picked on the bar buttons, the code of a
 // "match this sound" step — at rung 0, and never the step's expected answer or the hidden sound to match.
 import type { Page, Request } from "@playwright/test";
-import { expect, setCode, stepIs, test } from "./support.ts";
+import { completeLessons, expect, setCode, stepIs, test } from "./support.ts";
 import { reseedFresh, seed, setQuiet } from "./w3support.ts";
 import { lessonDefW5 } from "./w5walk.ts";
 import { answerWidget, type PartLike } from "./walk.ts";
@@ -106,6 +106,7 @@ test("match this sound (A1.L02 S4): the learner's own code, never the hidden tar
 }) => {
   test.setTimeout(120_000);
   await seed(page, "side lesson offered");
+  completeLessons(["A1.L01"]);
   await setQuiet(page, false);
   const ex = await exerciseOf("A1.L02", "S4");
   const wrong = ex.tests.find((t) => t.expect === "fail" && typeof t.response.code === "string");

@@ -652,24 +652,31 @@ function presentActor(env: DrillEnv) {
           windowStart: origin,
           clock: () => oak.ctx.currentTime,
         });
-        cleanups.push(
-          mic.onFrame((f) => {
-            const voiced = f.hz > 0 && f.clarity >= 0.85;
-            useLive.setState((s) => ({
-              frames:
-                f.t >= origin - 0.2
-                  ? [
-                      ...s.frames.slice(-600),
-                      {
-                        t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
-                        midi: voiced ? freqToMidi(f.hz) : null,
-                      },
-                    ]
-                  : s.frames,
-              levelDb: mic.levelDb(),
-            }));
-          }),
-        );
+        {
+          let pending: LiveFrame[] = [];
+          let lastFlush = 0;
+          cleanups.push(
+            mic.onFrame((f) => {
+              if (f.t >= origin - 0.2) {
+                const voiced = f.hz > 0 && f.clarity >= 0.85;
+                pending.push({
+                  t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
+                  midi: voiced ? freqToMidi(f.hz) : null,
+                });
+              }
+              const now = performance.now();
+              if (now - lastFlush < 33) return;
+              lastFlush = now;
+              const batch = pending;
+              pending = [];
+              const levelDb = mic.levelDb();
+              useLive.setState((s) => ({
+                frames: batch.length > 0 ? [...s.frames.slice(-(600 - batch.length)), ...batch] : s.frames,
+                levelDb,
+              }));
+            }),
+          );
+        }
         const model = play(oak, presentation, t1, { listening: true });
         handles.push(model);
         let complete = !needsCall;
@@ -875,22 +882,30 @@ function resolveActor(env: DrillEnv) {
       handles.push(play(oak, playFirst ? plan : reference, start, { listening: true }));
       useLive.getState().reset();
       useLive.setState({ windowSec: singSec, windowStart: origin, clock: () => oak.ctx.currentTime });
-      cleanups.push(
-        mic.onFrame((f) => {
-          const voiced = f.hz > 0 && f.clarity >= 0.85;
-          if (f.t >= origin - 0.2)
+      {
+        let pending: LiveFrame[] = [];
+        let lastFlush = 0;
+        cleanups.push(
+          mic.onFrame((f) => {
+            if (f.t < origin - 0.2) return;
+            const voiced = f.hz > 0 && f.clarity >= 0.85;
+            pending.push({
+              t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
+              midi: voiced ? freqToMidi(f.hz) : null,
+            });
+            const now = performance.now();
+            if (now - lastFlush < 33) return;
+            lastFlush = now;
+            const batch = pending;
+            pending = [];
+            const levelDb = mic.levelDb();
             useLive.setState((s) => ({
-              frames: [
-                ...s.frames.slice(-600),
-                {
-                  t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
-                  midi: voiced ? freqToMidi(f.hz) : null,
-                },
-              ],
-              levelDb: mic.levelDb(),
+              frames: [...s.frames.slice(-(600 - batch.length)), ...batch],
+              levelDb,
             }));
-        }),
-      );
+          }),
+        );
+      }
       sendBack({
         type: "STAGE",
         stage: playFirst ? "resolution" : reference ? "cue" : "sing",
@@ -970,22 +985,30 @@ function singPartActor(env: DrillEnv) {
       mic.singing?.({ on: origin, off: origin + windowSec });
       useLive.getState().reset();
       useLive.setState({ windowSec, windowStart: origin, clock: () => oak.ctx.currentTime });
-      cleanups.push(
-        mic.onFrame((f) => {
-          const voiced = f.hz > 0 && f.clarity >= 0.85;
-          if (f.t >= origin - 0.2)
+      {
+        let pending: LiveFrame[] = [];
+        let lastFlush = 0;
+        cleanups.push(
+          mic.onFrame((f) => {
+            if (f.t < origin - 0.2) return;
+            const voiced = f.hz > 0 && f.clarity >= 0.85;
+            pending.push({
+              t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
+              midi: voiced ? freqToMidi(f.hz) : null,
+            });
+            const now = performance.now();
+            if (now - lastFlush < 33) return;
+            lastFlush = now;
+            const batch = pending;
+            pending = [];
+            const levelDb = mic.levelDb();
             useLive.setState((s) => ({
-              frames: [
-                ...s.frames.slice(-600),
-                {
-                  t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
-                  midi: voiced ? freqToMidi(f.hz) : null,
-                },
-              ],
-              levelDb: mic.levelDb(),
+              frames: [...s.frames.slice(-(600 - batch.length)), ...batch],
+              levelDb,
             }));
-        }),
-      );
+          }),
+        );
+      }
       handles.push(play(oak, sequence([cue, chords], 0.5), t0));
       sendBack({ type: "STAGE", stage: cue ? "cue" : "sing", startedAt: origin });
       timers.push(atTime(oak, origin, () => sendBack({ type: "STAGE", stage: "sing", startedAt: origin })));

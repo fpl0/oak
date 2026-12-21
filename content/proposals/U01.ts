@@ -16,18 +16,18 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~] [5 5 12 5 ~ 5 12 5 5 ~ 12 5 5 5 12 ~] [3 3 10 3 ~ 3 10 3 3 ~ 10 3 3 3 10 ~]>")',
+        find: 'const bassChorus = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [4 4 -3 4 ~ 4 -3 4 4 ~ -3 4 4 4 -3 ~] [5 5 -2 5 ~ 5 -2 5 5 ~ -2 5 5 5 -2 ~] [3 3 -4 3 ~ 3 -4 3 3 ~ -4 3 3 3 -4 ~]>")',
         replace:
-          'const bassChorus = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 ~] [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~] [5 ~ 12 5 ~ 5 12 5 ~ 5 12 5 ~ 5 12 ~] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 ~]>")',
+          'const bassChorus = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 ~] [4 ~ -3 4 ~ 4 -3 4 ~ 4 -3 4 ~ 4 -3 ~] [5 ~ -2 5 ~ 5 -2 5 ~ 5 -2 5 ~ 5 -2 ~] [3 ~ -4 3 ~ 3 -4 3 ~ 3 -4 3 ~ 3 -4 ~]>")',
       },
       {
-        find: 'const bassBridge = n("<5 3 4 [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~]>")',
-        replace: 'const bassBridge = n("<5 3 4 [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~]>")',
+        find: 'const bassBridge = n("<5 3 4 [4 4 -3 4 ~ 4 -3 4 4 ~ -3 4 4 4 -3 ~]>")',
+        replace: 'const bassBridge = n("<5 3 4 [4 ~ -3 4 ~ 4 -3 4 ~ 4 -3 4 ~ 4 -3 ~]>")',
       },
       {
-        find: 'const bassOutro = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [3 3 10 3 ~ 3 10 3 3 ~ 10 3 3 3 10 ~] [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~] 0>")',
+        find: 'const bassOutro = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [3 3 -4 3 ~ 3 -4 3 3 ~ -4 3 3 3 -4 ~] [4 4 -3 4 ~ 4 -3 4 4 ~ -3 4 4 4 -3 ~] 0>")',
         replace:
-          'const bassOutro = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 ~] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 ~] [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~] 0>")',
+          'const bassOutro = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 ~] [3 ~ -4 3 ~ 3 -4 3 ~ 3 -4 3 ~ 3 -4 ~] [4 ~ -3 4 ~ 4 -3 4 ~ 4 -3 4 ~ 4 -3 ~] 0>")',
       },
     ],
     loop: {
@@ -55,9 +55,9 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
           'const bassIntro = n("<[0@2 0@2] [3@2 3@2] [0@2 0@2] [4@2 4 4]>").s("sine").decay(.3).sustain(0)',
       },
       {
-        find: 'const bassBridge = n("<5 3 4 [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~]>").s("sine").decay(1.2).sustain(.6)',
+        find: 'const bassBridge = n("<5 3 4 [4 ~ -3 4 ~ 4 -3 4 ~ 4 -3 4 ~ 4 -3 ~]>").s("sine").decay(1.2).sustain(.6)',
         replace:
-          'const bassBridge = n("<5 3 4 [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~]>").s("sine").decay(.3).sustain(0)',
+          'const bassBridge = n("<5 3 4 [4 ~ -3 4 ~ 4 -3 4 ~ 4 -3 4 ~ 4 -3 ~]>").s("sine").decay(.3).sustain(0)',
       },
     ],
     loop: {
@@ -127,12 +127,12 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = n("<[[0 7]*4] [[4 11]*4] [[5 12]*4] [[3 10]*4]>")',
-        replace: 'const bassChorus = n("<[[0 7]*4] [[4 11]*4] [[5 9]*4] [[3 7]*4]>")',
+        find: 'const bassChorus = n("<[[0 7]*4] [[4 -3]*4] [[5 -2]*4] [[3 -4]*4]>")',
+        replace: 'const bassChorus = n("<[[0 7]*4] [[4 -3]*4] [[5 9]*4] [[3 7]*4]>")',
       },
       {
-        find: 'const bassOutro = n("<[[0 7]*4] [[3 10]*4] [[4 11]*4] 0>")',
-        replace: 'const bassOutro = n("<[[0 7]*4] [[3 7]*4] [[4 11]*4] 0>")',
+        find: 'const bassOutro = n("<[[0 7]*4] [[3 -4]*4] [[4 -3]*4] 0>")',
+        replace: 'const bassOutro = n("<[[0 7]*4] [[3 7]*4] [[4 -3]*4] 0>")',
       },
     ],
     loop: {

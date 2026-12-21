@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Answer, Trial } from "@oak/content-kit";
+import { FAMILIES } from "./catalog/families.ts";
+import { bindFamily, DEFAULT_PROFILE, generateTrial } from "./engine.ts";
 import {
+  barsOfTrial,
+  bpmOfTrial,
   createSpeedBuilderState,
   microtimingSummary,
   scaleTrialForSpeedBuilder,
@@ -62,9 +66,39 @@ describe("speed-builder tempo ramp", () => {
       params: { bars: 2, bpm: 120, tapTargets: [0, 1, 2, 3] },
       code: "",
       events: [
-        { id: "e1", track: "r", onset: [0, 1], dur: [1, 4], midi: 60, pitchSource: "note-num", gain: 0.8, s: "wood", locs: [] },
-        { id: "e2", track: "r", onset: [1, 1], dur: [1, 4], midi: 60, pitchSource: "note-num", gain: 0.8, s: "wood", locs: [] },
-        { id: "e3", track: "r", onset: [3, 2], dur: [1, 4], midi: 60, pitchSource: "note-num", gain: 0.8, s: "wood", locs: [] },
+        {
+          id: "e1",
+          track: "r",
+          onset: [0, 1],
+          dur: [1, 4],
+          midi: 60,
+          pitchSource: "note-num",
+          gain: 0.8,
+          s: "wood",
+          locs: [],
+        },
+        {
+          id: "e2",
+          track: "r",
+          onset: [1, 1],
+          dur: [1, 4],
+          midi: 60,
+          pitchSource: "note-num",
+          gain: 0.8,
+          s: "wood",
+          locs: [],
+        },
+        {
+          id: "e3",
+          track: "r",
+          onset: [3, 2],
+          dur: [1, 4],
+          midi: 60,
+          pitchSource: "note-num",
+          gain: 0.8,
+          s: "wood",
+          locs: [],
+        },
       ],
       cps: 0.5, // 1 bar = 2s
       preload: [],
@@ -108,5 +142,27 @@ describe("microtimingSummary", () => {
     const summary = microtimingSummary(passes, { meter: "4/4", cps });
     expect(summary.worstBucket).toBeNull();
     expect(summary.headline).toContain("Steady in the pocket");
+  });
+
+  test("barsOfTrial and bpmOfTrial infer multi-bar real rhythm trials accurately", () => {
+    const pulseDef = FAMILIES.find((f) => f.id === "fam.rhy.pulse")!;
+    const pulseRt = bindFamily(pulseDef);
+    const pulseTrial = generateTrial(
+      pulseRt,
+      { index: 1, family: pulseDef.id, level: 1, category: pulseDef.levels[0]!.categories[0]!, seed: 11 },
+      DEFAULT_PROFILE,
+      pulseDef.levels[0]!.categories,
+    );
+    expect(barsOfTrial(pulseTrial)).toBe(4);
+    const origBpm = bpmOfTrial(pulseTrial);
+    expect(origBpm).toBeGreaterThanOrEqual(60);
+
+    const sliced = scaleTrialForSpeedBuilder(pulseTrial, { tempoPct: 0.7, barSlice: [2, 2] });
+    expect(bpmOfTrial(sliced)).toBe(Math.round(origBpm * 0.7));
+    expect(sliced.params.bars).toBe(1);
+    expect((sliced.params.tapTargets as number[]).length).toBeGreaterThan(0);
+    expect(sliced.events.every((e) => e.onset[0] / e.onset[1] >= 0 && e.onset[0] / e.onset[1] < 1)).toBe(
+      true,
+    );
   });
 });

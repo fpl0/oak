@@ -314,8 +314,9 @@ function micVisits(it: ReviewItem, today: number, cfg: GovernorConfig, sessions:
     d < cfg.forecastDays && visits < sessions;
     d += step
   ) {
-    n += visits === 0 && it.blockedIntroPending ? 2 : 1;
-    visits++;
+    const add = visits === 0 && it.blockedIntroPending ? 2 : 1;
+    n += add;
+    visits += add;
   }
   return n;
 }
@@ -507,6 +508,10 @@ export function planOverdueReleases(args: {
     const needSlot = slots === 0;
     const needTime = intakeForecast(items, today, cfg, 0, "sets").state !== "open";
     const needMic = w.kind === "production" && !micRoom(items, today, cfg);
+    const hardWait =
+      cfg.releaseAfterDays !== null &&
+      cfg.releaseAfterDays !== undefined &&
+      (w.waitedDays ?? 0) >= cfg.releaseAfterDays * 2;
     if (needSlot || needTime || needMic) {
       let pool: ActiveFamily[];
       if (needMic) {
@@ -528,7 +533,28 @@ export function planOverdueReleases(args: {
         active = active.filter((f) => f.cardId !== pick);
         items = items.filter((it) => it.cardId !== pick);
         slots++;
-      } else if (needSlot || needMic) continue; // slots and mic room are never exceeded: it waits for one
+        // If one eviction still leaves the 7-day set forecast closed (e.g. a small set left while a long
+        // blocked-intro family enters), move a second mastered or stable family into its composite.
+        if (!needMic && intakeForecast(items, today, cfg, 0, "sets").state === "closed") {
+          const pool2 = (cfg.quiet ? active.filter((f) => !f.mic) : active).filter((f) => {
+            const it = items.find((x) => x.cardId === f.cardId);
+            return (
+              it === undefined ||
+              Math.max(it.dueDay, it.deferUntilDay ?? it.dueDay, today) - today < cfg.forecastDays
+            );
+          });
+          const grad2 = earlyGraduate(pool2, cfg, "time");
+          const pick2 =
+            grad2 ??
+            (active.length >= Math.floor(cfg.maxActivePerceptual / 2) ? restCandidate(pool2, cfg) : null);
+          if (pick2 !== null) {
+            (grad2 !== null ? out.graduate : out.rest).push(pick2);
+            active = active.filter((f) => f.cardId !== pick2);
+            items = items.filter((it) => it.cardId !== pick2);
+            slots++;
+          }
+        }
+      } else if (needSlot || (needMic && !hardWait)) continue; // slots are never exceeded; mic waits until hard bound
     }
     out.release.push(w.cardId);
     slots--;
@@ -619,7 +645,11 @@ export function admitCreated(args: {
   cfg: GovernorConfig;
 }): { perceptual: number; production: number; concept: number; facts: number; closed: boolean } {
   const { cfg } = args;
-  const setsClosed = intakeForecast(args.items, args.today, cfg, 0, "sets").state === "closed";
+  const setsForecast = intakeForecast(args.items, args.today, cfg, 0, "sets");
+  const setsClosed =
+    setsForecast.state === "closed" ||
+    (setsForecast.meanSec >= 0.5 * setsForecast.budgetSec &&
+      (setsForecast.load[0] ?? 0) > setsForecast.budgetSec);
   const factsClosed = intakeForecast(args.items, args.today, cfg, 0, "facts").state === "closed";
   let familyRoom = setsClosed ? 0 : Math.max(0, cfg.newPerDay.families - args.newToday.families);
   let slots = Math.max(0, cfg.maxActivePerceptual - args.activePerceptual);

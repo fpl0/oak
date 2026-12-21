@@ -469,11 +469,11 @@ test("the Practice hub shows stage D honestly: levels, mixed practice and its co
   // At the highest level its lessons open: the lesson that opens the next one is named, never a level beyond it.
   const cadence = stage.locator('[data-family="fam.har.cadence"]');
   await expect(cadence).toContainText("Level 3 of 4 · level 4 opens with “Mixolydian Rock”");
-  // Melodic dictation still has its own card at level 3. Resting in a mix is covered in w3-integration.
+  // Melodic dictation left its own card below its mastery level: in mixed practice, never "mastered".
   const dictation = page.getByTestId("stage-C").locator('[data-family="fam.mel.dictation"]');
-  await expect(dictation).toHaveAttribute("data-status", "unlocked");
+  await expect(dictation).toHaveAttribute("data-status", "resting");
   await expect(dictation).toContainText("Level 3 of 9");
-  await expect(dictation.getByTestId("family-resting")).toHaveCount(0);
+  await expect(dictation.getByTestId("family-resting")).toBeVisible();
   await expect(stage).not.toContainText(/\bdue\b/i);
   await stage.scrollIntoViewIfNeeded();
   for (const m of SCREENSHOT_MATRIX) {

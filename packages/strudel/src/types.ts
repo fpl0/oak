@@ -15,6 +15,7 @@ import type {
   UnlockableId,
 } from "@oak/content-kit";
 import type { AudioPlan } from "@oak/drills";
+import type { PackManifest } from "./pack.ts";
 import type { RealismSpec } from "./realism.ts";
 import type { SongBand } from "./song-compose.ts";
 
@@ -273,7 +274,7 @@ export interface PreloadReport {
 export interface MasterBus {
   /** Where everything that is not superdough connects (the transcription player). */
   readonly input: GainNode;
-  /** Post-limiter, post-analyser, post-record-tap monitor input (metronome clicks): obeys master volume without polluting meters, scopes or recordings. */
+  /** Post-limiter, post-record-tap monitor input (metronome clicks): obeys master volume and feeds the meter without entering the limiter or recordings. */
   readonly monitorInput: GainNode;
   readonly limiter: DynamicsCompressorNode;
   /** Undoes the compressor's built-in makeup gain, so quiet material passes at unity. */
@@ -427,6 +428,8 @@ export interface OakStrudelOptions {
   ctx?: AudioContext;
   /** `/sounds/<packVersion>`; the manifest is fetched from `<soundsRoot>/manifest.json`. No remote origin is ever contacted. */
   soundsRoot: string;
+  /** Optional pre-fetched sound pack manifest (avoids a duplicate manifest.json round-trip on boot). */
+  manifest?: PackManifest;
   /** The unlock table, for the lint and the completion source. */
   toolbox: readonly ToolEntry[];
   /** The one lint pass (`lintOak` from @oak/grader), injected so the adapter and the grader cannot drift. */

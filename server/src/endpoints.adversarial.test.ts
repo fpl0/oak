@@ -170,6 +170,7 @@ describe("§11.6: every destructive endpoint needs its own nonce", () => {
         "data.reset",
         "data.restart",
         "goals.delete",
+        "practice.routines.delete",
         "scraps.delete",
         "settings.anthropicKey.delete",
         "sketches.delete",

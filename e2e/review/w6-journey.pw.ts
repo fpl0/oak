@@ -174,6 +174,11 @@ test("U17.L03 S4: a digit picks the bar of that number, 0 is no key change; the 
     }
   }
   expect(bar, "a trial that lifts").toBeGreaterThan(1);
+  const play = page.getByTestId("play-stimulus");
+  if ((await play.getAttribute("aria-describedby"))?.endsWith("-check-why")) {
+    await play.click();
+    await expect(play).not.toHaveAttribute("aria-describedby", /-check-why$/, { timeout: 30_000 });
+  }
   const strip = page.locator("[data-choice-layout='bars']");
   await strip.getByRole("radio").first().focus();
   await page.keyboard.press("0");

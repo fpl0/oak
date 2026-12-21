@@ -3,7 +3,7 @@
 //     distinguishing note/interval.
 //   Stage 2 (Binary Discrimination, 4 trials): draws only from [a, b].
 //   Stage 3 (Re-entry, 2 trials): restores the full open level pool to confirm transfer.
-import type { DrillSession, FamilyDef, Trial } from "@oak/api";
+import type { Answer, ChordQuality, Degree, DrillSession, FamilyDef, Trial } from "@oak/api";
 import {
   generateRehabContrastTrials,
   gradeTrial,
@@ -13,10 +13,11 @@ import {
 } from "@oak/drills";
 import { clsx } from "clsx";
 import { Play, Volume2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { callApi } from "../lib/api.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { Card, Chip, Progress } from "../ui/kit/basics.tsx";
+import { toast } from "../ui/kit/Toast.tsx";
 import { optionLabel } from "./model.ts";
 import type { DrillData } from "./use-drill-data.ts";
 import { useListenSequence } from "./use-listen-sequence.ts";
@@ -29,12 +30,32 @@ export interface RehabRunnerProps {
   sessionId?: string | null;
   warmupItemId?: string | null;
   initialSession?: DrillSession | null;
+  /** Optional server drill session ID created before navigation (`?drillId=...`). Reused so no orphan row is created. */
+  initialSessionId?: string | null;
   continueLabel?: string;
   onDone(result: { drillSessionId: string | null; meanCredit: number; resolved: boolean }): void;
   onBack?(): void;
 }
 
 type Stage = "compare" | "trials" | "summary";
+
+/** Builds the schema-valid `Answer` matching `trial.expected` for a rehab button choice. */
+export function answerForRehabChoice(trial: Trial, chosen: string): Answer {
+  const exp = trial.expected;
+  if (exp.choice) return { choice: [chosen] };
+  if (exp.qualities) return { qualities: [chosen as ChordQuality] };
+  if (exp.degrees) return { degrees: [chosen as Degree] };
+  if (exp.rn) return { rn: [chosen] };
+  if (exp.text) return { text: [chosen] };
+  if (exp.grouping) {
+    const nums = chosen
+      .split("+")
+      .map((n) => Number(n.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    if (nums.length > 0) return { grouping: nums };
+  }
+  return { choice: [chosen] };
+}
 
 export function RehabRunner({
   def,
@@ -44,6 +65,7 @@ export function RehabRunner({
   sessionId = null,
   warmupItemId = null,
   initialSession = null,
+  initialSessionId = null,
   continueLabel = "Done",
   onDone,
   onBack,
@@ -61,16 +83,21 @@ export function RehabRunner({
     [st?.openCategories, def.levels, level],
   );
 
+  // Pin the fallback setId once per mount so React Query refetches never regenerate trials mid-session.
+  const [fallbackSetId] = useState(() => `rehab:${def.id}:${Date.now()}`);
+  const [drillSession, setDrillSession] = useState<DrillSession | null>(initialSession);
+  const activeSetId = drillSession?.setId ?? initialSession?.setId ?? fallbackSetId;
+
   const plan: RehabContrastPlan | null = useMemo(() => {
     if (!runtime) return null;
     return planRehabContrastSet(runtime, {
-      setId: initialSession?.setId ?? `rehab:${def.id}:${Date.now()}`,
+      setId: activeSetId,
       categories: pair,
       level,
       openCategories,
       profile: data.profile,
     });
-  }, [runtime, initialSession?.setId, def.id, pair, level, openCategories, data.profile]);
+  }, [runtime, activeSetId, pair, level, openCategories, data.profile]);
 
   const trials: Trial[] = useMemo(() => {
     if (!runtime || !plan) return [];
@@ -78,7 +105,6 @@ export function RehabRunner({
   }, [runtime, plan, data.profile, openCategories]);
 
   const [stage, setStage] = useState<Stage>(() => (plan?.compare ? "compare" : "trials"));
-  const [drillSession, setDrillSession] = useState<DrillSession | null>(initialSession);
   const [idx, setIdx] = useState(0);
   const [records, setRecords] = useState<{ credit: number; correct: boolean; category: string }[]>([]);
   const [feedback, setFeedback] = useState<{ correct: boolean; expected: string; chosen: string } | null>(
@@ -86,10 +112,57 @@ export function RehabRunner({
   );
   const [finishing, setFinishing] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [resolvedFromServer, setResolvedFromServer] = useState<boolean | null>(null);
   const trialStartedAt = useRef<number>(Date.now());
   const replayCount = useRef<number>(0);
+  const pendingSavesRef = useRef<Promise<unknown>[]>([]);
+  const sessionReqRef = useRef<Promise<DrillSession | null> | null>(null);
 
   const player = useListenSequence([]);
+
+  const ensureSession = useCallback(async (): Promise<DrillSession | null> => {
+    if (drillSession) return drillSession;
+    if (sessionReqRef.current) return sessionReqRef.current;
+    const req = (async () => {
+      setStarting(true);
+      try {
+        if (initialSessionId) {
+          const existing = await callApi("drills.get", { params: { id: initialSessionId } });
+          setDrillSession(existing.session);
+          return existing.session;
+        }
+        const created = await callApi("drills.start", {
+          body: {
+            sessionId,
+            purpose: "repair",
+            familyIds: [def.id],
+            warmupItemId,
+            rehab: true,
+            ...(plan?.pair ? { rehabPair: plan.pair } : {}),
+          },
+        });
+        setDrillSession(created);
+        return created;
+      } catch {
+        toast.info("Could not start the saved contrast session. You can still practise here.");
+        return null;
+      } finally {
+        setStarting(false);
+        sessionReqRef.current = null;
+      }
+    })();
+    sessionReqRef.current = req;
+    return req;
+  }, [drillSession, initialSessionId, sessionId, def.id, warmupItemId, plan?.pair]);
+
+  // Hydrate an existing session or start one automatically when Stage 1 compare is skipped.
+  useEffect(() => {
+    if (initialSessionId && !drillSession) {
+      void ensureSession();
+    } else if (stage === "trials" && !drillSession && runtime && plan) {
+      void ensureSession();
+    }
+  }, [initialSessionId, drillSession, stage, runtime, plan, ensureSession]);
 
   if (!runtime || !plan) {
     return (
@@ -128,29 +201,6 @@ export function RehabRunner({
     void player.playSequence(clips);
   };
 
-  const ensureSession = async (): Promise<DrillSession | null> => {
-    if (drillSession) return drillSession;
-    setStarting(true);
-    try {
-      const created = await callApi("drills.start", {
-        body: {
-          sessionId,
-          purpose: "repair",
-          familyIds: [def.id],
-          warmupItemId,
-          rehab: true,
-          ...(plan.pair ? { rehabPair: plan.pair } : {}),
-        },
-      });
-      setDrillSession(created);
-      return created;
-    } catch {
-      return null;
-    } finally {
-      setStarting(false);
-    }
-  };
-
   const beginTrials = async () => {
     player.stop();
     await ensureSession();
@@ -174,44 +224,51 @@ export function RehabRunner({
   const chooseAnswer = async (chosen: string) => {
     if (!trial || !trialSpec || feedback) return;
     const rtMs = Math.max(100, Date.now() - trialStartedAt.current);
+    const answerPayload = answerForRehabChoice(trial, chosen);
     const graded = gradeTrial(
       runtime,
       trial,
-      { answer: { choice: [chosen] }, rtMs, replays: replayCount.current },
+      { answer: answerPayload, rtMs, replays: replayCount.current },
       data.profile,
     );
     const expected = trial.category;
     const correct = graded.credit >= 0.8;
     const confusion: [string, string] | null = !correct ? [expected, chosen] : null;
     setFeedback({ correct, expected, chosen });
-    const nextRecords = [...records, { credit: graded.credit, correct, category: expected }];
-    setRecords(nextRecords);
+    setRecords((prev) => [...prev, { credit: graded.credit, correct, category: expected }]);
 
-    if (drillSession) {
-      void callApi("drills.trials", {
-        params: { id: drillSession.id },
-        body: {
-          trials: [
-            {
-              idx,
-              familyId: def.id,
-              seed: trial.seed,
-              level: trial.level,
-              category: trial.category,
-              params: trial.params,
-              response: { answer: chosen, taps: null, sung: null, skipped: false },
-              credit: graded.credit,
-              correct,
-              rtMs,
-              replays: replayCount.current,
-              confusion,
-              centsError: null,
-              at: new Date().toISOString(),
-            },
-          ],
-        },
-      }).catch(() => {});
-    }
+    const savePromise = (async () => {
+      const active = drillSession ?? (await ensureSession());
+      if (!active) return;
+      try {
+        await callApi("drills.trials", {
+          params: { id: active.id },
+          body: {
+            trials: [
+              {
+                idx,
+                familyId: def.id,
+                seed: trial.seed,
+                level: trial.level,
+                category: trial.category,
+                params: trial.params,
+                response: { answer: answerPayload, taps: null, sung: null, skipped: false },
+                credit: graded.credit,
+                correct,
+                rtMs,
+                replays: replayCount.current,
+                confusion,
+                centsError: null,
+                at: new Date().toISOString(),
+              },
+            ],
+          },
+        });
+      } catch {
+        toast.info("A contrast trial could not be saved. Your score will stay visible here.");
+      }
+    })();
+    pendingSavesRef.current.push(savePromise);
   };
 
   const advanceTrial = async () => {
@@ -228,9 +285,17 @@ export function RehabRunner({
     }
     setFinishing(true);
     try {
-      if (drillSession) {
-        await callApi("drills.finish", { params: { id: drillSession.id } });
+      await Promise.allSettled(pendingSavesRef.current);
+      pendingSavesRef.current = [];
+      const active = drillSession ?? (await sessionReqRef.current);
+      if (active) {
+        const finished = await callApi("drills.finish", { params: { id: active.id } });
+        const rev = finished.reviews.find((r) => r.cardId === def.id);
+        if (rev?.leechStatus === "resolved") setResolvedFromServer(true);
+        else if (rev?.leechStatus === "in_rehab") setResolvedFromServer(false);
       }
+    } catch {
+      toast.info("Could not finish saving this contrast set right now.");
     } finally {
       setFinishing(false);
       setStage("summary");
@@ -238,7 +303,7 @@ export function RehabRunner({
   };
 
   const meanCredit = records.length === 0 ? 0 : records.reduce((s, r) => s + r.credit, 0) / records.length;
-  const resolved = meanCredit >= 0.8;
+  const resolved = resolvedFromServer ?? meanCredit >= 0.8;
 
   if (stage === "compare" && compare) {
     return (

@@ -5,18 +5,19 @@
 // focus. The content is app/src/tutor/TutorChat.tsx.
 import { clsx } from "clsx";
 import { Leaf, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
+import { type KeyboardEvent, lazy, type PointerEvent, Suspense, useEffect, useRef } from "react";
 import { useShell } from "../../lib/shell-store.ts";
 import { useIsLarge } from "../../lib/use-media.ts";
 import { focusTutor, patchSubject, useTutorContext, useTutorName } from "../../tutor/context.ts";
 import { installTutorDevHook } from "../../tutor/dev-hook.ts";
 import { closePracticeQuestion } from "../../tutor/drafts.ts";
-import { TutorChat } from "../../tutor/TutorChat.tsx";
 import { useHotkeys } from "../keys/KeymapProvider.tsx";
 import { Button, IconButton } from "../kit/Button.tsx";
 import { Drawer } from "../kit/Dialog.tsx";
 import { TUTOR_WIDTH, usePrefs } from "../theme/prefs.ts";
 import { useTutorToggle } from "./status.tsx";
+
+const TutorChat = lazy(() => import("../../tutor/TutorChat.tsx").then((m) => ({ default: m.TutorChat })));
 
 installTutorDevHook();
 
@@ -157,14 +158,16 @@ export function TutorPanel() {
         description="General chat. Your exercise, audio and code stay out of the question. Edit it before you send."
       >
         <div data-tutor-panel data-keyscope="tutor-composer" className="h-full">
-          <TutorChat
-            variant="drawer"
-            headerEnd={
-              <Button size="sm" onClick={close}>
-                Back to my music
-              </Button>
-            }
-          />
+          <Suspense fallback={null}>
+            <TutorChat
+              variant="drawer"
+              headerEnd={
+                <Button size="sm" onClick={close}>
+                  Back to my music
+                </Button>
+              }
+            />
+          </Suspense>
         </div>
       </Drawer>
     );
@@ -172,7 +175,11 @@ export function TutorPanel() {
     return (
       <Drawer open={drawerOpen} onClose={() => setDrawer(false)} title="Tutor" width={400}>
         <div data-tutor-panel data-keyscope="tutor-composer" className="h-full">
-          <TutorChat variant="drawer" />
+          {drawerOpen ? (
+            <Suspense fallback={null}>
+              <TutorChat variant="drawer" />
+            </Suspense>
+          ) : null}
         </div>
       </Drawer>
     );
@@ -187,17 +194,19 @@ export function TutorPanel() {
       className="relative flex h-full shrink-0 flex-col border-l border-border bg-surface"
     >
       <ResizeHandle />
-      <TutorChat
-        headerEnd={
-          <IconButton
-            label="Hide tutor"
-            shortcut="⌘J"
-            tooltipSide="left"
-            icon={<PanelRightClose aria-hidden className="size-4" />}
-            onClick={toggle}
-          />
-        }
-      />
+      <Suspense fallback={null}>
+        <TutorChat
+          headerEnd={
+            <IconButton
+              label="Hide tutor"
+              shortcut="⌘J"
+              tooltipSide="left"
+              icon={<PanelRightClose aria-hidden className="size-4" />}
+              onClick={toggle}
+            />
+          }
+        />
+      </Suspense>
     </aside>
   );
 }

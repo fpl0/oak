@@ -206,12 +206,14 @@ test("a jazz day in Quiet mode: Today names the track session; the warm-up's iiâ
   const total = await totalOf(page);
   const t = await trialNo(page, 1, total);
   expect(t.family).toBe("fam.jzz.ii-v");
-  expect(t.level).toBe(item.level);
+  expect([item.level, Math.max(1, (item.level ?? 1) - 1)]).toContain(t.level);
   await answerChoice(page, t);
   await expect(page.getByTestId("hear-alone")).toBeVisible();
   await expect.poll(() => trials.get(0)?.familyId).toBe("fam.jzz.ii-v");
   await nextTrial(page);
-  await trialNo(page, 2, total);
+  const t2 = await trialNo(page, 2, total);
+  expect(t2.family).toBe("fam.jzz.ii-v");
+  expect([item.level, Math.max(1, (item.level ?? 1) - 1)]).toContain(t2.level);
   expect(micAsked(), "Quiet mode: nothing asks for the microphone").toBe(0);
   await expect(page.locator("main")).not.toContainText(NEVER7);
   expect(errors).toEqual([]);

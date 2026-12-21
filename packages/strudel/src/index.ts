@@ -95,6 +95,7 @@ export {
 } from "./song-compose.ts";
 export { soundsIn } from "./sounds-in.ts";
 export * from "./types.ts";
+export type { PackManifest };
 export { LIMITER, limiterMakeupDb };
 
 /** Strudel's CodeMirror settings as Oak sets them, in FULL, before the first mirror (docs/spikes.md s2). */
@@ -207,7 +208,7 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
   let prebakePromise: Promise<PackManifest> | null = null;
   const prebakeOnce = (): Promise<PackManifest> => {
     if (!prebakePromise) {
-      const p = prebake(options.soundsRoot);
+      const p = prebake(options.soundsRoot, options.manifest);
       prebakePromise = p;
       p.catch(() => {
         if (prebakePromise === p) prebakePromise = null;

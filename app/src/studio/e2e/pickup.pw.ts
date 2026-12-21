@@ -51,7 +51,11 @@ test("the pickup survives Studio, a short loop, a B-side, live Album playback an
   await expect(page.getByTestId("loop-toggle")).toContainText("pickup + bars 1–3");
   await expect(page.getByTestId("piano-roll").locator("canvas").first()).toHaveAttribute(
     "data-window",
-    "0.75-9",
+    "0.75-4",
+  );
+  await expect(page.getByTestId("piano-roll").locator("canvas").first()).toHaveAttribute(
+    "aria-label",
+    /pickup \+ 8 bars/,
   );
   const play = page.getByTestId("play-toggle");
   await play.click();

@@ -1,15 +1,33 @@
 // Browser-side course caches that belong to one learner history. Cleared explicitly after a course restart, data
 // reset or backup import, and automatically when the server's learner profile epoch changes (e.g. dev re-seed or
 // external DB reset).
+// Keep this module leaf-light (imported by queries.ts at boot): clear prefixed storage keys directly instead of
+// statically importing feature modules that drag in @oak/grader or @oak/pitch.
 import { forgetReviewCache } from "../drills/review-storage.ts";
-import { clearMakePairs } from "../lesson/make-practice.ts";
-import { FOLLOW_KEY } from "../listen/follow/takes.ts";
-import { clearWrittenLines } from "../listen/write/draft.ts";
-import { LOCAL_KEY } from "../onboarding/persist.ts";
-import { ACTIVE_KEY, ENDED_KEY } from "../session/persist.ts";
-import { clearPatternDraft } from "../transcribe/pattern-draft.ts";
-import { clearReadings } from "../transcribe/readings.ts";
 import { PREFS_KEY } from "../ui/theme/prefs.ts";
+
+const FOLLOW_KEY = "oak.listen.melody.v1";
+const LOCAL_KEY = "oak.onboarding.v1";
+const ACTIVE_KEY = "oak.session.active.v1";
+const ENDED_KEY = "oak.session.ended.v1";
+const MAKE_PAIR_PREFIX = "oak.lesson.pair.";
+const WRITTEN_LINE_PREFIX = "oak.listening.write.";
+const PATTERN_DRAFT_PREFIX = "oak.transcribe.draft.";
+const READINGS_PREFIX = "oak.transcribe.readings.";
+
+function clearPrefixed(storage: Storage | null | undefined, prefix: string): void {
+  if (!storage) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k?.startsWith(prefix)) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+  } catch {
+    // Storage unavailable.
+  }
+}
 
 export const PROFILE_EPOCH_KEY = "oak.profile.epoch.v1";
 const ALBUM_TITLE_KEY = "oak.album.title.v1";
@@ -43,6 +61,7 @@ export function isCourseCacheKey(key: string, keepMusic = false): boolean {
     key.startsWith("oak.studio.draft.") ||
     key.startsWith("oak.studio.length.") ||
     key === FOLLOW_KEY ||
+    key.startsWith(READINGS_PREFIX) ||
     key.startsWith("oak.capstone.listen.") ||
     key.startsWith("oak.transcribe.swing.") ||
     key.startsWith("oak.transcribe.feel.") ||
@@ -60,10 +79,15 @@ export function forgetCourseCache(
   if (host) forgetReviewCache(host);
   else if (typeof window !== "undefined") forgetReviewCache(window);
   if (!host) {
-    clearMakePairs();
-    clearWrittenLines();
-    clearPatternDraft();
-    if (!keepMusic) clearReadings();
+    const ss = typeof sessionStorage === "undefined" ? null : sessionStorage;
+    clearPrefixed(ss, MAKE_PAIR_PREFIX);
+    clearPrefixed(ss, WRITTEN_LINE_PREFIX);
+    clearPrefixed(ss, PATTERN_DRAFT_PREFIX);
+    if (!keepMusic) {
+      clearPrefixed(ss, "oak.cover.v1:");
+      const ls = typeof localStorage === "undefined" ? null : localStorage;
+      clearPrefixed(ls, READINGS_PREFIX);
+    }
   }
   const ls = host?.localStorage ?? (typeof localStorage === "undefined" ? null : localStorage);
   if (!ls) return;

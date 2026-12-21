@@ -15,9 +15,9 @@ export const U13_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const chordsChorus = note("<[[f3,a3,c4,d4] ~@5 [f3,a3,c4,d4] ~@3 [f3,a3,c4,d4] ~@5] [[f3,g3,b3,d4] ~@5 [f3,g3,b3,d4] ~@3 [f3,g3,b3,d4] ~@5]>").velocity("[.85 1@5 .85 1@3 .85 1@5]")',
+        find: 'const chordsChorus = note("<[[a3,c4,d4,f4] ~@5 [a3,c4,d4,f4] ~@3 [a3,c4,d4,f4] ~@5] [[g3,b3,d4,f4] ~@5 [g3,b3,d4,f4] ~@3 [g3,b3,d4,f4] ~@5]>").velocity("[.85 1@5 .85 1@3 .85 1@5]")',
         replace:
-          'const chordsChorus = note("<[[f3,a3,c4,d4] ~@5 [f3,a3,c4,d4] ~@3 [f3,a3,c4,d4] ~@5] [[f3,g3,b3,d4] ~@5 [f3,g3,b3,d4] ~@3 [f3,g3,b3,d4] ~@5]>").velocity("[.85 1@5 .85 1@3 .85 1@5]").struct("x ~ ~ ~")',
+          'const chordsChorus = note("<[[a3,c4,d4,f4] ~@5 [a3,c4,d4,f4] ~@3 [a3,c4,d4,f4] ~@5] [[g3,b3,d4,f4] ~@5 [g3,b3,d4,f4] ~@3 [g3,b3,d4,f4] ~@5]>").velocity("[.85 1@5 .85 1@3 .85 1@5]").struct("x ~ ~ ~")',
       },
     ],
     loop: {

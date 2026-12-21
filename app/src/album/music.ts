@@ -88,6 +88,34 @@ export async function musicOf(
   };
 }
 
+const COVER_CACHE_PREFIX = "oak.cover.v1:";
+const COVER_CACHE_MAX_BYTES = 48_000;
+
+function readCoverCache(key: string): CoverMusic | null {
+  try {
+    if (typeof sessionStorage === "undefined") return null;
+    const raw = sessionStorage.getItem(COVER_CACHE_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CoverMusic | null;
+    if (parsed && Array.isArray(parsed.events) && typeof parsed.bars === "number") return parsed;
+  } catch {
+    // Storage unavailable or corrupted: recompute.
+  }
+  return null;
+}
+
+function writeCoverCache(key: string, music: CoverMusic | null): void {
+  if (!music) return;
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    const raw = JSON.stringify(music);
+    if (raw.length > COVER_CACHE_MAX_BYTES) return;
+    sessionStorage.setItem(COVER_CACHE_PREFIX + key, raw);
+  } catch {
+    // Storage quota or private mode: ignore.
+  }
+}
+
 /** The cover music of one version of a sketch (`null` while loading or when the code does not evaluate). */
 export function useCoverMusic(
   ref: { sketchId: string; sketchVersion: number } | null,
@@ -99,6 +127,10 @@ export function useCoverMusic(
     staleTime: 60_000,
   });
   const version = ref ? sketch.data?.versions.find((x) => x.version === ref.sketchVersion) : undefined;
+  const cacheKey =
+    ref && version && !version.flags.reviewBeforeRun
+      ? `${ref.sketchId}:${ref.sketchVersion}:${flavour ?? ""}`
+      : null;
   // An import may reuse the same version ID as a once-trusted local release.
   const music = useQuery({
     queryKey: [
@@ -108,7 +140,15 @@ export function useCoverMusic(
       flavour,
       version?.flags.reviewBeforeRun,
     ] as const,
-    queryFn: ({ signal }) => musicOf(version as SketchVersion, flavour, signal),
+    queryFn: async ({ signal }) => {
+      if (cacheKey) {
+        const hit = readCoverCache(cacheKey);
+        if (hit) return hit;
+      }
+      const computed = await musicOf(version as SketchVersion, flavour, signal);
+      if (cacheKey && computed) writeCoverCache(cacheKey, computed);
+      return computed;
+    },
     enabled: version !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 30 * 60_000,

@@ -108,6 +108,10 @@ export function SingPanel({
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
+    const accent = cssVar("--oak-accent", "#2f6b45");
+    const text2 = cssVar("--oak-text-3", "#6e6457");
+    const lane = cssVar("--oak-lane-in", "rgba(47,107,69,0.08)");
+    const font = `12px ${cssVar("--oak-font-sans", "system-ui")}`;
     const draw = () => {
       const ctx = el.getContext("2d");
       if (!ctx) return;
@@ -120,10 +124,6 @@ export function SingPanel({
       ctx.clearRect(0, 0, w, h);
       const x = (t: number) => (Math.max(0, Math.min(span, t)) / span) * w;
       const y = (m: number) => h - ((m - lo) / Math.max(1, hi - lo)) * h;
-      const accent = cssVar("--oak-accent", "#2f6b45");
-      const text2 = cssVar("--oak-text-3", "#6e6457");
-      const lane = cssVar("--oak-lane-in", "rgba(47,107,69,0.08)");
-      const font = `12px ${cssVar("--oak-font-sans", "system-ui")}`;
       // Blind: one column per note to sing, no pitch shown.
       if (isBlind)
         for (const [i, g] of targets.entries()) {

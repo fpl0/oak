@@ -28,6 +28,7 @@ import type {
 import { hashSeed } from "@oak/content-kit";
 import { CHECKPOINT, learnerDay, MASTERY, scoreCheckpoint } from "@oak/srs";
 import type { ContentSource } from "./content/types.ts";
+import { practiceTargets } from "./services/checkpoint-repair.ts";
 import { realCourse, wave4Course } from "./testing/course.ts";
 import { gradeResult as gradeResultOf0, type Harness, harness } from "./testing/harness.ts";
 import { rng, SimLearner } from "./testing/learner.ts";
@@ -139,7 +140,8 @@ class Sim {
   lastPlanDay = "";
   loosens: string[] = [];
   /** The learner day of the last session that ended (a qualifying day for the 21-day gap). */
-  lastEndedDay: string | null = null;
+  /** Last learner day on which the learner qualified (ended or abandoned after qualifying work). */
+  lastQualifiedDay: string | null = null;
 
   constructor(
     readonly h: Harness,
@@ -405,7 +407,7 @@ class Sim {
    */
   async checkLoosen(day: string): Promise<void> {
     const v = await this.voice();
-    const away = this.lastEndedDay === null ? 0 : dayNo(day) - dayNo(this.lastEndedDay) - 1;
+    const away = this.lastQualifiedDay === null ? 0 : dayNo(day) - dayNo(this.lastQualifiedDay) - 1;
     if (v.ladder.offerLoosen && away < 21) this.fail(day, `loosen offered after ${away} days away`);
     if (v.ladder.offerLoosen && v.ladder.cents === 70) this.fail(day, "loosen offered at ±70");
     if (
@@ -504,7 +506,11 @@ class Sim {
       await this.me.gymDay(ses.id, { note: plan.note });
     }
     // Sometimes the tab is closed before the Coda: the session stays open and the next day starts afresh.
+    // Even without ending, completed warm-ups, lessons or sketches already qualified the day for the streak.
     if (plan.kind !== "checkpoint" && this.r() < 0.06) {
+      const st = await this.me.api<{ summary: { todayQualified: boolean } }>("GET", "/api/streak");
+      if (st.summary.todayQualified && (this.lastQualifiedDay === null || plan.day > this.lastQualifiedDay))
+        this.lastQualifiedDay = plan.day;
       this.abandoned++;
       return;
     }
@@ -518,7 +524,7 @@ class Sim {
         this.fail(plan.day, "a repeated end answered differently");
     }
     await this.checkLadder(plan.day, summary);
-    this.lastEndedDay = plan.day;
+    if (this.lastQualifiedDay === null || plan.day > this.lastQualifiedDay) this.lastQualifiedDay = plan.day;
     const after = await this.day();
     if (after.open !== null) this.fail(plan.day, "a session is still open after its end");
     if (plan.kind !== "studio" && !after.doneForToday)
@@ -665,7 +671,12 @@ class Sim {
       )
     )
       this.fail(plan.day, `${cpId} has stale repair work after attempt ${attemptNo}`);
-    const debts = res.perSkill.filter((m) => (pass || soft) && m.mean < 0.7 - 1e-9).map((m) => m.skillId);
+    const debts = [
+      ...(soft ? practiceTargets(res.perSkill).map((m) => m.skillId) : []),
+      ...res.perSkill
+        .filter((m) => (pass || soft) && m.role === "level-setting" && m.mean < 0.7 - 1e-9)
+        .map((m) => m.skillId),
+    ];
     if (debts.length !== res.debts.length || debts.some((id) => !res.debts.includes(id)))
       this.fail(plan.day, `${cpId} debts ${res.debts} instead of ${debts}`);
     // A double-submitted attempt (a second tab, a retried request) is refused and changes nothing.
@@ -788,7 +799,7 @@ class Sim {
     // Onboarding is the day's session: Today is done (wave3.md §5.1), in this tab and any other.
     const onboarded = await this.day();
     if (!onboarded.doneForToday) this.fail(onboarded.day, "onboarding finished but the day is not done");
-    this.lastEndedDay = onboarded.day;
+    this.lastQualifiedDay = onboarded.day;
     let base = START;
     let gap = 0;
     for (let d = 1; d < this.p.days; d++) {

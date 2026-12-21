@@ -48,63 +48,79 @@ export class StreakService {
   close(today: string = this.time.day()): void {
     const repo = this.ctx.repos.streak;
     const current = weekStart(today);
+    const currentIdx = dayIndex(current);
     const first = weekStart(this.time.firstDay());
     const paused = this.#paused();
-    for (let w = first; dayIndex(w) < dayIndex(current); w = addDays(w, 7)) {
-      const stored = repo.week(w);
-      const goal = this.#goal(w);
-      const q = this.#qualifyingDays(w);
+    const weeks = new Map(repo.weeks().map((row) => [row.weekStart, row]));
+    for (let w = first; dayIndex(w) < currentIdx; w = addDays(w, 7)) {
+      let stored = weeks.get(w) ?? null;
+      // Already settled historical weeks never change again: skip without re-querying goal/days.
+      if (
+        stored !== null &&
+        (stored.status === "met" ||
+          stored.status === "met-banked" ||
+          stored.status === "met-repaired" ||
+          stored.status === "missed" ||
+          (stored.status === "paused" && paused.has(w)))
+      ) {
+        continue;
+      }
       if (stored === null || stored.status === "open" || (stored.status === "paused" && !paused.has(w))) {
+        const goal = this.#goal(w);
+        const q = this.#qualifyingDays(w);
         if (paused.has(w)) {
-          repo.saveWeek({
+          stored = {
             weekStart: w,
             goal,
             qualifyingDays: q,
             bankedUsed: 0,
             repairedDays: 0,
             status: "paused",
-          });
+          };
+          repo.saveWeek(stored);
           continue;
         }
         const bank = repo.unspentRests();
         if (q >= goal) {
-          repo.saveWeek({
+          stored = {
             weekStart: w,
             goal,
             qualifyingDays: q,
             bankedUsed: 0,
             repairedDays: 0,
             status: "met",
-          });
+          };
+          repo.saveWeek(stored);
           // Each week met on qualifying days alone earns one rest; the bank holds at most 2.
           if (bank < STREAK.bankMax && !repo.earnedIn(w)) repo.earnRest(w);
         } else if (q + bank >= goal) {
           const used = repo.spendRests(w, goal - q);
-          repo.saveWeek({
+          stored = {
             weekStart: w,
             goal,
             qualifyingDays: q,
             bankedUsed: used,
             repairedDays: 0,
             status: "met-banked",
-          });
+          };
+          repo.saveWeek(stored);
         } else {
-          repo.saveWeek({
+          stored = {
             weekStart: w,
             goal,
             qualifyingDays: q,
             bankedUsed: 0,
             repairedDays: 0,
             status: "tie-open",
-          });
+          };
+          repo.saveWeek(stored);
         }
       }
-      const now = repo.week(w);
-      if (now?.status === "tie-open") {
+      if (stored.status === "tie-open") {
         const next = addDays(w, 7);
         // The tie lasts until Wednesday 04:00 of the next week; once today is past it, the week is missed.
-        const windowOver = dayIndex(current) > dayIndex(next) || !inRepairWindow(today);
-        if (windowOver) repo.saveWeek({ ...now, status: "missed" });
+        const windowOver = currentIdx > dayIndex(next) || !inRepairWindow(today);
+        if (windowOver) repo.saveWeek({ ...stored, status: "missed" });
       }
     }
   }

@@ -245,14 +245,25 @@ export function planWarmup(due: readonly ReviewItem[], ctx: PlanContext, cfg: Go
     if (it.repair && !chosen.has(it) && micOk(it) && rehabOk(it) && total() + cost(it) <= limit) take(it);
   }
   // (3) By priority. Pass 1 keeps each class inside its share; pass 2 lets either use what is left.
+  // When returning from a gap or when due sets exceed the warm-up plus the fact share (`limit + cap.fact`),
+  // brand-new filler cards (`priority < 0`) wait for pass 3 so they never displace overflowing due sets.
+  const dueSetSec = offered.reduce((a, it) => (isFact(it) ? a : a + it.sec), 0);
+  const deferFresh = returning || dueSetSec > limit + cap.fact;
   for (const it of ranked) {
+    if (deferFresh && priority(it) < 0) continue;
     const k = isFact(it) ? "fact" : "set";
     const c = cost(it);
     if (!chosen.has(it) && micOk(it) && rehabOk(it) && total() + c <= limit && used[k] + c <= cap[k])
       take(it);
   }
   for (const it of ranked) {
+    if (deferFresh && priority(it) < 0) continue;
     if (!chosen.has(it) && micOk(it) && rehabOk(it) && total() + cost(it) <= limit) take(it);
+  }
+  if (deferFresh) {
+    for (const it of ranked) {
+      if (!chosen.has(it) && micOk(it) && rehabOk(it) && total() + cost(it) <= limit) take(it);
+    }
   }
   // Never starve due items behind an unrated anchorFallback (or leave an empty warm-up) while something is offered.
   if (chosen.size === 0 && !ctx.continuation) {

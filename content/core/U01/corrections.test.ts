@@ -63,7 +63,7 @@ describe("U01.L02 S8: a silent beat is silent in every line", () => {
     const r = await grade(L02, "S8", `${T(96)}drums: s("bd sd ~ sd")\nhats: s("hh*8").gain(.6)`);
     expect(r.status).toBe("fail");
     expect(unmet(r).join("\n")).toContain(
-      "One whole beat where every line is silent, hats included: 0 silent beats; at least 1. A silent beat is empty in every part",
+      "One whole beat where every line is silent, hats included: Your loop has 0 silent beats. Aim for at least 1. A silent beat is empty in every part",
     );
   });
   test("right answers pass", async () => {

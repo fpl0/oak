@@ -475,7 +475,9 @@ test("blind sources in U17 leave the change location to the ear, then sound the 
 test("U09.L04 S4 keeps chordsBuild flat so it does not spoil saw.range().slow() above the hats blank", () => {
   const ex = step("U09.L04", "S4").exercise;
   if (ex.kind !== "code-modify") throw Error(ex.id);
-  expect(ex.code.starter).toContain('chordsBuild = chord("<C Dm F Dm>").anchor("g4").voicing().gain(.7)');
+  expect(ex.code.starter).toContain(
+    'chordsBuild = chord("<C Dm F Dm>").dict("triads").anchor("c4").voicing().gain(.7)',
+  );
   expect(ex.code.starter).not.toMatch(/chordsBuild[^\n]*saw\.range/);
 });
 

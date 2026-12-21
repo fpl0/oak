@@ -51,6 +51,7 @@ function Questions() {
       env: { ...host.env, profile: DEFAULT_PROFILE },
       exercise: {
         kind: "listen",
+        items: [],
         passive: { family: "fam.pit.steps", level: 1, items: 3, reveal: "after", gapBeats: 1 },
       },
       renderFooter: () => null,

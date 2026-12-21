@@ -60,32 +60,35 @@ test("leaving a cue stops a pending call and releases an already completed one",
 
 test("finding a home note has no preliminary tonic or cadence, even in a group", async () => {
   const questions = sung.filter(({ ex }) => findHomeByEar(ex));
-  expect(questions.map((q) => q.ex.id)).toEqual(["home-of-loop-1", "home-of-loop-2"]);
+  expect(questions.map((q) => q.ex.id)).toEqual(["home-of-loop-1", "home-of-loop-2", "do-in-c", "do-in-g"]);
   for (const { ex, key, owner, group } of questions) {
-    expect(owner).toBe("U14.L06");
     expect(onlySinging(group)).toBe(true);
-    expect(ex.showTrace).toBe("after");
     expect(ex.fallback).toBe("identify");
     expect(singingReference(ex, key)).toMatchObject({ findHome: true, chords: false });
     expect(homeCuePlan(key, ex.cue.context, 0.4)).toBeNull();
     if (ex.stimulus.src !== "code") throw Error(ex.id);
     expect(ex.stimulus.showCode).toBe(false);
-    const result = await evaluateForGrading(ex.stimulus.code, {
-      mode: "lesson",
-      bars: 4,
-      meter: "4/4",
-      lint: null,
-    });
-    if (!result.ok) throw Error(result.error.message);
-    const music = normalize(result, { key, meter: "4/4" });
-    const bass = music.byTrack.bass;
-    const first = bass?.[0]?.midi;
-    const last = bass?.at(-1)?.midi;
-    if (first == null || last == null) throw Error("Missing bass");
-    expect(first % 12).toBe(tonicPc(key.tonic));
-    expect(last % 12).toBe(tonicPc(key.tonic));
-    const notes = music.all.flatMap((e) => (e.midi === null ? [] : [e.midi % 12]));
-    expect([...new Set(notes)].sort((a, b) => a - b)).toEqual([1, 2, 4, 6, 7, 9, 11]);
+    if (owner === "U14.L06") {
+      expect(ex.showTrace).toBe("after");
+      const result = await evaluateForGrading(ex.stimulus.code, {
+        mode: "lesson",
+        bars: 4,
+        meter: "4/4",
+        lint: null,
+      });
+      if (!result.ok) throw Error(result.error.message);
+      const music = normalize(result, { key, meter: "4/4" });
+      const bass = music.byTrack.bass;
+      const first = bass?.[0]?.midi;
+      const last = bass?.at(-1)?.midi;
+      if (first == null || last == null) throw Error("Missing bass");
+      expect(first % 12).toBe(tonicPc(key.tonic));
+      expect(last % 12).toBe(tonicPc(key.tonic));
+      const notes = music.all.flatMap((e) => (e.midi === null ? [] : [e.midi % 12]));
+      expect([...new Set(notes)].sort((a, b) => a - b)).toEqual([1, 2, 4, 6, 7, 9, 11]);
+    } else {
+      expect(owner).toBe("U17.L03");
+    }
   }
 });
 

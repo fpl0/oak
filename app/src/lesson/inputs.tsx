@@ -56,7 +56,8 @@ import { onAudioStop, peekOak, stopAllAudio } from "../lib/oak.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { reportTake } from "../voice/recheck.ts";
 import type { ViewEvent, WorkbenchModel } from "../workbench/model.ts";
-import { Workbench, type WorkbenchProps } from "../workbench/Workbench.tsx";
+import { useWorkbenchServices } from "../workbench/services.tsx";
+import { Workbench, type WorkbenchEditor, type WorkbenchProps } from "../workbench/Workbench.tsx";
 import { answerResponse, savedInput, savedPart } from "./answer-response.ts";
 import { lessonWidgetFor } from "./answers.tsx";
 import { type Playing, playLead, playPlan, playStimulus } from "./audio.ts";
@@ -80,7 +81,7 @@ import { recordTargetPlay } from "./replays.ts";
 import { byEarSource, findHomeByEar, isByEar, keySignatureResponse, singLabelsFor } from "./rules.ts";
 import { heardBar } from "./stimulus-timing.ts";
 import { tapClock } from "./tap-plan.ts";
-import { useTargetMarks } from "./target-marks.ts";
+import { editorOf, softDraftRanges, useTargetMarks } from "./target-marks.ts";
 import { isMatchSound, MATCH_SOUND_LABELS } from "./wave5.ts";
 import { chromaticNeighbours, guideChordOf, keyChangeOf, seventhsTaught } from "./wave6.ts";
 import {
@@ -553,13 +554,34 @@ function CodeStage(
     point?: NonNullable<WorkbenchProps["point"]>;
   },
 ) {
+  const { oak } = useWorkbenchServices();
   const base = useWorkbenchBase(p.ex, p.variant);
   const starter = starterOf(p.ex);
   const { editable } = starter;
   const lockedRegions = !p.readOnly && !!editable && editable.length > 0 && hasEditOnlyRegions(p.ex);
+  const softRegions = !p.readOnly && !lockedRegions && !!editable && editable.length > 0;
   // When `edit-only-regions` is active, CodeMirror hard-locks outside `⟪…⟫`; otherwise `useTargetMarks` renders
-  // `⟪…⟫` as a soft dashed highlight box until edited (identical to `MakeStep`).
+  // `⟪…⟫` as a soft dashed highlight box until edited (identical to `MakeStep`), while keeping the
+  // "Edit outlined code" / "Edit gap N" keyboard controls wired to the live region offsets.
   useTargetMarks(p.wbId, p.readOnly ? null : editable, p.code === starter.code, p.result);
+  const editorHeader =
+    softRegions && base.editorHeader
+      ? (editor: WorkbenchEditor) => {
+          const ranges = softDraftRanges(starter.code, editable, editor.code);
+          return base.editorHeader?.({
+            ...editor,
+            boxCount: ranges?.length ?? 0,
+            editBox: (index) => {
+              const range = ranges?.[index];
+              const ed = editorOf(oak.editors, p.wbId);
+              if (ed && !ed.disposed && range) {
+                ed.focusRanges([range]);
+                ed.view.focus();
+              }
+            },
+          });
+        }
+      : base.editorHeader;
   const recording = p.ex.kind === "transcribe-step" && p.ex.stimulus.src === "code" ? p.ex.stimulus : null;
   const reference = recording?.code ?? (isByEar(p.ex) ? byEarSource(p.ex).code : revealCode(p.ex));
   // A1's "match this sound" (a controls matcher): the sound to match is the point, so it is heard from the start.
@@ -586,6 +608,7 @@ function CodeStage(
   return (
     <Workbench
       {...base}
+      {...(editorHeader ? { editorHeader } : {})}
       {...(p.pointing
         ? {
             onModel: (model: WorkbenchModel) => {

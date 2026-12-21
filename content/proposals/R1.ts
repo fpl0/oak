@@ -74,9 +74,9 @@ export const R1_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const chordsVerse = note("<[[e3,g3,b3,d4]@6 [e3,g3,b3,d4]@2 ~@4 [e3,g3,b3,d4]@4] [[c3,e3,g3,b3]@6 [c3,e3,g3,b3]@2 ~@4 [c3,e3,g3,b3]@4] [[g3,b3,d4,f#4]@6 [g3,b3,d4,f#4]@2 ~@4 [g3,b3,d4,f#4]@4] [[d3,f#3,a3,c4]@6 [d3,f#3,a3,c4]@2 ~@4 [d3,f#3,a3,c4]@4]>").velocity("[.8@6 .8@2 1@4 .8@4]")',
+        find: 'const chordsVerse = note("<[[g3,b3,d4,e4]@6 [g3,b3,d4,e4]@2 ~@4 [g3,b3,d4,e4]@4] [[e3,g3,b3,c4]@6 [e3,g3,b3,c4]@2 ~@4 [e3,g3,b3,c4]@4] [[g3,b3,d4,f#4]@6 [g3,b3,d4,f#4]@2 ~@4 [g3,b3,d4,f#4]@4] [[f#3,a3,c4,d4]@6 [f#3,a3,c4,d4]@2 ~@4 [f#3,a3,c4,d4]@4]>").velocity("[.8@6 .8@2 1@4 .8@4]")',
         replace:
-          'const chordsVerse = note("<[[e3,g3,b3,d4]@4 ~@12] [[c3,e3,g3,b3]@4 ~@12] [[g3,b3,d4,f#4]@4 ~@12] [[d3,f#3,a3,c4]@4 ~@12]>").velocity("[.8@4 1@12]")',
+          'const chordsVerse = note("<[[g3,b3,d4,e4]@4 ~@12] [[e3,g3,b3,c4]@4 ~@12] [[g3,b3,d4,f#4]@4 ~@12] [[f#3,a3,c4,d4]@4 ~@12]>").velocity("[.8@4 1@12]")',
       },
     ],
     loop: {
@@ -100,9 +100,9 @@ export const R1_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const keysChorus = note("[[e4,g4,b4,d5] ~@4 [e4,g4,b4,d5] ~ [e4,g4,b4,d5] ~@5 [e4,g4,b4,d5] ~@2]").velocity("[.85 1@4 .85 1 .85 1@5 .85 1@2]")',
+        find: 'const keysChorus = note("[[g3,b3,d4,e4] ~@4 [g3,b3,d4,e4] ~ [g3,b3,d4,e4] ~@5 [g3,b3,d4,e4] ~@2]").velocity("[.85 1@4 .85 1 .85 1@5 .85 1@2]")',
         replace:
-          'const keysChorus = note("<[~@5 [e4,g4,b4,d5] ~ [e4,g4,b4,d5] ~@5 [e4,g4,b4,d5] ~@2] [[e4,g4,b4,d5] ~@4 [e4,g4,b4,d5] ~ [e4,g4,b4,d5] ~@5 [e4,g4,b4,d5] ~@2]!3>").velocity("<[1@5 .85 1 .85 1@5 .85 1@2] [.85 1@4 .85 1 .85 1@5 .85 1@2]!3>")',
+          'const keysChorus = note("<[~@5 [g3,b3,d4,e4] ~ [g3,b3,d4,e4] ~@5 [g3,b3,d4,e4] ~@2] [[g3,b3,d4,e4] ~@4 [g3,b3,d4,e4] ~ [g3,b3,d4,e4] ~@5 [g3,b3,d4,e4] ~@2]!3>").velocity("<[1@5 .85 1 .85 1@5 .85 1@2] [.85 1@4 .85 1 .85 1@5 .85 1@2]!3>")',
       },
     ],
     loop: {

@@ -116,7 +116,7 @@ test("the degree lens labels in-key sharps, including the sounding key", async (
   await page.keyboard.up("d");
   await page.keyboard.press("Escape");
   await page.keyboard.press("d");
-  await expect(keys.locator("text")).toHaveCount(0);
+  await expect(keys.locator("text:not([data-octave-label])")).toHaveCount(0);
   await expect(sharp).not.toHaveAccessibleName(/degree/);
 });
 

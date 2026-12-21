@@ -246,7 +246,7 @@ test.describe("Wave 5 notation in the browser", () => {
     const first = (await boxes(page, s.id, "text.abcjs-chord"))[0];
     expect(swing && first && !overlap(swing, first)).toBe(true);
     for (const l of labels) expect(overlap(l, first as Box)).toBe(false);
-    expect(s.abc).toContain("z8 ||\n[P:Chorus]");
+    expect(s.abc).toContain("z8 ||\n%%vskip 12\n[P:Chorus]");
   });
 
   test("c5: the second voice's lens lines sit between the first voice's and the numerals, nothing overlaps", async ({

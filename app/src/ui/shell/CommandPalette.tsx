@@ -4,7 +4,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { Search } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { unitSongs } from "../../../../content/unit-songs/index.ts";
 import {
   allCommands,
   type Command,
@@ -35,6 +34,13 @@ function useSearchCommands(open: boolean): Command[] {
   const sketches = useQuery({ ...apiQuery("sketches.list", { query: {} }), enabled: open });
   const album = useQuery({ ...apiQuery("album.get"), enabled: open });
   const songs = useQuery({ ...apiQuery("songs.list"), enabled: open });
+  const unitSongsCatalog = useQuery({
+    queryKey: ["content", "unit-songs"] as const,
+    queryFn: () => import("../../../../content/unit-songs/index.ts").then((m) => m.unitSongs),
+    enabled: open,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
+  });
   // Wave 5: side lessons say they are optional and where they stand: the server's answer when a page loaded it
   // (never fetched here), else the unlock list the shell has anyway.
   const side = useQuery({ ...apiQuery("sideLessons.list"), enabled: false });
@@ -98,7 +104,7 @@ function useSearchCommands(open: boolean): Command[] {
     const units = content.data?.syllabus?.units ?? [];
     const reached = reachedUnits(progress.data?.lessons ?? [], progress.data?.next ?? null);
     for (const s of songEntries(
-      unitSongs,
+      unitSongsCatalog.data ?? [],
       songs.data?.items ?? [],
       reached,
       (id) => units.find((u) => u.id === id)?.title,
@@ -168,6 +174,7 @@ function useSearchCommands(open: boolean): Command[] {
     sketches.data,
     album.data,
     songs.data,
+    unitSongsCatalog.data,
     side.data,
     progress.data,
     completion.data,

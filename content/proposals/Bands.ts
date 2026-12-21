@@ -82,9 +82,9 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'bass: n("<[-13 -16] [-10 -13] [-14 -10] [-14 -10]>").scale("C4:major").s("sawtooth").lpf(700).lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4).gain(.75)',
+        find: 'bass: n("<[-13 -16] [-10 -13] [-14 -12] [-14 -12]>").scale("C4:major").s("sawtooth").lpf(700).lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4).gain(.75)',
         replace:
-          'bass: n("<[-13 -16] [-10 -13] [-14 -10] [-14 -10]>").scale("C4:major").s("sawtooth").lpf(700).lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4).gain(.75).struct("[~ x]*4")',
+          'bass: n("<[-13 -16] [-10 -13] [-14 -12] [-14 -12]>").scale("C4:major").s("sawtooth").lpf(700).lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4).gain(.75).struct("[~ x]*4")',
       },
     ],
     loop: {

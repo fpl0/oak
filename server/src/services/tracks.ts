@@ -4,6 +4,7 @@
 
 import {
   ALBUM_SIDES,
+  type CanDoEntry,
   COURSE_SESSIONS,
   type CoreCompletion,
   type SessionPlan,
@@ -393,96 +394,99 @@ export class TracksService {
   }
 
   /** `GET /course/completion`. */
-  completion(): CoreCompletion {
-    const g = this.d.gates;
-    const order = this.#content.defaultOrder();
-    const stage = this.coreStage();
-    const row = this.#repos.coreState.get();
-    const gymSlots = order.filter((id) => id.startsWith("GYM.")).length;
-    const gymDone = Math.min(gymSlots, this.#repos.gym.list().length);
-    const sessionsDone = order.filter((id) => !id.startsWith("GYM.") && g.sessionDone(id)).length + gymDone;
+  completion(preloadedCanDo?: readonly CanDoEntry[]): CoreCompletion {
+    return this.d.gates.withSnapshot(() => {
+      const g = this.d.gates;
+      const order = this.#content.defaultOrder();
+      const stage = this.coreStage();
+      const row = this.#repos.coreState.get();
+      const gymSlots = order.filter((id) => id.startsWith("GYM.")).length;
+      const gymDone = Math.min(gymSlots, this.#repos.gym.list().length);
+      const sessionsDone = order.filter((id) => !id.startsWith("GYM.") && g.sessionDone(id)).length + gymDone;
 
-    const remaining: CoreCompletion["remaining"] = [];
-    const seenCap = new Set<string>();
-    for (const id of order) {
-      if (remaining.length >= 12) break;
-      if (id.startsWith("GYM.") || (!/\.S\d+$/.test(id) && g.sessionDone(id))) continue;
-      if (this.#content.lessonSite(id) !== null)
-        remaining.push({ kind: "lesson", id, title: this.#titleOf(id) });
-      else if (this.#content.checkpointMeta(id) !== null)
-        remaining.push({ kind: "checkpoint", id, title: this.#titleOf(id) });
-      else {
-        const cap = id.replace(/\.S\d+$/, "");
-        if (seenCap.has(cap) || g.capstoneReleased(cap)) continue;
-        seenCap.add(cap);
-        remaining.push({ kind: "capstone", id: cap, title: this.#titleOf(cap) });
+      const remaining: CoreCompletion["remaining"] = [];
+      const seenCap = new Set<string>();
+      for (const id of order) {
+        if (remaining.length >= 12) break;
+        if (id.startsWith("GYM.") || (!/\.S\d+$/.test(id) && g.sessionDone(id))) continue;
+        if (this.#content.lessonSite(id) !== null)
+          remaining.push({ kind: "lesson", id, title: this.#titleOf(id) });
+        else if (this.#content.checkpointMeta(id) !== null)
+          remaining.push({ kind: "checkpoint", id, title: this.#titleOf(id) });
+        else {
+          const cap = id.replace(/\.S\d+$/, "");
+          if (seenCap.has(cap) || g.capstoneReleased(cap)) continue;
+          seenCap.add(cap);
+          remaining.push({ kind: "capstone", id: cap, title: this.#titleOf(cap) });
+        }
       }
-    }
 
-    const ms = this.#content.source.milestones.find((m) => m.id === CORE_MILESTONE) ?? null;
-    const snap = this.#statsUpTo(stage === "complete" ? row : null);
-    const core = new Set(this.coreCapstones());
-    const sideA = this.#repos.album.tracks().filter((t) => t.capstoneId !== null && core.has(t.capstoneId));
-    const transcribeCaps = this.#content
-      .capstones()
-      .filter((c) => c.kind === "transcribe" && core.has(c.id) && g.capstoneReleased(c.id)).length;
-    const ladderSongs = new Set(
-      this.#repos.transcriptions
-        .list()
-        .filter(
-          (t) =>
-            (t.sourceKind === "pd-song" || projectStudy(t)) &&
-            t.gradedPass === true &&
-            (snap.cutoff === null || t.createdAt <= snap.cutoff),
-        )
-        .map((t) => t.songId),
-    ).size;
-    const anySession = this.#repos.sessions.first();
-    const stats: CoreCompletion["stats"] = {
-      firstDay: anySession === null ? null : this.time.firstDay(),
-      days: snap.days,
-      sessions: snap.sessions,
-      activeMinutes: snap.activeMinutes,
-      lessons: this.#content.coreLessons.filter((l) => g.lessonCompleted(l)).length,
-      tracksReleased: sideA.length,
-      transcriptions: transcribeCaps + ladderSongs,
-      sketches: snap.sketches,
-    };
+      const ms = this.#content.source.milestones.find((m) => m.id === CORE_MILESTONE) ?? null;
+      const snap = this.#statsUpTo(stage === "complete" ? row : null);
+      const core = new Set(this.coreCapstones());
+      const sideA = this.#repos.album.tracks().filter((t) => t.capstoneId !== null && core.has(t.capstoneId));
+      const transcribeCaps = this.#content
+        .capstones()
+        .filter((c) => c.kind === "transcribe" && core.has(c.id) && g.capstoneReleased(c.id)).length;
+      const ladderSongs = new Set(
+        this.#repos.transcriptions
+          .list()
+          .filter(
+            (t) =>
+              (t.sourceKind === "pd-song" || projectStudy(t)) &&
+              t.gradedPass === true &&
+              (snap.cutoff === null || t.createdAt <= snap.cutoff),
+          )
+          .map((t) => t.songId),
+      ).size;
+      const anySession = this.#repos.sessions.first();
+      const stats: CoreCompletion["stats"] = {
+        firstDay: anySession === null ? null : this.time.firstDay(),
+        days: snap.days,
+        sessions: snap.sessions,
+        activeMinutes: snap.activeMinutes,
+        lessons: this.#content.coreLessons.filter((l) => g.lessonCompleted(l)).length,
+        tracksReleased: sideA.length,
+        transcriptions: transcribeCaps + ladderSongs,
+        sketches: snap.sketches,
+      };
 
-    const latest = [...sideA].sort((a, b) => {
-      const ra = this.#repos.capstones.get(a.capstoneId as string)?.releasedAt ?? a.createdAt;
-      const rb = this.#repos.capstones.get(b.capstoneId as string)?.releasedAt ?? b.createdAt;
-      return ra.localeCompare(rb);
+      const capReleasedAt = new Map(this.#repos.capstones.all().map((c) => [c.capstoneId, c.releasedAt]));
+      const latest = [...sideA].sort((a, b) => {
+        const ra = capReleasedAt.get(a.capstoneId as string) ?? a.createdAt;
+        const rb = capReleasedAt.get(b.capstoneId as string) ?? b.createdAt;
+        return ra.localeCompare(rb);
+      });
+
+      return {
+        stage,
+        completedAt: stage === "complete" ? (row?.completedAt ?? null) : null,
+        sessionId:
+          stage === "complete" && row !== null && row.announcedSession !== NOT_ANNOUNCED
+            ? (row.announcedSession ?? row.sessionId)
+            : null,
+        sessionsDone,
+        sessionsTotal: Math.max(1, order.length),
+        remaining,
+        milestone:
+          ms === null
+            ? null
+            : {
+                id: ms.id,
+                title: ms.title,
+                description: ms.description,
+                reachedAt: stage === "complete" ? (row?.completedAt ?? null) : null,
+              },
+        stats,
+        canDo: this.canDo(preloadedCanDo),
+        album: {
+          released: sideA.length,
+          total: Math.max(1, core.size),
+          latestTrackId: latest.at(-1)?.id ?? null,
+        },
+        open: this.open(stage),
+      };
     });
-
-    return {
-      stage,
-      completedAt: stage === "complete" ? (row?.completedAt ?? null) : null,
-      sessionId:
-        stage === "complete" && row !== null && row.announcedSession !== NOT_ANNOUNCED
-          ? (row.announcedSession ?? row.sessionId)
-          : null,
-      sessionsDone,
-      sessionsTotal: Math.max(1, order.length),
-      remaining,
-      milestone:
-        ms === null
-          ? null
-          : {
-              id: ms.id,
-              title: ms.title,
-              description: ms.description,
-              reachedAt: stage === "complete" ? (row?.completedAt ?? null) : null,
-            },
-      stats,
-      canDo: this.canDo(),
-      album: {
-        released: sideA.length,
-        total: Math.max(1, core.size),
-        latestTrackId: latest.at(-1)?.id ?? null,
-      },
-      open: this.open(stage),
-    };
   }
 
   /**
@@ -490,7 +494,7 @@ export class TracksService {
    * compose, transcribe, hear, write, read, code, sing; only `solid` or `strong`; inside an area a statement whose
    * source is a capstone first, then `strong` before `solid`, then the one whose source comes latest in the order.
    */
-  canDo(): CoreCompletion["canDo"] {
+  canDo(preloaded?: readonly CanDoEntry[]): CoreCompletion["canDo"] {
     const order = this.#content.defaultOrder();
     const lastIndex = (source: string): number => {
       let at = -1;
@@ -499,7 +503,7 @@ export class TracksService {
       });
       return at;
     };
-    const current = new Map(this.d.cando.list().map((c) => [c.candoId as string, c.status]));
+    const current = new Map((preloaded ?? this.d.cando.list()).map((c) => [c.candoId as string, c.status]));
     const out: CoreCompletion["canDo"] = [];
     for (const area of CANDO_AREAS_ORDER) {
       const held = this.#content.source.canDos
@@ -636,79 +640,84 @@ export class TracksService {
 
   /** `GET /course/whole`. */
   whole(): WholeCourse {
-    const g = this.d.gates;
-    const stage = this.courseStage();
-    const row = this.#repos.courseState.get();
-    const core = this.completion();
-    const tracks = this.list();
-    const trackDone = this.d.plan?.tracksSessionsDone() ?? 0;
-    const sideB = new Set(ALBUM_SIDES.find((s) => s.side === "B")?.capstones ?? []);
-    const course = new Set([...this.coreCapstones(), ...sideB]);
-    const released = this.#repos.album
-      .tracks()
-      .filter((t) => t.capstoneId !== null && course.has(t.capstoneId));
-    const latest = [...released].sort((a, b) => {
-      const ra = this.#repos.capstones.get(a.capstoneId as string)?.releasedAt ?? a.createdAt;
-      const rb = this.#repos.capstones.get(b.capstoneId as string)?.releasedAt ?? b.createdAt;
-      return ra.localeCompare(rb);
+    return this.d.gates.withSnapshot(() => {
+      const g = this.d.gates;
+      const canDoEntries = this.d.cando.list();
+      const stage = this.courseStage();
+      const row = this.#repos.courseState.get();
+      const core = this.completion(canDoEntries);
+      const tracks = this.list();
+      const trackDone = this.d.plan?.tracksSessionsDone() ?? 0;
+      const sideB = new Set(ALBUM_SIDES.find((s) => s.side === "B")?.capstones ?? []);
+      const course = new Set([...this.coreCapstones(), ...sideB]);
+      const released = this.#repos.album
+        .tracks()
+        .filter((t) => t.capstoneId !== null && course.has(t.capstoneId));
+      const capReleasedAt = new Map(this.#repos.capstones.all().map((c) => [c.capstoneId, c.releasedAt]));
+      const latest = [...released].sort((a, b) => {
+        const ra = capReleasedAt.get(a.capstoneId as string) ?? a.createdAt;
+        const rb = capReleasedAt.get(b.capstoneId as string) ?? b.createdAt;
+        return ra.localeCompare(rb);
+      });
+      const trackLessons = TRACK_IDS.flatMap((t) => TRACK_ORDER[t]).filter(
+        (id) => this.#content.lessonSite(id) !== null,
+      );
+      const wholeSnap = this.#statsUpTo(stage === "complete" ? row : null);
+      const transcribeCaps = this.#content
+        .capstones()
+        .filter((c) => c.kind === "transcribe" && course.has(c.id) && g.capstoneReleased(c.id)).length;
+      const ladderSongs = new Set(
+        this.#repos.transcriptions
+          .list()
+          .filter(
+            (t) =>
+              (t.sourceKind === "pd-song" || projectStudy(t)) &&
+              t.gradedPass === true &&
+              (wholeSnap.cutoff === null || t.createdAt <= wholeSnap.cutoff),
+          )
+          .map((t) => t.songId),
+      ).size;
+      const stats: WholeCourse["stats"] = {
+        firstDay: core.stats.firstDay,
+        days: wholeSnap.days,
+        sessions: wholeSnap.sessions,
+        activeMinutes: wholeSnap.activeMinutes,
+        lessons: core.stats.lessons + trackLessons.filter((l) => g.lessonCompleted(l)).length,
+        tracksReleased: released.length,
+        transcriptions: transcribeCaps + ladderSongs,
+        sketches: wholeSnap.sketches,
+      };
+      return {
+        stage,
+        completedAt: stage === "complete" ? (row?.completedAt ?? null) : null,
+        sessionId:
+          stage === "complete" && row !== null && row.announcedSession !== NOT_ANNOUNCED
+            ? (row.announcedSession ?? row.sessionId)
+            : null,
+        sessionsDone: Math.min(COURSE_SESSIONS.total, core.sessionsDone + trackDone),
+        sessionsTotal: COURSE_SESSIONS.total,
+        core: core.stage,
+        tracks,
+        album: {
+          released: released.length,
+          total: Math.max(1, course.size),
+          latestTrackId: latest.at(-1)?.id ?? null,
+        },
+        stats,
+        canDo: this.wholeCanDo(canDoEntries, core.canDo),
+        open: this.open(core.stage).filter((o) => stage !== "complete" || o.kind !== "capstone"),
+      };
     });
-    const trackLessons = TRACK_IDS.flatMap((t) => TRACK_ORDER[t]).filter(
-      (id) => this.#content.lessonSite(id) !== null,
-    );
-    const wholeSnap = this.#statsUpTo(stage === "complete" ? row : null);
-    const transcribeCaps = this.#content
-      .capstones()
-      .filter((c) => c.kind === "transcribe" && course.has(c.id) && g.capstoneReleased(c.id)).length;
-    const ladderSongs = new Set(
-      this.#repos.transcriptions
-        .list()
-        .filter(
-          (t) =>
-            (t.sourceKind === "pd-song" || projectStudy(t)) &&
-            t.gradedPass === true &&
-            (wholeSnap.cutoff === null || t.createdAt <= wholeSnap.cutoff),
-        )
-        .map((t) => t.songId),
-    ).size;
-    const stats: WholeCourse["stats"] = {
-      firstDay: core.stats.firstDay,
-      days: wholeSnap.days,
-      sessions: wholeSnap.sessions,
-      activeMinutes: wholeSnap.activeMinutes,
-      lessons: core.stats.lessons + trackLessons.filter((l) => g.lessonCompleted(l)).length,
-      tracksReleased: released.length,
-      transcriptions: transcribeCaps + ladderSongs,
-      sketches: wholeSnap.sketches,
-    };
-    return {
-      stage,
-      completedAt: stage === "complete" ? (row?.completedAt ?? null) : null,
-      sessionId:
-        stage === "complete" && row !== null && row.announcedSession !== NOT_ANNOUNCED
-          ? (row.announcedSession ?? row.sessionId)
-          : null,
-      sessionsDone: Math.min(COURSE_SESSIONS.total, core.sessionsDone + trackDone),
-      sessionsTotal: COURSE_SESSIONS.total,
-      core: core.stage,
-      tracks,
-      album: {
-        released: released.length,
-        total: Math.max(1, course.size),
-        latestTrackId: latest.at(-1)?.id ?? null,
-      },
-      stats,
-      canDo: this.wholeCanDo(),
-      open: this.open(core.stage).filter((o) => stage !== "complete" || o.kind !== "capstone"),
-    };
   }
 
   /**
    * What the learner can now do across the whole course: the core's statements (one per area) and then one of each
    * track's own (a can-do whose source is a track lesson, checkpoint or capstone), at most ten.
    */
-  wholeCanDo(): WholeCourse["canDo"] {
-    const out = [...this.canDo()];
-    const current = new Map(this.d.cando.list().map((c) => [c.candoId as string, c.status]));
+  wholeCanDo(preloaded?: readonly CanDoEntry[], coreCanDo?: CoreCompletion["canDo"]): WholeCourse["canDo"] {
+    const entries = preloaded ?? this.d.cando.list();
+    const out = [...(coreCanDo ?? this.canDo(entries))];
+    const current = new Map(entries.map((c) => [c.candoId as string, c.status]));
     for (const t of TRACK_IDS) {
       const sources = new Set<string>([
         ...TRACK_ORDER[t],

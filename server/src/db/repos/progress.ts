@@ -106,6 +106,16 @@ export class CanDoRepo {
       toCanDo,
     );
   }
+  allHistory(): Map<string, CanDoEntry[]> {
+    const out = new Map<string, CanDoEntry[]>();
+    for (const row of all<CanDoRow>(this.db, "SELECT * FROM cando_ledger ORDER BY at")) {
+      const entry = toCanDo(row);
+      const list = out.get(entry.candoId);
+      if (list) list.push(entry);
+      else out.set(entry.candoId, [entry]);
+    }
+    return out;
+  }
   since(at: string): CanDoEntry[] {
     return all<CanDoRow>(this.db, "SELECT * FROM cando_ledger WHERE at >= ? ORDER BY at, cando_id", at).map(
       toCanDo,
@@ -340,22 +350,20 @@ export interface CapstoneRow {
 
 export class CapstonesRepo {
   constructor(private readonly db: Db) {}
-  get(capstoneId: string): CapstoneRow | null {
-    const r = get<{
-      capstone_id: string;
-      status: string;
-      sessions_json: string;
-      sketch_id: string | null;
-      track_id: string | null;
-      flavour: string | null;
-      last_result_json: string | null;
-      checked_sketch_id: string | null;
-      checked_sketch_version: number | null;
-      started_at: string | null;
-      released_at: string | null;
-      updated_at: string;
-    }>(this.db, "SELECT * FROM capstone_state WHERE capstone_id = ?", capstoneId);
-    if (r === null) return null;
+  #toRow(r: {
+    capstone_id: string;
+    status: string;
+    sessions_json: string;
+    sketch_id: string | null;
+    track_id: string | null;
+    flavour: string | null;
+    last_result_json: string | null;
+    checked_sketch_id: string | null;
+    checked_sketch_version: number | null;
+    started_at: string | null;
+    released_at: string | null;
+    updated_at: string;
+  }): CapstoneRow {
     return {
       capstoneId: r.capstone_id,
       status: r.status as CapstoneRow["status"],
@@ -373,13 +381,38 @@ export class CapstonesRepo {
       updatedAt: r.updated_at,
     };
   }
+  get(capstoneId: string): CapstoneRow | null {
+    const r = get<{
+      capstone_id: string;
+      status: string;
+      sessions_json: string;
+      sketch_id: string | null;
+      track_id: string | null;
+      flavour: string | null;
+      last_result_json: string | null;
+      checked_sketch_id: string | null;
+      checked_sketch_version: number | null;
+      started_at: string | null;
+      released_at: string | null;
+      updated_at: string;
+    }>(this.db, "SELECT * FROM capstone_state WHERE capstone_id = ?", capstoneId);
+    return r === null ? null : this.#toRow(r);
+  }
   all(): CapstoneRow[] {
-    return all<{ capstone_id: string }>(
-      this.db,
-      "SELECT capstone_id FROM capstone_state ORDER BY capstone_id",
-    )
-      .map((r) => this.get(r.capstone_id))
-      .filter((r): r is CapstoneRow => r !== null);
+    return all<{
+      capstone_id: string;
+      status: string;
+      sessions_json: string;
+      sketch_id: string | null;
+      track_id: string | null;
+      flavour: string | null;
+      last_result_json: string | null;
+      checked_sketch_id: string | null;
+      checked_sketch_version: number | null;
+      started_at: string | null;
+      released_at: string | null;
+      updated_at: string;
+    }>(this.db, "SELECT * FROM capstone_state ORDER BY capstone_id").map((r) => this.#toRow(r));
   }
   save(c: CapstoneRow): CapstoneRow {
     run(

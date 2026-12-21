@@ -15,6 +15,11 @@ function measured(def: LessonDef) {
 
 test("the estimate covers complete planned listens at the normal rate", () => {
   expect(measured(long)).toBeCloseTo(138.4, 0);
+  // U09.L03 S6 stays scoped to its AABA/verse-chorus task even when U07's shorter form lessons are completed.
+  const s6 = long.steps.find((s) => s.earTrials);
+  expect(
+    s6 ? listeningSeconds(long, s6, NEUTRAL_PROFILE, new Set(["U07.L06", "U07.L07", "U07.L08"])) : null,
+  ).toBeCloseTo(138.4, 0);
   expect(measured(longest)).toBeCloseTo(162.8, 0);
   expect(measured(shortForm)).toBeCloseTo(66.9, 0);
   expect(measured(pitch)).toBeLessThan(60);

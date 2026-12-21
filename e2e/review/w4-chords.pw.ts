@@ -28,7 +28,8 @@ test("chord builder: another inversion is named, another octave passes, by keys 
   await openStep(page, "U05.L01", "S5");
   // Obvious at once: the prompt, the piano with its typing letters, "Pick the notes of the chord." and the keys.
   await expect(step(page)).toContainText("Pick the notes of the chord.");
-  await expect(step(page)).toContainText("A W S E D F T G Y H U J K");
+  await expect(step(page)).toContainText("The boxed letters are computer shortcuts.");
+  await expect(step(page)).toContainText("A plays C4.");
   // Keyboard only: Tab into the piano (one stop), then H K (A4 C5), Z (down an octave), F (F3): F major with F at
   // the bottom, spread over two octaves.
   await tabTo(page, (a) => a.midi !== null, "the piano");
@@ -36,9 +37,9 @@ test("chord builder: another inversion is named, another octave passes, by keys 
   await page.keyboard.press("k");
   await page.keyboard.press("x");
   await page.keyboard.press("f");
-  // X raised the typing octave: F5 is above the piano's range (C5), so nothing was picked by it.
-  expect(await picked(page)).toEqual([69, 72]);
-  await page.keyboard.press("z");
+  // Typing octave stays clamped to C4 (K already covers C5), so X does not overshoot the piano and F picks F4.
+  expect((await picked(page)).sort()).toEqual([65, 69, 72]);
+  await page.keyboard.press("Backspace");
   await page.keyboard.press("z");
   await page.keyboard.press("f");
   expect((await picked(page)).sort()).toEqual([53, 69, 72]);
@@ -82,15 +83,18 @@ test("RN palette: numerals by digit, the wrong case named by bar and fixed with 
   await useUiPrefs(page, { theme: "bark" });
   const problems = watch(page);
   await openStep(page, "U06.L02", "S5");
-  // The palette in five seconds: function columns, each numeral with its chord in the key, and its digit.
+  // The palette in five seconds: function columns with each numeral and its digit (chord symbols stay hidden
+  // while the code already prints them, until the step passes).
   for (const [rn, sym] of [
     ["I", "C"],
     ["IV", "F"],
     ["V", "G"],
     ["vi", "Am"],
     ["viio", "B°"],
-  ] as const)
-    await expect(step(page).locator(`[data-rn="${rn}"]`)).toContainText(sym);
+  ] as const) {
+    await expect(step(page).locator(`[data-rn="${rn}"]`)).toBeVisible();
+    await expect(step(page).locator(`[data-rn="${rn}"]`)).not.toContainText(sym);
+  }
   await tabTo(page, (a) => a.slot !== null, "the numeral slots");
   // I V VI IV: the palette offers vi, so "VI" is vi with its case swapped (M).
   for (const k of ["1", "5", "6", "m", "4"]) await page.keyboard.press(k);

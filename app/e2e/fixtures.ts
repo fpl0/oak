@@ -693,6 +693,22 @@ export const FIXTURES = {
   // Oak 2.0 W3: Today's Studio offers read the catalogs; the Studio's Habits tab reads the mirror. Both empty.
   "catalogs.list": { items: [] },
   "habits.get": { sketches: 0, habits: [] },
+  // Adaptive learning: Practice hub diagnostics and lifelong routines.
+  "practice.diagnostics": { leeches: [], shelvedLeeches: [], topConfusions: [], trendDeltas: [] },
+  "practice.routines.list": {
+    items: [],
+    presets: [],
+    weeklyPrompt: {
+      id: "wk-1",
+      weekStart: "2026-10-26",
+      title: "Four-bar groove",
+      brief: "Write a four-bar groove in C major.",
+      key: { tonic: "C", mode: "major" },
+      meter: "4/4",
+      bpm: 100,
+      starterCode: 'setcpm(100/4)\ndrums: s("bd sd")',
+    },
+  },
 } satisfies Partial<Record<JsonEndpointName, unknown>>;
 
 FIXTURES["profile.get"] = FIXTURES.bootstrap.profile;

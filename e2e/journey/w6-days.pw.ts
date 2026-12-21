@@ -91,7 +91,7 @@ for (const quiet of [false, true]) {
     expect(plan).toMatchObject({ kind: "lesson", mapItemId: "U12.L01" });
     // The Make: a loop of major and minor sevenths over a root bass, with a tune.
     const code = await makeCode(request, "U12.L01");
-    expect(code).toMatch(/chord\(changes\)\.voicing\(\)/);
+    expect(code).toMatch(/chord\(changes\)(?:\.[^.\n]+)*\.voicing\(\)/);
     expect(code).toMatch(/\^7/);
     expect(code).toMatch(/m7/);
     await completed(request, "U12.L01");

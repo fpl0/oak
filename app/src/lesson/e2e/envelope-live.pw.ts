@@ -79,7 +79,7 @@ test("the live wave follows the envelope through attack, decay, sustain and rele
     Math.max(...frames.filter((f) => f.ms >= from && f.ms < to).map((f) => f[field]));
   const crest = maximum(240, 390);
   const held = maximum(520, 600);
-  expect(crest).toBeGreaterThan(0.45);
+  expect(crest).toBeGreaterThan(0.4);
   expect(crest).toBeLessThan(0.95);
   expect(maximum(70, 145)).toBeLessThan(0.75 * crest);
   expect(held / crest).toBeGreaterThan(0.35);

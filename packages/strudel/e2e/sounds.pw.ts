@@ -256,12 +256,12 @@ test("preload(spec) warms named sounds at their pitches and reports missing name
     );
     return { report, last: progress.at(-1), spec: oak.soundsIn('x: s("bd hh").bank("RolandTR909")') };
   });
-  // piano at its 3 pitches, every variant of the TR-909 kick (3: the name plays Oak's oak909 since pack v4), the
-  // rhodes at C4
-  expect(r.report.warmed).toBe(7);
+  // piano at its 3 pitches, every variant of the TR-909 kick (3: the name plays Oak's oak909 since pack v4), and both
+  // velocity layers of the rhodes at C4 (2: layered pitched samples warm every layer)
+  expect(r.report.warmed).toBe(8);
   expect(r.report.synths).toBe(1);
   expect(r.report.missing).toEqual(["gm_violin"]);
-  expect(r.last).toBe(9);
+  expect(r.last).toBe(10);
   expect(r.spec.sounds).toEqual([
     { s: "bd", bank: "RolandTR909" },
     { s: "hh", bank: "RolandTR909" },

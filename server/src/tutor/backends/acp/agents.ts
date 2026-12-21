@@ -14,7 +14,7 @@ export interface Launch {
 }
 
 const STDERR_TAIL = 16_384;
-const STDERR_FLUSH_MS = 200;
+const STDERR_FLUSH_MS = 500;
 const KILL_GRACE_MS = 1_500;
 const EXIT_WAIT_MS = 2_000;
 

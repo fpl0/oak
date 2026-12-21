@@ -122,21 +122,41 @@ export class CanDoService {
     );
   }
 
+  #listSnap: {
+    histories: Map<string, CanDoEntry[]>;
+    cards: Map<string, ReturnType<ServiceContext["repos"]["srs"]["cards"]>[number]>;
+    revlogs: Map<string, ReturnType<ServiceContext["repos"]["srs"]["revlog"]>>;
+    profile: ReturnType<LearnerTime["profile"]>;
+  } | null = null;
+
   list(): CanDoEntry[] {
     // Time away can change recall without a new evidence row. Keep the actual evidence and its date.
-    const defs = new Map(this.ctx.content.source.canDos.map((d) => [d.id, d]));
-    const cache = new Map<string, Cards>();
-    const today = this.time.day();
-    return this.ctx.repos.cando.current().map((entry) => {
-      const def = defs.get(entry.candoId);
-      if (!def || entry.status === "emerging") return entry;
-      const groups = def.skills.map((skill) => {
-        const cards = cache.get(skill) ?? this.deps.mastery.shadingCards(skill);
-        cache.set(skill, cards);
-        return cards;
-      });
-      const status = this.#status(def, groups, this.#history(def), today);
-      return { ...entry, status: status ?? entry.status };
+    return this.deps.mastery.withSnapshot(() => {
+      const defs = new Map(this.ctx.content.source.canDos.map((d) => [d.id, d]));
+      const cache = new Map<string, Cards>();
+      const today = this.time.day();
+      const prevSnap = this.#listSnap;
+      this.#listSnap = {
+        histories: this.ctx.repos.cando.allHistory(),
+        cards: new Map(this.ctx.repos.srs.cards().map((c) => [c.card.id, c])),
+        revlogs: new Map(),
+        profile: this.time.profile(),
+      };
+      try {
+        return this.ctx.repos.cando.current().map((entry) => {
+          const def = defs.get(entry.candoId);
+          if (!def || entry.status === "emerging") return entry;
+          const groups = def.skills.map((skill) => {
+            const cards = cache.get(skill) ?? this.deps.mastery.shadingCards(skill);
+            cache.set(skill, cards);
+            return cards;
+          });
+          const status = this.#status(def, groups, this.#history(def), today);
+          return { ...entry, status: status ?? entry.status };
+        });
+      } finally {
+        this.#listSnap = prevSnap;
+      }
     });
   }
 
@@ -157,7 +177,10 @@ export class CanDoService {
   /** Older versions could record a weak hearing set as a recovery. Only discount
    * it when its own trials establish that. Preserve every original ledger row. */
   #history(def: CanDoDef, before?: string): CanDoEntry[] {
-    const history = this.ctx.repos.cando.history(def.id).filter((e) => !before || e.at < before);
+    const raw = this.#listSnap
+      ? (this.#listSnap.histories.get(def.id) ?? []).map((e) => ({ ...e }))
+      : this.ctx.repos.cando.history(def.id);
+    const history = before ? raw.filter((e) => e.at < before) : raw;
     const last = history.at(-1);
     if (
       def.area === "hear" &&
@@ -228,10 +251,22 @@ export class CanDoService {
     const recallAt = srs?.recallAt?.bind(srs);
     if (!recallAt || groups.every((cards) => cards.length === 0)) return null;
     const dips = new Set<string>();
+    const snap = this.#listSnap;
     const timelines = new Map(
       groups.flat().map(({ cardId, desiredRetention }) => {
-        const card = this.ctx.repos.srs.card(cardId)?.card;
-        const rows = this.ctx.repos.srs.revlog(cardId, since);
+        const card = snap ? snap.cards.get(cardId)?.card : this.ctx.repos.srs.card(cardId)?.card;
+        let rows: ReturnType<ServiceContext["repos"]["srs"]["revlog"]>;
+        if (snap) {
+          const rk = `${cardId}\0${since}`;
+          const cached = snap.revlogs.get(rk);
+          if (cached) rows = cached;
+          else {
+            rows = this.ctx.repos.srs.revlog(cardId, since);
+            snap.revlogs.set(rk, rows);
+          }
+        } else {
+          rows = this.ctx.repos.srs.revlog(cardId, since);
+        }
         for (const { revlog, reviewedAt } of rows) {
           if (revlog?.prev?.reps && freshness(revlog.recallBefore, desiredRetention) < threshold)
             dips.add(reviewedAt);
@@ -257,7 +292,7 @@ export class CanDoService {
   }
 
   #freshMonth(groups: Cards[], today: string): boolean {
-    const { timezone, rolloverHour } = this.time.profile();
+    const { timezone, rolloverHour } = this.#listSnap ? this.#listSnap.profile : this.time.profile();
     // A dip on the first day of the window can be followed by 30 full learner-day boundaries.
     const since = dayStartInstant(
       addDays(today, 1 - SHADING.canDoStrongDays),

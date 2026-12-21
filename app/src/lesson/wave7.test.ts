@@ -134,11 +134,11 @@ describe("ids and gates", () => {
       }
   });
 
-  test("the track orders: J2.L04 is the one lesson that can be passed over; A1.L01–L04 are side lessons", () => {
+  test("the track orders: J2.L04 and J5.L05 can be passed over; A1.L01–L04 are side lessons", () => {
     const j = trackLessons(syllabus, "J");
     // Oak 2.0 W2: J3.L05, R1.L06, and A2.L07–L09 in the syllabus.
     expect(j).toHaveLength(23);
-    expect(j.filter((l) => l.optional).map((l) => l.id)).toEqual(["J2.L04"]);
+    expect(j.filter((l) => l.optional).map((l) => l.id)).toEqual(["J2.L04", "J5.L05"]);
     expect(trackLessons(syllabus, "R")).toHaveLength(16);
     const a = trackLessons(syllabus, "A");
     expect(a).toHaveLength(16);

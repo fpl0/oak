@@ -29,7 +29,7 @@ test("a new take drops the previous mic warning and the final result replaces th
   const phase = widget.getByTestId("sing-phase");
   const spoken = widget.locator('p.sr-only[aria-live="polite"]');
   await widget.getByRole("button", { name: "Sing", exact: true }).click();
-  await expect(phase).toHaveText("Done: 0 of 1 in tune.", { timeout: 20_000 });
+  await expect(phase).toContainText("Done. Oak didn't hear a voice.", { timeout: 20_000 });
 
   // The gallery grades a take locally. Supply the same report the lesson host sends to the hint store.
   const store = "/src/voice/recheck.ts";

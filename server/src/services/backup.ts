@@ -632,7 +632,7 @@ export function markForReview(db: Db): void {
   const empty = '{"lockedTools":[],"previewTools":[]}';
   for (const t of ["sketch_versions", "album_track_versions"]) {
     db.run(
-      `UPDATE "${t}" SET flags_json = json_set(COALESCE(flags_json, '${empty}'), '$.reviewBeforeRun', json('true'))`,
+      `UPDATE "${t}" SET flags_json = json_set(CASE WHEN json_type(flags_json) = 'object' THEN flags_json ELSE '${empty}' END, '$.reviewBeforeRun', json('true'))`,
     );
   }
   db.run("UPDATE transcription_versions SET review_before_run = 1");

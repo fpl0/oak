@@ -37,14 +37,19 @@ test("the keyboard fits all seven degrees on the flat and sharp lesson screens",
             for (const dot of el.querySelectorAll("circle")) {
               const key = dot.parentElement;
               const rect = key?.querySelector("rect")?.getBoundingClientRect();
-              const label = key?.querySelector("text");
+              const label = key?.querySelector("text:not([data-octave-label])");
               if (!label?.textContent || !rect) return false;
               const box = label.getBoundingClientRect();
+              // Octave-C keys stack `C4` above the dot and degree, so the dot sits in the font's top leading above
+              // the numeral glyph without overlapping the rendered digit.
+              const capTop = key?.querySelector("[data-octave-label]")
+                ? box.top + box.height * 0.25
+                : box.top;
               if (
                 box.left < rect.left ||
                 box.right > rect.right ||
                 box.bottom > rect.bottom ||
-                dot.getBoundingClientRect().bottom >= box.top ||
+                dot.getBoundingClientRect().bottom >= capTop ||
                 !key?.getAttribute("aria-label")?.endsWith(`degree ${label.textContent}`) ||
                 parseFloat(getComputedStyle(label).fontSize) < 11
               )

@@ -529,6 +529,27 @@ function drumVoices(events: NEvent[]): Slot[][] {
     });
   });
 }
+/** Single-line rhythm staff: collapse simultaneous hits by onset and place every hit on B4. */
+function rhythmVoice(events: NEvent[]): Slot[] {
+  const byOnset = new Map<string, NEvent[]>();
+  for (const e of events) byOnset.set(R.str(e.onset), [...(byOnset.get(R.str(e.onset)) ?? []), e]);
+  const slots = [...byOnset.values()]
+    .map((evs) => ({ onset: (evs[0] as NEvent).onset, evs }))
+    .sort((a, b) => R.cmp(a.onset, b.onset));
+  return slots.map((s, i) => {
+    const next = slots[i + 1]?.onset;
+    let stop = s.evs.map(end).reduce((a, b) => R.min(a, b));
+    if (next && R.lt(next, stop)) stop = next;
+    return {
+      onset: s.onset,
+      end: stop,
+      events: s.evs,
+      pitches: [toSpelled("B4")],
+      drums: [{ s: "rhythm", head: "normal" }],
+      n: null,
+    };
+  });
+}
 function toSpelled(name: string): SpelledPitch {
   const p = parseNoteName(name);
   if (!p) throw new Error(`@oak/notation: bad staff pitch ${name}`);
@@ -814,15 +835,7 @@ export function buildScore(input: NotationInput): Score {
   const spellKey = (t: Rat, e: NEvent): KeySpec | null => keyAtPlan(planOfTrack(e.track), t, upb);
   const staffVoices: Slot[][][] = plans.map((p) => {
     if (p.kind === "drums") return drumVoices(p.events);
-    if (p.kind === "rhythm") {
-      const [one] = drumVoices(p.events.map((e) => ({ ...e, midi: null, s: "rhythm" })));
-      for (const s of one ?? []) {
-        s.events = p.events.filter((e) => R.eq(e.onset, s.onset));
-        s.pitches = [toSpelled("B4")];
-        s.drums = [{ s: "rhythm", head: "normal" }];
-      }
-      return [one ?? []];
-    }
+    if (p.kind === "rhythm") return [rhythmVoice(p.events)];
     // Clipping at the next onset belongs to a declared swing (§6.10.6); otherwise overlaps are polyphony.
     const evs = input.swing ? clipWithinTracks(p.events) : p.events;
     const voices = voicesOf(evs, warnings, input.trackVoices === true);

@@ -1,6 +1,7 @@
 import type { FamilyId, Session } from "@oak/api";
 import { expect, test } from "@playwright/test";
 import { DAY, fixtureBootstrap, fixturePlan, fixtureSession, warmItem } from "../../session/fixtures.ts";
+import { stack } from "./playwright.config.ts";
 
 test.beforeEach(async ({ page }) => {
   await page.routeWebSocket(/.*/, () => {});
@@ -64,6 +65,12 @@ test("Today and Resume both wait for Start before counting a pulse", async ({ pa
 test("Start the set arms this tapping task only, then each new task waits for its own start", async ({
   page,
 }) => {
+  const headers = { "X-Oak": "1", Origin: stack.baseURL };
+  const seeded = await page.request.post(`${stack.apiURL}/api/dev/seed`, {
+    headers,
+    data: { point: "fresh" },
+  });
+  expect(seeded.ok()).toBe(true);
   const requests: string[] = [];
   await page.exposeFunction("onMicRequest", () => requests.push("mic"));
   await page.addInitScript(() => {

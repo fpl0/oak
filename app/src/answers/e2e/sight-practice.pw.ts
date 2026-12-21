@@ -55,7 +55,7 @@ for (const scenario of ["lesson", "rest"]) {
     await expect.soft(page.getByRole("img", { name: /^Pitch lane/ })).toHaveCount(0, { timeout: 300 });
     await expect.soft(page.getByTestId("sing-needle")).not.toBeVisible({ timeout: 300 });
     expect((await plans()).flatMap((p) => p.notes)).not.toContain(71);
-    await expect(phase).toContainText("Done", { timeout: 8000 });
+    await expect(phase).toContainText(scenario === "rest" ? "Take recorded." : "Done", { timeout: 8000 });
     await expect(page.getByRole("img", { name: /^Pitch lane/ })).toBeVisible();
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     await expect(stop).toBeVisible({ timeout: 800 });

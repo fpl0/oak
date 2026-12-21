@@ -318,7 +318,9 @@ test("denied first note tells the learner how to allow microphone access and rec
   });
   const start = page.getByTestId("first-sing-start");
   await start.click();
-  await expect(page.getByTestId("step-status")).toContainText(/allow microphone access/i, { timeout: 6500 });
+  await expect(page.getByTestId("step-status")).toContainText(/microphone access is off.*allow it/i, {
+    timeout: 6500,
+  });
   await expect(page.getByTestId("step-status")).not.toContainText("@oak/audio");
   await page.evaluate(() => {
     delete document.documentElement.dataset.deny;

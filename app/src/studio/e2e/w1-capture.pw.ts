@@ -33,7 +33,7 @@ test("the top-bar button and Mod+Shift+K open the capture dialog on Today and in
   await page.goto("/");
   await page.getByRole("button", { name: "Capture an idea" }).click();
   const dialog = captureDialog(page);
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   // The learner sees Oak's values before starting: C major, 90, 4/4.
   await expect(dialog.getByTestId("capture-bpm")).toHaveValue("90");
   await expect(dialog.getByTestId("capture-tonic")).toHaveValue("C");
@@ -48,7 +48,7 @@ test("the top-bar button and Mod+Shift+K open the capture dialog on Today and in
   await page.goto("/learn/U01.L01?preview=true");
   await expect(page.locator("[data-mode=focus]")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Capture an idea" }).click();
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.keyboard.press("ControlOrMeta+Shift+K");

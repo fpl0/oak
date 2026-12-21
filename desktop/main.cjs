@@ -377,7 +377,7 @@ async function waitForServer(url, expectedToken = bootToken, ms = 45000) {
     } catch {
       /* not listening yet */
     }
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error("the server did not start in time");
 }
@@ -987,10 +987,11 @@ async function main() {
       Menu.setApplicationMenu(buildMenu());
     }
     const w = createOakWindow();
-    await w.loadFile(path.join(__dirname, "splash.html"));
-    const resolvedPath = await loginPath();
-    if (quitting) return;
-    const port = await pickPort();
+    const [, resolvedPath, port] = await Promise.all([
+      w.loadFile(path.join(__dirname, "splash.html")),
+      loginPath(),
+      pickPort(),
+    ]);
     if (quitting) return;
     origin = `http://127.0.0.1:${port}`;
     const token = randomBytes(16).toString("hex");

@@ -261,7 +261,7 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   expect(await verdict?.textContent()).toBe("");
   await page.keyboard.type("D");
   await page.keyboard.press("Enter");
-  await expect(card.getByRole("status")).toHaveText(/^It is C\./);
+  await expect(card.getByRole("status")).toHaveText(/^Not quite\. It is C\./);
   expect(await verdict?.evaluate((el) => el.isConnected)).toBe(true);
   await expect(card.getByTestId("result-continue")).toBeFocused();
   await expect(card.getByTestId("result-line")).toHaveText(PRACTICE_LINE);

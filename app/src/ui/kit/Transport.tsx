@@ -348,7 +348,7 @@ export function TransportBar({
                       className="inline-flex h-6 min-w-6 items-center justify-center rounded-control border border-control-border bg-control px-1.5 font-mono text-sm leading-none font-semibold text-text transition-colors hover:bg-control-hover disabled:pointer-events-none disabled:border-border disabled:bg-surface-2 disabled:text-text-3 disabled:opacity-60"
                     >
                       <kbd className="font-mono">{rate.keys[0]}</kbd>
-                    </button>
+                    </button>{" "}
                     <button
                       type="button"
                       onClick={() => stepBy(1)}

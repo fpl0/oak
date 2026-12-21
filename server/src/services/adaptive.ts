@@ -263,10 +263,19 @@ export class AdaptiveService {
   }
 
   diagnostics(now: Date = this.ctx.clock.now()): PracticeDiagnostics {
-    const leeches = this.ctx.repos.adaptive.activeLeeches().map((r) => this.#toItem(r, now));
-    const topConfusions = this.topConfusions(now, { windowDays: WINDOW_DAYS, minWrong: 3, limit: 8 });
+    const leeches = this.ctx.repos.adaptive
+      .activeLeeches()
+      .filter((r) => {
+        const card = this.ctx.repos.srs.card(r.cardId);
+        return card === null || (card.card.status !== "paused" && card.card.status !== "retired");
+      })
+      .map((r) => this.#toItem(r, now));
+    const shelvedLeeches = this.ctx.repos.adaptive.list(["shelved"]).map((r) => this.#toItem(r, now));
+    const topConfusions = this.topConfusions(now, { windowDays: WINDOW_DAYS, minWrong: 3, limit: 8 }).map(
+      (p) => ({ ...p, familyTitle: this.#titleOf(p.familyId) }),
+    );
     const trendDeltas = this.#trendDeltas(now);
-    return { leeches, topConfusions, trendDeltas };
+    return { leeches, shelvedLeeches, topConfusions, trendDeltas };
   }
 
   async applyAction(

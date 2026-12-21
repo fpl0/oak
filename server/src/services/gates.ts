@@ -57,8 +57,19 @@ function authoredTargets(ex: Exercise): NonNullable<Draft["skills"]> {
 
 export type LessonStatus = LessonProgress["status"];
 
+interface GatesSnapshot {
+  lessons: Map<string, LessonProgress>;
+  checkpoints: Map<string, ReturnType<ServiceContext["repos"]["checkpoints"]["allAttempts"]>>;
+  capstones: Map<string, ReturnType<ServiceContext["repos"]["capstones"]["all"]>[number]>;
+  gym: ReturnType<ServiceContext["repos"]["gym"]["list"]>;
+  gymIds: Set<string>;
+  families: Map<string, ReturnType<ServiceContext["repos"]["srs"]["families"]>[number]>;
+  nowIso: string;
+}
+
 export class GatesService {
   readonly time: LearnerTime;
+  #snap: GatesSnapshot | null = null;
   constructor(private readonly ctx: ServiceContext) {
     this.time = new LearnerTime(ctx);
   }
@@ -70,16 +81,61 @@ export class GatesService {
     return this.ctx.repos;
   }
 
+  /** Run a synchronous read pass against a single bulk-loaded DB snapshot (re-entrant). */
+  withSnapshot<T>(fn: () => T): T {
+    if (this.#snap !== null) return fn();
+    const checkpoints = new Map<string, ReturnType<ServiceContext["repos"]["checkpoints"]["allAttempts"]>>();
+    for (const a of this.#repos.checkpoints.allAttempts()) {
+      const list = checkpoints.get(a.cpId);
+      if (list) list.push(a);
+      else checkpoints.set(a.cpId, [a]);
+    }
+    const gym = this.#repos.gym.list();
+    this.#snap = {
+      lessons: new Map(this.#repos.lessons.allProgress().map((p) => [p.lessonId, p])),
+      checkpoints,
+      capstones: new Map(this.#repos.capstones.all().map((c) => [c.capstoneId, c])),
+      gym,
+      gymIds: new Set(gym.map((g) => g.gymId)),
+      families: new Map(this.#repos.srs.families().map((f) => [f.familyId, f])),
+      nowIso: this.time.iso(),
+    };
+    try {
+      return fn();
+    } finally {
+      this.#snap = null;
+    }
+  }
+
+  #lessonRow(id: string): LessonProgress | null {
+    return this.#snap ? (this.#snap.lessons.get(id) ?? null) : this.#repos.lessons.progress(id);
+  }
+  #checkpointRows(cpId: string) {
+    return this.#snap ? (this.#snap.checkpoints.get(cpId) ?? []) : this.#repos.checkpoints.attempts(cpId);
+  }
+  #capstoneRow(id: string) {
+    return this.#snap ? (this.#snap.capstones.get(id) ?? null) : this.#repos.capstones.get(id);
+  }
+  #familyRow(id: string) {
+    return this.#snap ? (this.#snap.families.get(id) ?? null) : this.#repos.srs.family(id);
+  }
+  #gymList() {
+    return this.#snap ? this.#snap.gym : this.#repos.gym.list();
+  }
+  #gymHas(id: string): boolean {
+    return this.#snap ? this.#snap.gymIds.has(id) : this.#repos.gym.list().some((g) => g.gymId === id);
+  }
+
   // --- simple facts -----------------------------------------------------------------------------
 
   lessonCompleted(id: string): boolean {
-    return this.#repos.lessons.progress(id)?.status === "completed";
+    return this.#lessonRow(id)?.status === "completed";
   }
   checkpointPassed(cpId: string): boolean {
-    return this.#repos.checkpoints.attempts(cpId).some((a) => a.passed || a.softPass);
+    return this.#checkpointRows(cpId).some((a) => a.passed || a.softPass);
   }
   capstoneReleased(id: string): boolean {
-    return this.#repos.capstones.get(id)?.status === "released";
+    return this.#capstoneRow(id)?.status === "released";
   }
 
   /** Every condition of a gate holds (contracts §2.4, §4.3). */
@@ -99,7 +155,7 @@ export class GatesService {
     for (const c of gate.capstones ?? [])
       if (!this.capstoneReleased(c)) out.push(`releasing ${this.#content.capstoneMeta(c)?.title ?? c}`);
     for (const f of gate.familyLevels ?? []) {
-      const level = this.#repos.srs.family(f.family)?.level ?? 0;
+      const level = this.#familyRow(f.family)?.level ?? 0;
       if (level < f.level)
         out.push(`${this.#content.family(f.family)?.title ?? f.family} at level ${f.level}`);
     }
@@ -138,14 +194,19 @@ export class GatesService {
   }
 
   lessonStatus(id: string): LessonStatus {
-    const stored = this.#repos.lessons.progress(id)?.status;
+    const stored = this.#lessonRow(id)?.status;
     if (stored === "completed" || stored === "in_progress") return stored;
     return this.lessonOpen(id) ? "available" : "locked";
   }
 
   lessonProgress(id: string): LessonProgress {
-    const stored = this.#repos.lessons.progress(id);
-    const status = this.lessonStatus(id);
+    const stored = this.#lessonRow(id);
+    const status =
+      stored?.status === "completed" || stored?.status === "in_progress"
+        ? stored.status
+        : this.lessonOpen(id)
+          ? "available"
+          : "locked";
     if (stored?.splitPart && status === "in_progress") {
       // Older players also stored the half being played. Keep their place without rewriting history.
       const def = this.#content.lessonDef(id);
@@ -180,7 +241,7 @@ export class GatesService {
       bestScore: null,
       completedVersion: null,
       contentHash: null,
-      updatedAt: this.time.iso(),
+      updatedAt: this.#snap?.nowIso ?? this.time.iso(),
     };
   }
 
@@ -200,7 +261,7 @@ export class GatesService {
 
   /** For scheduling a retake (§7.6). An open checkpoint can still be started from the map. */
   checkpointFailedOn(cpId: string): string | null {
-    const last = this.#repos.checkpoints.attempts(cpId).findLast((a) => a.finishedAt !== null);
+    const last = this.#checkpointRows(cpId).findLast((a) => a.finishedAt !== null);
     if (!last?.finishedAt || last.passed || last.softPass) return null;
     // Keep the learner day at hand-in across clock changes. Older attempts store only the instant.
     const day = (last.detail as { learnerDay?: unknown } | null)?.learnerDay;
@@ -210,7 +271,7 @@ export class GatesService {
   }
 
   checkpointStatus(cpId: string): CheckpointStatus {
-    const attempts = this.#repos.checkpoints.attempts(cpId);
+    const attempts = this.#checkpointRows(cpId);
     const finished = attempts.filter((a) => a.finishedAt !== null);
     const last = finished.at(-1) ?? null;
     const pending = attempts.find((a) => a.finishedAt === null) ?? null;
@@ -249,7 +310,7 @@ export class GatesService {
 
   capstoneStatus(id: string): CapstoneStatus {
     const meta = this.#content.capstoneMeta(id);
-    const row = this.#repos.capstones.get(id);
+    const row = this.#capstoneRow(id);
     const missing = meta === null ? ["its content"] : this.gateMissing(meta.opensAfter);
     let status: CapstoneStatus["status"];
     if (row !== null)
@@ -267,19 +328,19 @@ export class GatesService {
   }
 
   capstoneOpen(meta: CapstoneMeta): boolean {
-    return this.#repos.capstones.get(meta.id) !== null || this.gateMet(meta.opensAfter);
+    return this.#capstoneRow(meta.id) !== null || this.gateMet(meta.opensAfter);
   }
 
   // --- sessions and the course ------------------------------------------------------------------
 
   /** Whether a map item is done: a lesson completed, a checkpoint passed, a capstone session or gym slot held. */
   sessionDone(id: string): boolean {
-    if (/^GYM\.\d{2}$/.test(id)) return this.#repos.gym.list().some((g) => g.gymId === id);
+    if (/^GYM\.\d{2}$/.test(id)) return this.#gymHas(id);
     if (this.#content.lessonSite(id) !== null) return this.lessonCompleted(id);
     if (this.#content.checkpointMeta(id) !== null) return this.checkpointPassed(id);
     const m = /^(.+)\.S(\d+)$/.exec(id);
     if (m !== null) {
-      const row = this.#repos.capstones.get(m[1] as string);
+      const row = this.#capstoneRow(m[1] as string);
       // A released capstone has every session behind it, however many its definition has now (d13: C3 was
       // released in three sessions before it had four; the planner never offers C3.S4 of a released C3).
       return row?.status === "released" || (row?.sessions.includes(id) ?? false);
@@ -296,7 +357,7 @@ export class GatesService {
     if (m !== null) {
       const meta = this.#content.capstoneMeta(m[1] as string);
       if (meta === null) return false;
-      const done = this.#repos.capstones.get(meta.id)?.sessions ?? [];
+      const done = this.#capstoneRow(meta.id)?.sessions ?? [];
       const n = Number(m[2]);
       return this.capstoneOpen(meta) && done.length >= n - 1;
     }
@@ -305,55 +366,59 @@ export class GatesService {
 
   /** The next item of the default order that is not done and can be started. */
   nextMapItem(): SessionId | null {
-    for (const id of this.#content.defaultOrder())
-      if (!this.sessionDone(id) && this.sessionOpen(id)) return id as SessionId;
-    // Wave 7 (wave7.md §5.2): the tracks are never the core's next item: Today offers them beside it, and the
-    // learner's focus decides whether one is the New block (`TrackPlanService.nextSession`).
-    return null;
+    return this.withSnapshot(() => {
+      for (const id of this.#content.defaultOrder())
+        if (!this.sessionDone(id) && this.sessionOpen(id)) return id as SessionId;
+      // Wave 7 (wave7.md §5.2): the tracks are never the core's next item: Today offers them beside it, and the
+      // learner's focus decides whether one is the New block (`TrackPlanService.nextSession`).
+      return null;
+    });
   }
 
   courseProgress(): CourseProgress {
-    const lessons = this.#content.allLessons().map((s) => this.lessonProgress(s.meta.id));
-    const checkpoints = this.#content.checkpoints().map((c) => this.checkpointStatus(c.id));
-    const capstones = this.#content.capstones().map((c) => this.capstoneStatus(c.id));
-    const gym = this.#repos.gym.list().map((g) => ({ gymId: g.gymId, kind: g.kind, at: g.at }));
-    const order = this.#content.defaultOrder();
-    // Side lessons count in track A (`sideLessons`), never in the core map's done and total (contracts §9.6).
-    const trackLessons = this.#content
-      .allLessons()
-      .filter(
-        (s) =>
-          s.unit.track !== "core" &&
-          s.meta.side !== true &&
-          // `mapTotal` stays the core's count until a track has lessons to count (wave6.md §5.3).
-          this.#content.lessonDef(s.meta.id) !== null &&
-          this.lessonStatus(s.meta.id) !== "locked",
+    return this.withSnapshot(() => {
+      const lessons = this.#content.allLessons().map((s) => this.lessonProgress(s.meta.id));
+      const checkpoints = this.#content.checkpoints().map((c) => this.checkpointStatus(c.id));
+      const capstones = this.#content.capstones().map((c) => this.capstoneStatus(c.id));
+      const gym = this.#gymList().map((g) => ({ gymId: g.gymId, kind: g.kind, at: g.at }));
+      const order = this.#content.defaultOrder();
+      // Side lessons count in track A (`sideLessons`), never in the core map's done and total (contracts §9.6).
+      const trackLessons = this.#content
+        .allLessons()
+        .filter(
+          (s) =>
+            s.unit.track !== "core" &&
+            s.meta.side !== true &&
+            // `mapTotal` stays the core's count until a track has lessons to count (wave6.md §5.3).
+            this.#content.lessonDef(s.meta.id) !== null &&
+            this.lessonStatus(s.meta.id) !== "locked",
+        )
+        .map((s) => s.meta.id as string);
+      let all = [...order, ...trackLessons.filter((l) => !order.includes(l as SessionId))];
+      // Wave 7 (wave7.md §5): once a track lesson is written the map counts the whole course, 259 sessions: the core's
+      // order and each track's (its lessons, side lessons included, its checkpoints and its capstone sessions).
+      const trackOrder = Object.values(TRACK_ORDER).flat();
+      if (
+        trackOrder.some(
+          (id) => this.#content.lessonDef(id) !== null && this.#content.lessonSite(id)?.meta.side !== true,
+        )
       )
-      .map((s) => s.meta.id as string);
-    let all = [...order, ...trackLessons.filter((l) => !order.includes(l as SessionId))];
-    // Wave 7 (wave7.md §5): once a track lesson is written the map counts the whole course, 259 sessions: the core's
-    // order and each track's (its lessons, side lessons included, its checkpoints and its capstone sessions).
-    const trackOrder = Object.values(TRACK_ORDER).flat();
-    if (
-      trackOrder.some(
-        (id) => this.#content.lessonDef(id) !== null && this.#content.lessonSite(id)?.meta.side !== true,
-      )
-    )
-      all = [...order, ...trackOrder];
-    const side = this.#content.allLessons().filter((s) => s.meta.side === true);
-    return {
-      lessons,
-      checkpoints,
-      capstones,
-      gym,
-      next: this.nextMapItem(),
-      mapDone: all.filter((id) => this.sessionDone(id)).length,
-      mapTotal: all.length,
-      sideLessons: {
-        done: side.filter((s) => this.lessonCompleted(s.meta.id)).length,
-        total: side.length,
-      },
-    };
+        all = [...order, ...trackOrder];
+      const side = this.#content.allLessons().filter((s) => s.meta.side === true);
+      return {
+        lessons,
+        checkpoints,
+        capstones,
+        gym,
+        next: this.nextMapItem(),
+        mapDone: all.filter((id) => this.sessionDone(id)).length,
+        mapTotal: all.length,
+        sideLessons: {
+          done: side.filter((s) => this.lessonCompleted(s.meta.id)).length,
+          total: side.length,
+        },
+      };
+    });
   }
 
   // --- checkpoint composition and scoring ---------------------------------------------------------

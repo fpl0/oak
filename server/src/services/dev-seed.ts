@@ -25,7 +25,7 @@ import {
 } from "@oak/content-kit";
 import { levelUsesMic } from "@oak/drills";
 import { analyzePiece, capstoneLength, linerNotes, normalize, sectionsFromAst } from "@oak/grader";
-import { MASTERY } from "@oak/srs";
+import { BLOCKED_INTRO_SETS, MASTERY } from "@oak/srs";
 import { triggerDdl } from "../db/migrate.ts";
 import type { AppDeps } from "../deps.ts";
 import { ApiError, badRequest } from "../errors.ts";
@@ -271,6 +271,8 @@ interface SeedPlan {
     | null;
   /** Wave 4: family levels set after the walk (a learner who did, or did not yet do, the gym sets X1 waits for). */
   familyLevels?: { family: string; level: number }[];
+  /** Deferred families released on the last seeded day so the warm-up offers them immediately. */
+  releaseFamilies?: readonly string[];
   gapDays: number | null;
   /** An item of the unit the point is about (`U03.CP due` → U03.CP), when `upTo` is of another unit. */
   unit?: string;
@@ -322,6 +324,14 @@ export function planSeed(point: string, order: readonly string[]): SeedPlan {
   // Wave 4 points whose names do not follow the Wave 2 patterns (wave4.md §6).
   const named: Record<string, () => SeedPlan> = {
     "u05.l07 gate open": () => ({ upTo: before("U05.L07"), extra: { kind: "gate-open" }, gapDays: null }),
+    // U06.L05 seeds both fam.har.bass and fam.har.sing-bass; when the 7-day forecast temporarily throttles
+    // new sets on U06.L05, release fam.har.bass so U06.L06's warm-up still offers the bass-degree set.
+    "after u06.l05": () => ({
+      upTo: inOrder("U06.L05"),
+      extra: null,
+      gapDays: null,
+      releaseFamilies: ["fam.har.bass"],
+    }),
     // Since Oak 2.0 W2 (decision 103) GYM.01 follows U07.L11, before U07.L03: the point keeps its name (the e2e
     // seed it by name) and ends the day before the slot, so today is still GYM.01.
     "after u07.l03 (gym due)": () => ({ upTo: inOrder("U07.L11"), extra: null, gapDays: null }),
@@ -450,9 +460,16 @@ export function planSeed(point: string, order: readonly string[]): SeedPlan {
     const cpId = (m[1] as string).toUpperCase();
     const upTo = before(cpId);
     // Wave 6 (wave6.md §6): `U14.CP due` holds U15.L01 (CF-T's gate) whether or not it is written yet, so the unit
-    // the point reaches is that of its last item, not the checkpoint's.
+    // the point reaches is that of its last item, not the checkpoint's. Release U15.L01's chromatic-degree family
+    // if the 7-day forecast temporarily deferred it on that day.
     const wave6 = Number(cpId.slice(1, 3)) >= 13;
-    return { upTo, extra: null, gapDays: null, unit: wave6 && upTo !== null ? upTo : cpId };
+    return {
+      upTo,
+      extra: null,
+      gapDays: null,
+      unit: wave6 && upTo !== null ? upTo : cpId,
+      ...(cpId === "U14.CP" ? { releaseFamilies: ["fam.deg.fet-chromatic"] } : {}),
+    };
   }
   m = /^(U\d{2}\.CP)\s+failed(\s+twice)?$/i.exec(p);
   if (m !== null) {
@@ -579,14 +596,14 @@ class Seeder {
     this.#rand = rng(0x0a4c);
   }
 
-  #wouldDemote(skillIds: readonly string[], weight = 1): boolean {
+  #wouldDemote(skillIds: readonly string[], weight = 1, score = 0): boolean {
     if (!this.keepGrown) return false;
     const today = new LearnerTime(this.#s.ctx).day();
     const at = this.d.clock.now().toISOString();
     for (const skillId of skillIds) {
       const ev = this.d.repos.mastery.evidenceOf(skillId);
       const next = performance(
-        [...ev, { day: today, at, score: 0, weight, sourceKind: "srs-set", sourceId: "seed-probe" }],
+        [...ev, { day: today, at, score, weight, sourceKind: "srs-set", sourceId: "seed-probe" }],
         today,
       );
       if (next < MASTERY.practiced) return true;
@@ -684,9 +701,21 @@ class Seeder {
     const purpose = item.kind === "anchor" ? "anchor" : item.kind === "repair" ? "repair" : "srs";
     const drill = await srs.startDrill({ sessionId, purpose, familyIds, warmupItemId: item.id });
     const at = this.d.clock.now().toISOString();
-    const familySkills = familyIds.flatMap((id) =>
-      (content.family(id)?.skills ?? []).map((s) => skillOf(s.skill)),
-    );
+    const catSkillIds = (c: NonNullable<ReturnType<typeof content.family>>["categories"][number]) =>
+      [c.skill, ...(c.alsoSkills ?? [])]
+        .filter((s): s is NonNullable<typeof s> => s !== undefined)
+        .map((s) => skillOf(s));
+    const familySkills = [
+      ...new Set(
+        familyIds.flatMap((id) => {
+          const fam = content.family(id);
+          return [
+            ...(fam?.skills ?? []).map((s) => skillOf(s.skill)),
+            ...(fam?.categories ?? []).flatMap(catSkillIds),
+          ];
+        }),
+      ),
+    ];
     const weak = this.#rand() < 0.1 && !this.#wouldDemote(familySkills);
     const trials: DrillTrialRecord[] = [];
     for (let idx = 0; idx < Math.max(1, drill.trialsPlanned); idx++) {
@@ -695,13 +724,19 @@ class Seeder {
       const isMic = fam?.mic === true;
       const isTap = fam?.answer === "tap";
       const cats = drill.openCategories[familyId] ?? [];
-      const credit = weak ? (this.#rand() < 0.5 ? 0 : 1) : this.#rand() < 0.86 ? 1 : 0.5;
+      const category = cats[idx % Math.max(1, cats.length)] ?? "all";
+      const rawCredit = weak ? (this.#rand() < 0.5 ? 0 : 1) : this.#rand() < 0.86 ? 1 : 0.5;
+      const catDef = fam?.categories?.find((c) => c.id === category);
+      const catIds = catDef ? catSkillIds(catDef) : [];
+      const trialSkills = catIds.length > 0 ? catIds : (fam?.skills ?? []).map((s) => skillOf(s.skill));
+      const credit =
+        rawCredit < 1 && this.keepGrown && this.#wouldDemote(trialSkills, 1, rawCredit) ? 1 : rawCredit;
       trials.push({
         idx,
         familyId,
         seed: idx + 1,
         level: drill.levels[familyId] ?? 1,
-        category: cats[idx % Math.max(1, cats.length)] ?? "all",
+        category,
         params: {},
         response: {
           answer: null,
@@ -1548,6 +1583,24 @@ export async function buildSeed(d: AppDeps, body: DevSeedRequest): Promise<DevSe
   if (plan.familyLevels !== undefined)
     await clock.at(lastDay, () => {
       for (const f of plan.familyLevels ?? []) setFamilyLevel(d, f.family, f.level, false);
+    });
+  if (plan.releaseFamilies !== undefined)
+    await clock.at(lastDay, () => {
+      const at = d.clock.now().toISOString();
+      for (const familyId of plan.releaseFamilies ?? []) {
+        const stored = d.repos.srs.card(familyId);
+        if (stored?.card.status !== "deferred") continue;
+        d.repos.srs.saveCard(
+          { ...stored.card, status: "active", dueAt: at },
+          { desiredRetention: stored.desiredRetention, releasedAt: at },
+          at,
+        );
+        const def = d.content.family(familyId);
+        const row = d.repos.srs.family(familyId);
+        if (row && def && def.kind !== "concept" && row.blockedRemaining === 0) {
+          d.repos.srs.saveFamily({ ...row, blockedRemaining: BLOCKED_INTRO_SETS, updatedAt: at });
+        }
+      }
     });
   // Backfill unit songs from seeded lesson Makes and acknowledge their style so reopening a completed
   // unit lesson (e.g. R2.L04, A2.L04) never prompts "A new song".

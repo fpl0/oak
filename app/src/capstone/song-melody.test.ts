@@ -20,10 +20,10 @@ const analyze = async (code: string, opts: grader.EvalOptions) => {
 };
 
 describe("songMelodyOf", () => {
-  test("Aura Lee: 16 bars from bar 1, the first note G3 (degree 5 below C4) on the downbeat", async () => {
+  test("Aura Lee: 16 bars from bar 1, the first note G4 (degree 5 below C5) on the downbeat", async () => {
     const mel = await songMelodyOf(auraLee as SongDef, analyze);
     expect(melodyLayerCode(auraLee as SongDef)).toStartWith("melody: n(");
-    expect(mel[0]).toEqual({ onset: [0, 1], dur: [1, 4], midi: 55 });
+    expect(mel[0]).toEqual({ onset: [0, 1], dur: [1, 4], midi: 67 });
     expect(Math.max(...mel.map((x) => R.floor(x.onset)))).toBe(15);
     expect(mel.every((x) => R.toNum(x.onset) >= 0)).toBe(true);
   });

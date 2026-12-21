@@ -78,7 +78,7 @@ test("one sounding scale suggests the Band key without changing the saved sketch
   await expect(page.locator(".cm-content")).toContainText('scale("D4:minor")');
   await expect(tonic.locator('option[value=""]')).toHaveText("D (from code)");
   await tonic.selectOption("");
-  await expect(tonic).toHaveValue("D");
+  await expect(tonic.locator("option:checked")).toHaveText("D (from code)");
   await expect(mode).toHaveValue("minor");
   const versions = (await api<SketchDetail>(page, "GET", `/sketches/${id}`)).body.versions;
   expect(versions).toHaveLength(1);

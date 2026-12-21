@@ -68,8 +68,8 @@ test("progress: milestones from content, honest ledger counts, sing can-dos wait
   const ms = page.getByTestId("progress-milestones");
   await expect(ms.locator('[data-milestone="ms.01"]')).toContainText("You can make a beat.");
   await expect(ms.locator('[data-milestone="ms.02"]')).toContainText("a bass line");
-  await expect(ms.locator('[data-state="next"]')).toContainText("You can now compose a song.");
-  await expect(ms.locator('[data-state="next"]')).toContainText("Chords that loop");
+  await expect(ms.locator('[data-state="next"]')).toContainText("You can read a lead sheet.");
+  await expect(ms.locator('[data-state="next"]')).toContainText("Melody on the staff");
   // Two reached, one next, the rest later (the registry grows with each wave: ms.10–ms.14 in Wave 5).
   await expect(ms).toContainText(`Later (${milestones.length - 3})`);
   // Counts are what the ledger holds: "n of N shown · k solid or strong".
@@ -136,8 +136,11 @@ test("the Oak from real progress: U03's leaves after U03.L02; voice leaves wait 
   await shoot(page, SHOTS, "oak-panel-quiet", "bark");
 
   // A leaf in today's warm-up offers Revive; one that is not, Revive more or "tomorrow picks it up".
+  // After a gap, reviewed leaves (e.g. S01) fade and offer Revive / Revive more; newly learned E04 has no review yet.
+  await seed(request, "after U03.L02", { gapDays: 21 });
   await useUiPrefs(page, { theme: "paper" });
-  await openLeaf(page, "E04");
+  await open(page);
+  await openLeaf(page, "S01");
   await expect(
     panel.getByTestId("revive").or(panel.getByTestId("revive-more")).or(panel.getByTestId("revive-none")),
   ).toBeVisible();

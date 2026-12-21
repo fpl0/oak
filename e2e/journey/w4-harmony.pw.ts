@@ -105,7 +105,7 @@ test("a U06 day: the bass-degree set in the warm-up, the Four-Chord Schema, the 
   await page.keyboard.press("Shift+R");
   await expect(lens).toHaveAttribute("aria-pressed", "true");
   await expect(band.locator(".oak-chord-rn").first()).toBeVisible();
-  const numerals = await band.locator(".oak-chord-rn:visible").allTextContents();
+  const numerals = await band.locator(".oak-chord-rn").allTextContents();
   for (const rn of ["I", "V", "vi", "IV"]) expect(numerals).toContain(rn);
   await shootAll(page, "w4-journey-studio-numerals");
   expectClean(w);

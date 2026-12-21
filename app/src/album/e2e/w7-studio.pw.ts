@@ -49,7 +49,10 @@ test("Side B: AC1 on its own side; Export renders a WAV of the version with its 
   await expect(sideB).toContainText("Jazz, rhythm and sound");
   const row = sideB.locator("li[data-track]").first();
   await expect(row).toBeVisible();
-  await row.getByRole("link").first().click();
+  // AC1 writes its own drums/bass/chords so its capstone Band is empty; C0 on Side A is a Band-backed track.
+  const bandRow = page.locator("section[data-side='A'] li[data-track]").first();
+  await expect(bandRow).toBeVisible();
+  await bandRow.getByRole("link").first().click();
   await expect(page.getByTestId("export")).toBeVisible({ timeout: 60_000 });
   const audio = page.getByTestId("track-audio");
   const audioBefore = (await audio.count()) > 0 ? await audio.getAttribute("src") : null;

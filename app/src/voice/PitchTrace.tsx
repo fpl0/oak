@@ -44,6 +44,15 @@ export function PitchTrace(props: PitchTraceProps) {
     let raf = 0;
     let cancelled = false;
     let width = w.clientWidth || 600;
+    const readCol = () => ({
+      bg: token(c, "--oak-surface", "#fffdf8"),
+      grid: token(c, "--oak-border", "#ddd3c3"),
+      text: token(c, "--oak-text-3", "#6e6457"),
+      trace: token(c, "--oak-accent", "#2f6b45"),
+      target: token(c, "--oak-lane-in", "rgba(47,107,69,0.06)"),
+      amber: token(c, "--oak-accent-2", "#b7791f"),
+    });
+    let col = readCol();
     const draw = () => {
       if (cancelled) return;
       const p = propsRef.current;
@@ -58,14 +67,6 @@ export function PitchTrace(props: PitchTraceProps) {
       const g = c.getContext("2d");
       if (!g) return;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const col = {
-        bg: token(c, "--oak-surface", "#fffdf8"),
-        grid: token(c, "--oak-border", "#ddd3c3"),
-        text: token(c, "--oak-text-3", "#6e6457"),
-        trace: token(c, "--oak-accent", "#2f6b45"),
-        target: token(c, "--oak-lane-in", "rgba(47,107,69,0.06)"),
-        amber: token(c, "--oak-accent-2", "#b7791f"),
-      };
       g.fillStyle = col.bg;
       g.fillRect(0, 0, width, h);
       const lo = p.lowMidi ?? 40;
@@ -162,7 +163,10 @@ export function PitchTrace(props: PitchTraceProps) {
       redraw();
     });
     ro.observe(w);
-    const mo = new MutationObserver(redraw);
+    const mo = new MutationObserver(() => {
+      col = readCol();
+      redraw();
+    });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
       cancelled = true;

@@ -86,9 +86,9 @@ const onRoute = (st: Route, step: OnboardingStep) =>
 const isDone = (st: Pick<OnboardingState, "completed" | "skipped">, s: OnboardingStep) =>
   st.completed.includes(s) || st.skipped.includes(s);
 
-/** The first step neither completed nor skipped: where a fresh load resumes (the coda when all are done). */
-export function frontier(st: Pick<OnboardingState, "completed" | "skipped">): OnboardingStep {
-  return FLOW.find((s) => !isDone(st, s)) ?? "coda";
+/** The first on-route step neither completed nor skipped: where a fresh load resumes (the coda when all are done). */
+export function frontier(st: Route): OnboardingStep {
+  return FLOW.find((s) => onRoute(st, s) && !isDone(st, s)) ?? "coda";
 }
 
 /** Whether the learner may open `s` now: any finished step, and the frontier itself. Never a step ahead of it. */

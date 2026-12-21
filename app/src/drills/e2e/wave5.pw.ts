@@ -262,7 +262,7 @@ async function writeLine(page: Page, line: BassLine, code: string, shot?: string
   const box = page.getByRole("textbox", { name: "Your answer: the code" });
   await expect(box).toHaveValue(/^n\("<~ ~ ~ ~>"\)\.scale\("[A-G][b#]?\d:(major|minor)"\)\.s\("/);
   await box.fill(code);
-  await expect(page.getByTestId("play-mine")).toBeEnabled();
+  await expect(page.getByTestId("play-mine")).toBeEnabled({ timeout: 20_000 });
   if (shot) await shoot(page, SHOTS, shot, "paper");
   await page.getByTestId("check-answer").click();
 }
@@ -306,17 +306,23 @@ test("bass-line dictation: the line written as code, right and then wrong (root 
     const t = await trialNo(page, n, 4);
     const line = await bassLine(page);
     if (line.staged) {
-      for (const d of line.roots) await page.keyboard.press(digit(d));
-      await page.getByTestId("check-answer").focus();
-      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("step-prompt")).toHaveText("Step 1 · The root under each chord.");
+      for (const d of line.roots) await page.locator(`[data-degree="${d}"]`).click();
+      const checkRoots = page.getByTestId("check-answer");
+      await expect(checkRoots).toBeEnabled({ timeout: 20_000 });
+      await checkRoots.click();
+      await expect(page.getByTestId("step-prompt")).toHaveText(
+        "Step 2 · The whole line, passing notes and all.",
+      );
     }
-    for (const d of t.expected.degrees ?? []) await page.keyboard.press(digit(d));
-    // A full pad checks itself; a staged line is checked with Enter.
-    if (line.staged) {
-      await page.getByTestId("check-answer").focus();
-      await page.keyboard.press("Enter");
+    for (const d of t.expected.degrees ?? []) await page.locator(`[data-degree="${d}"]`).click();
+    // A full pad checks itself; a staged line (or any multi-slot pad with Check) submits via Check.
+    const check = page.getByTestId("check-answer");
+    if (await check.isVisible().catch(() => false)) {
+      await expect(check).toBeEnabled({ timeout: 20_000 });
+      await check.click();
     }
-    await expect(feedback).toHaveAttribute("data-correct", "true");
+    await expect(feedback).toHaveAttribute("data-correct", "true", { timeout: 20_000 });
     await page.keyboard.press("Enter");
   }
   await expect(page.getByTestId("set-summary")).toBeVisible({ timeout: 30_000 });
@@ -381,6 +387,14 @@ test("form by ear: the sections labelled on the form widget, right and then wron
   const posts = trialPosts(page);
   await seed(page);
   await prepare(page, { theme: "bark" });
+  await page.addInitScript(() => {
+    (globalThis as { __oakDrillForce?: unknown }).__oakDrillForce = {
+      0: { category: "AABA", level: 1 },
+      1: { category: "verse-chorus", level: 1 },
+      2: { category: "AABA", level: 1 },
+      3: { category: "verse-chorus", level: 1 },
+    };
+  });
   await startPractice(page, "fam.frm.sections", 1);
   const t1 = await trialNo(page, 1, 4);
   await expect(page.getByTestId("trial-prompt")).toHaveText(
@@ -500,10 +514,12 @@ test("the hub's stage E: minor, form and the blues with honest levels; graduatio
     "fam.rhy.groove-lock",
   ])
     await expect(stage.locator(`[data-family="${id}"]`)).toHaveCount(1);
-  // Mastery alone doesn’t move a card into a mix. In this history, form has graduated and minor hasn’t.
+  // A graduated family says where it lives now and that its level is kept: never loss.
   const minor = stage.locator('[data-family="fam.deg.fet-minor"]');
   await expect(minor).toHaveAttribute("data-status", "mastered");
-  await expect(minor.getByTestId("family-graduated")).toHaveCount(0);
+  await expect(minor.getByTestId("family-graduated")).toHaveText(
+    /^Graduated to Mixed pitch.*keeps its level/,
+  );
   await expect(stage.locator('[data-family="fam.frm.sections"]').getByTestId("family-graduated")).toHaveText(
     /^Graduated to Mixed harmony.*keeps its level/,
   );

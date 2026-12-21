@@ -3,41 +3,49 @@
 // Preserves Wave 7 E2E invariants: never renders data-testid="start-session" and emits zero NEVER7 words/!.
 import type { RoutineBlock } from "@oak/api";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Disc3, Headphones, Music2, Sparkles } from "lucide-react";
+import { clsx } from "clsx";
+import { Check, Disc3, Headphones, Music2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { LeechStrip } from "../../drills/LeechStrip.tsx";
-import { usePracticeRoutines, useRoutineCreate } from "../../lib/queries.ts";
+import { useContent } from "../../lib/content.ts";
+import { usePracticeRoutines, useRoutineCreate, useRoutineUpdate } from "../../lib/queries.ts";
 import { useStartSketch } from "../../studio/use-start-sketch.ts";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { Card, Chip } from "../../ui/kit/basics.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
 import { RoutineBuilder } from "./RoutineBuilder.tsx";
 
-function blockSummary(block: RoutineBlock): { title: string; detail: string; to: string } {
+function blockSummary(
+  block: RoutineBlock,
+  familyTitles: ReadonlyMap<string, string>,
+): { title: string; detail: string; links: { label: string; to: string }[] } {
   switch (block.kind) {
     case "due-srs":
       return {
         title: "Today's review",
         detail: `${block.minutes ?? 5} min spaced warm-up and any open contrast`,
-        to: "/practice/review",
+        links: [{ label: "Open", to: "/practice/review" }],
       };
     case "focus-families":
       return {
         title: "Focus drills",
         detail: `${block.familyIds.length} pinned ${block.familyIds.length === 1 ? "family" : "families"} · ${block.minutes ?? 8} min`,
-        to: `/practice/${block.familyIds[0]}`,
+        links: block.familyIds.map((fid) => ({
+          label: familyTitles.get(fid) ?? fid,
+          to: `/practice/${fid}`,
+        })),
       };
     case "gym-repertoire":
       return {
         title: "Repertoire and transcribing",
         detail: `${block.minutes ?? 7} min ear study or standard transcription`,
-        to: "/transcribe",
+        links: [{ label: "Open", to: "/transcribe" }],
       };
     case "studio-prompt":
       return {
         title: "Creative sketch",
         detail: block.prompt ?? `${block.minutes ?? 10} min writing session in Studio`,
-        to: "/studio",
+        links: [{ label: "Open", to: "/studio" }],
       };
   }
 }
@@ -45,10 +53,14 @@ function blockSummary(block: RoutineBlock): { title: string; detail: string; to:
 export function TodayGraduate() {
   const routines = usePracticeRoutines();
   const createRoutine = useRoutineCreate();
+  const updateRoutine = useRoutineUpdate();
   const startSketch = useStartSketch();
   const navigate = useNavigate();
+  const content = useContent();
   const [editing, setEditing] = useState(false);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
 
+  const familyTitles = new Map((content.data?.families ?? []).map((f) => [f.id as string, f.title]));
   const items = routines.data?.items ?? [];
   const presets = routines.data?.presets ?? [];
   const weeklyPrompt = routines.data?.weeklyPrompt ?? null;
@@ -60,12 +72,25 @@ export function TodayGraduate() {
     const preset = presets.find((p) => p.id === presetId);
     if (!preset) return;
     try {
-      await createRoutine.mutateAsync({
-        body: { name: preset.name, active: true, blocks: preset.blocks },
-      });
+      const existing = items.find((r) => r.name === preset.name);
+      if (existing) {
+        await updateRoutine.mutateAsync({
+          params: { id: existing.id },
+          body: { active: true, blocks: preset.blocks },
+        });
+      } else {
+        await createRoutine.mutateAsync({
+          body: { name: preset.name, active: true, blocks: preset.blocks },
+        });
+      }
+      setChecked({});
     } catch {
       toast.info("Could not switch routine right now.");
     }
+  };
+
+  const toggleBlock = (key: string) => {
+    setChecked((cur) => ({ ...cur, [key]: !cur[key] }));
   };
 
   const openWeeklyPrompt = async () => {
@@ -116,19 +141,49 @@ export function TodayGraduate() {
 
         <ol className="flex flex-col gap-2" data-testid="routine-checklist">
           {displayedBlocks.map((block, i) => {
-            const info = blockSummary(block);
+            const key = `${displayedName}:${block.kind}:${i}`;
+            const done = checked[key] === true;
+            const info = blockSummary(block, familyTitles);
             return (
               <li
-                key={`${block.kind}-${i}`}
+                key={key}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface-2 px-3 py-2.5"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-text">{info.title}</p>
-                  <p className="text-sm text-text-2">{info.detail}</p>
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                  <button
+                    type="button"
+                    aria-pressed={done}
+                    aria-label={done ? `Uncheck ${info.title}` : `Mark ${info.title} done`}
+                    onClick={() => toggleBlock(key)}
+                    data-testid={`routine-block-toggle-${i}`}
+                    className={clsx(
+                      "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm border transition-colors",
+                      done
+                        ? "border-accent bg-accent text-on-accent"
+                        : "border-border bg-surface text-transparent hover:border-text-3",
+                    )}
+                  >
+                    <Check className="size-3.5" aria-hidden />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <p className={clsx("font-medium", done ? "text-text-3 line-through" : "text-text")}>
+                      {info.title}
+                    </p>
+                    <p className="text-sm text-text-2">{info.detail}</p>
+                  </div>
                 </div>
-                <Link to={info.to as never} className={buttonClass("ghost", "sm")}>
-                  Open
-                </Link>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {info.links.map((link) => (
+                    <Link
+                      key={link.to}
+                      to={link.to as never}
+                      className={buttonClass("ghost", "sm")}
+                      data-testid="routine-block-link"
+                    >
+                      {link.label}
+                    </Link>
+                  ))}
+                </div>
               </li>
             );
           })}
@@ -142,7 +197,7 @@ export function TodayGraduate() {
                 key={p.id}
                 size="sm"
                 variant={active?.name === p.name ? "primary" : "ghost"}
-                disabled={createRoutine.isPending}
+                disabled={createRoutine.isPending || updateRoutine.isPending}
                 onClick={() => void switchPreset(p.id)}
                 data-testid={`routine-preset-${p.id}`}
               >

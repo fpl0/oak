@@ -34,9 +34,14 @@ export class OnboardingService {
         repos.sketches.get(patch.sketchId) === null
       )
         throw notFound(`sketch ${patch.sketchId}`);
-      // A step once completed stays completed; a completed step is no longer "skipped".
-      const completed = uniq([...cur.completed, ...(patch.completed ?? [])]);
-      const skipped = uniq([...cur.skipped, ...(patch.skipped ?? [])]).filter((s) => !completed.includes(s));
+      // Default partial patches merge monotonically; full-state snapshots (`replace: true`) replace arrays
+      // so opting back into deferred setup or re-enabling the mic persists across reloads.
+      const completed = patch.replace
+        ? uniq(patch.completed ?? cur.completed)
+        : uniq([...cur.completed, ...(patch.completed ?? [])]);
+      const skipped = (
+        patch.replace ? uniq(patch.skipped ?? cur.skipped) : uniq([...cur.skipped, ...(patch.skipped ?? [])])
+      ).filter((s) => !completed.includes(s));
       const finished = patch.finished === true;
       const next: OnboardingState = {
         step: patch.step ?? cur.step,

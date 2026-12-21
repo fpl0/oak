@@ -9,14 +9,14 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { R, stripMarkers } from "@oak/content-kit";
 import { evaluateForGrading, initRealm } from "@oak/grader";
 import { belowLowIntervalLimit, tempoLine } from "@oak/theory";
-import { studies } from "../../app/src/listen/studies.ts";
-import { STARTER_SONGS } from "../../app/src/studio/templates.ts";
-import { TOOL_DEMOS } from "../../app/src/toolbox/demos.ts";
-import { bandChords } from "../../app/src/workbench/colour.ts";
-import { buildModel, staffPage, staffPageCount } from "../../app/src/workbench/model.ts";
-import { capstones } from "../capstones.ts";
-import { loadLessons } from "../lib/load.bun.ts";
-import { toolbox } from "../toolbox.ts";
+import { capstones } from "../../../content/capstones.ts";
+import { loadLessons } from "../../../content/lib/load.bun.ts";
+import { toolbox } from "../../../content/toolbox.ts";
+import { studies } from "../listen/studies.ts";
+import { STARTER_SONGS } from "../studio/templates.ts";
+import { TOOL_DEMOS } from "../toolbox/demos.ts";
+import { bandChords } from "./colour.ts";
+import { buildModel, staffPage, staffPageCount } from "./model.ts";
 
 setDefaultTimeout(120_000);
 
@@ -55,7 +55,7 @@ describe("Musical Truth regression guards", () => {
 
   test("no dropped chord bars or chord-scale bars on multi-track / jazz lessons (U12.L06 S3, A1.L06 S5, J2.L04 S5/S6)", async () => {
     const { lessons } = await loadLessons();
-    const byId = new Map(lessons.map((l) => [l.def.id, l.def]));
+    const byId = new Map<string, (typeof lessons)[number]["def"]>(lessons.map((l) => [l.def.id, l.def]));
     const checks: [string, string, number][] = [
       ["U12.L06", "S3", 2],
       ["A1.L06", "S5", 3],

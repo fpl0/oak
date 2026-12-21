@@ -39,9 +39,9 @@ export const U07_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const chordsChorus3 = note("<[c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4] [c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4]>").struct("x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~").s("clav")',
+        find: 'const chordsChorus3 = note("<[c3,e3,g3,a3] [d3,f3,g3,b3] [c3,g3,a3] [f3,g3,a3,c4] [c3,e3,g3,a3] [d3,f3,g3,b3] [c3,g3,a3] [f3,g3,a3,c4]>").struct("x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~").s("clav")',
         replace:
-          'const chordsChorus3 = note("<[c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4] [c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4]>").struct("x ~ ~ ~ ~ x ~ ~ ~ ~ x ~ ~ ~ ~ ~").s("clav")',
+          'const chordsChorus3 = note("<[c3,e3,g3,a3] [d3,f3,g3,b3] [c3,g3,a3] [f3,g3,a3,c4] [c3,e3,g3,a3] [d3,f3,g3,b3] [c3,g3,a3] [f3,g3,a3,c4]>").struct("x ~ ~ ~ ~ x ~ ~ ~ ~ x ~ ~ ~ ~ ~").s("clav")',
       },
     ],
     loop: {
@@ -63,9 +63,9 @@ export const U07_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassChorus = note("<[c2 ~ c2 c2 c2 ~ c2 ~ c2 ~ c2 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a1 a1 ~ a1 ~ a1 ~ a1 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1] [c2 ~ c2 c2 c2 ~ c2 ~ c2 ~ c2 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a1 a1 ~ a1 ~ a1 ~ a1 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
         replace:
-          'const bassChorus = note("<[c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [a1 ~ a1 a2 ~ ~ a1 ~ ~ ~ a2 a1 ~ ~ ~ a1] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1] [c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [a1 ~ a1 a2 ~ ~ a1 ~ ~ ~ a2 a1 ~ ~ ~ a1] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassChorus = note("<[c2 ~ c2 c2 ~ ~ c2 ~ ~ ~ c2 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [a1 ~ a1 a1 ~ ~ a1 ~ ~ ~ a1 a1 ~ ~ ~ a1] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1] [c2 ~ c2 c2 ~ ~ c2 ~ ~ ~ c2 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [a1 ~ a1 a1 ~ ~ a1 ~ ~ ~ a1 a1 ~ ~ ~ a1] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
       {
         find: 'const bassBridge = note("<[c2] [b1@3 ~] [a1] [f1] [c2] [b1@3 ~] [a1*8] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
@@ -131,14 +131,9 @@ export const U07_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassChorus2 = note("<[c2 ~ c2 c2 c2 ~ c2 ~ c2 ~ c2 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1] [c2 ~ c2 c2 c2 ~ c2 ~ c2 ~ c2 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
         replace:
-          'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)\nconst bassChorus2 = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ ~ ~ ~ ~ ~ ~ ~ ~]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
-      },
-      {
-        find: "bass: arrange([4, bassIntro], [8, bassVerse], [8, bassChorus], [8, bassVerse], [8, bassChorus], [8, bassBridge], [1, bassBreak], [8, bassChorus], [4, bassOutro]).lpf(700).gain(.57)",
-        replace:
-          "bass: arrange([4, bassIntro], [8, bassVerse], [8, bassChorus], [8, bassVerse], [8, bassChorus2], [8, bassBridge], [1, bassBreak], [8, bassChorus], [4, bassOutro]).lpf(700).gain(.57)",
+          'const bassChorus2 = note("<[c2 ~ c2 c2 c2 ~ c2 ~ c2 ~ c2 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1] [c2 ~ c2 c2 c2 ~ c2 ~ c2 ~ c2 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [f1 ~ f1 f2 f1 ~ f1 ~ ~ ~ ~ ~ ~ ~ ~ ~]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
     ],
     loop: {

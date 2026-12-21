@@ -106,6 +106,7 @@ async function continueStep(page: Page) {
 
 /** Check from anywhere, the documented chord (contracts §11.9): Mod+Shift+Enter. */
 async function checkStep(page: Page, expectStatus: RegExp) {
+  await expect(page.getByTestId("check")).toBeEnabled({ timeout: 20_000 });
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", expectStatus, {
     timeout: 30_000,
@@ -219,7 +220,7 @@ async function warmupByKeys(
       await page.keyboard.press("Enter");
       if (/Sing it home/.test(label))
         await expect(page.getByTestId("trial-feedback")).toContainText(
-          /Sung home|Sung\. The trace|Singing skipped/,
+          /Sung home|Sung, and it leaned|Your singing matched|No steady note reached the mic|Singing skipped/,
           {
             timeout: 30_000,
           },
@@ -408,17 +409,27 @@ async function keyboardDay(
     }
     // Answer kinds: the drawn trial (the degree pad) or the step's own test (a choice).
     if (ex.answer?.ui === "degree-pad") {
-      const t = (await page.evaluate(
-        () => (globalThis as { __oakLesson?: { trial(): unknown } }).__oakLesson?.trial() ?? null,
-      )) as { degrees?: string[] } | null;
-      const play = page.getByTestId("play-stimulus");
-      if ((await play.count()) > 0) {
-        await tabTo(page, byId("play-stimulus"), "Play");
-        await page.keyboard.press("Enter");
+      for (let q = 0; q < 12; q++) {
+        const t = (await page.evaluate(
+          () => (globalThis as { __oakLesson?: { trial(): unknown } }).__oakLesson?.trial() ?? null,
+        )) as { degrees?: string[] } | null;
+        const play = page.getByTestId("play-stimulus");
+        if ((await play.count()) > 0) {
+          await tabTo(page, byId("play-stimulus"), "Play");
+          await page.keyboard.press("Enter");
+        }
+        await tabTo(page, (a) => a.option === "degree", "the degree pad");
+        for (const d of t?.degrees ?? []) await page.keyboard.press(d);
+        await checkStep(page, /pass/);
+        const nextQ = page.getByRole("button", { name: /^Next question/ });
+        if ((await nextQ.count()) > 0 && (await nextQ.isVisible())) {
+          await tabTo(page, byText(/^Next question/), "Next question");
+          await page.keyboard.press("Enter");
+          await expect(page.getByTestId("step-feedback")).toHaveCount(0, { timeout: 10_000 });
+          continue;
+        }
+        break;
       }
-      await tabTo(page, (a) => a.option === "degree", "the degree pad");
-      for (const d of t?.degrees ?? []) await page.keyboard.press(d);
-      await checkStep(page, /pass/);
       await continueStep(page);
       continue;
     }

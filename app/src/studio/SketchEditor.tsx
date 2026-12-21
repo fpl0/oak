@@ -901,6 +901,7 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
   };
   const onOpen = (v: SketchVersion, announce = true) => {
     setCompare(null);
+    setFocus(null);
     setReviewEdited(false);
     beforeTutor.current = null;
     setMeter(v.meter ?? "4/4");
@@ -1023,12 +1024,15 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
     }
     const prevCode = liveRef.current;
     const prevBeforeTutor = beforeTutor.current;
+    const prevBpm = bpmRef.current;
+    const nextBpm = tempoOfCode(code, meter) ?? prevBpm;
     beforeTutor.current = null;
     liveRef.current = code;
+    bpmRef.current = nextBpm;
     drafts.clear();
     const v = await save({
       code,
-      bpm: bpmRef.current,
+      bpm: nextBpm,
       meter,
       key: keySpec,
       band: bandNow(),
@@ -1039,9 +1043,11 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
     if (!v) {
       liveRef.current = prevCode;
       beforeTutor.current = prevBeforeTutor;
+      bpmRef.current = prevBpm;
       return false;
     }
     setCompare(null);
+    setFocus(null);
     setRestored(false);
     setSeed((s) => ({ code, n: s.n + 1 }));
     setLiveCode(code);
@@ -1083,7 +1089,7 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
     const reading = await readPerformance(code, {
       meter,
       key: keySpec,
-      length,
+      length: effectiveLength,
       defaultBpm: lessonCtx.defaultBpm,
       pickup: pickup ?? null,
     });
@@ -1172,7 +1178,7 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
           meter,
           bpm: liveBpm,
           band: bandNow(),
-          bars: performanceBars(liveCode, length),
+          bars: performanceBars(liveCode, effectiveLength),
           pickupStart: pickup ? pad : 0,
         }}
       />
@@ -2081,7 +2087,7 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
           code={liveCode}
           meter={meter}
           defaultBpm={lessonCtx.defaultBpm}
-          length={length}
+          length={effectiveLength}
           pickup={pickup ?? null}
           keySpec={keySpec}
           band={bandNow()}
@@ -2103,7 +2109,13 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
           onClose={() => setAbandoning(null)}
           code={liveCode}
           applyCode={applyCode}
-          target={{ kind: "sketch", sketch, editor: editorHandle, savePerformance, loopBars: length }}
+          target={{
+            kind: "sketch",
+            sketch,
+            editor: editorHandle,
+            savePerformance,
+            loopBars: effectiveLength,
+          }}
           abandon={abandonProp}
         />
       ) : null}

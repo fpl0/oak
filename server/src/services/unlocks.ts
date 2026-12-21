@@ -258,44 +258,47 @@ export class UnlocksService {
    * itself (for a START row, starting it). Nearest first, at most `limit`. Track sessions are left out.
    */
   next(limit = 3): NextUnlock[] {
-    const order = this.ctx.content.defaultOrder();
-    const pending = order.filter((id) => !this.gates.sessionDone(id));
-    const pos = new Map(pending.map((id, i) => [id, i]));
-    const kindOf = (id: string): NextUnlock["remainingKind"] => {
-      if (this.ctx.content.lessonSite(id) !== null) return "lesson";
-      if (this.ctx.content.checkpointMeta(id) !== null) return "checkpoint";
-      if (/\.S\d+$/.test(id) && !id.startsWith("GYM.")) return "capstone";
-      return "session";
-    };
-    const out: (NextUnlock & { at: number })[] = [];
-    for (const t of this.ctx.content.toolbox()) {
-      if (this.ctx.repos.unlocks.get(t.id) !== null) continue;
-      const sites = [
-        ...this.ctx.content.unlockSites(t),
-        ...(t.unlock.fallbackAt ? [t.unlock.fallbackAt] : []),
-      ];
-      let best: string | null = null;
-      for (const site of sites) {
-        const i = pos.get(site);
-        if (i !== undefined && (best === null || i < (pos.get(best) as number))) best = site;
+    return this.gates.withSnapshot(() => {
+      const order = this.ctx.content.defaultOrder();
+      const pending = order.filter((id) => !this.gates.sessionDone(id));
+      const pos = new Map(pending.map((id, i) => [id, i]));
+      const unlocked = this.ctx.repos.unlocks.ids();
+      const kindOf = (id: string): NextUnlock["remainingKind"] => {
+        if (this.ctx.content.lessonSite(id) !== null) return "lesson";
+        if (this.ctx.content.checkpointMeta(id) !== null) return "checkpoint";
+        if (/\.S\d+$/.test(id) && !id.startsWith("GYM.")) return "capstone";
+        return "session";
+      };
+      const out: (NextUnlock & { at: number })[] = [];
+      for (const t of this.ctx.content.toolbox()) {
+        if (unlocked.has(t.id)) continue;
+        const sites = [
+          ...this.ctx.content.unlockSites(t),
+          ...(t.unlock.fallbackAt ? [t.unlock.fallbackAt] : []),
+        ];
+        let best: string | null = null;
+        for (const site of sites) {
+          const i = pos.get(site);
+          if (i !== undefined && (best === null || i < (pos.get(best) as number))) best = site;
+        }
+        if (best === null) continue;
+        const at = pos.get(best) as number;
+        const span = pending.slice(0, at + 1).map(kindOf);
+        const kinds = new Set(span);
+        out.push({
+          itemId: t.id,
+          kind: unlockKind(t),
+          grantedBy: best as NextUnlock["grantedBy"],
+          remaining: at + 1,
+          remainingKind: kinds.size === 1 ? (span[0] as NextUnlock["remainingKind"]) : "session",
+          at,
+        });
       }
-      if (best === null) continue;
-      const at = pos.get(best) as number;
-      const span = pending.slice(0, at + 1).map(kindOf);
-      const kinds = new Set(span);
-      out.push({
-        itemId: t.id,
-        kind: unlockKind(t),
-        grantedBy: best as NextUnlock["grantedBy"],
-        remaining: at + 1,
-        remainingKind: kinds.size === 1 ? (span[0] as NextUnlock["remainingKind"]) : "session",
-        at,
-      });
-    }
-    return out
-      .sort((a, b) => a.at - b.at || a.itemId.localeCompare(b.itemId))
-      .slice(0, limit)
-      .map(({ at: _at, ...n }) => n);
+      return out
+        .sort((a, b) => a.at - b.at || a.itemId.localeCompare(b.itemId))
+        .slice(0, limit)
+        .map(({ at: _at, ...n }) => n);
+    });
   }
 
   markSeen(itemId: string): boolean {

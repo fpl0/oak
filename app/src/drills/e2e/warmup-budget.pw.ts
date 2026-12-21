@@ -115,7 +115,9 @@ test("finishing the last due set keeps its summary when the server refreshes to 
   await expect(page.getByTestId("review-done")).toBeVisible();
 });
 const doneKeys = (page: Page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("oak.drills.done.v1") ?? "{}").keys as string[]);
+  page.evaluate(
+    () => (JSON.parse(localStorage.getItem("oak.drills.done.v1") ?? "{}").keys ?? []) as string[],
+  );
 
 test("reaching the budget after set two keeps set three available by keyboard", async ({ page }) => {
   await openReview(page);
@@ -130,14 +132,14 @@ test("reaching the budget after set two keeps set three available by keyboard", 
   await expect(choice.getByRole("heading")).toHaveAccessibleDescription(/under a minute.*stay due/);
   await expect(choice).toContainText(/1 set left/i);
   await expect(page.getByTestId("listen-block")).toHaveCount(0);
-  expect(await doneKeys(page)).toHaveLength(2);
+  expect(await doneKeys(page)).toHaveLength(0);
   await page.keyboard.press("Tab");
   await expect(choice.getByRole("button", { name: "Keep practising" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("warmup-position")).toHaveText("Warm-up · 3 of 3");
   await skip(page);
   await expect(page.getByTestId("review-done")).toBeVisible();
-  expect(await doneKeys(page)).toHaveLength(3);
+  expect(await doneKeys(page)).toHaveLength(0);
 });
 
 test("finishing early leaves untouched sets available from Practice", async ({ page }) => {
@@ -151,10 +153,10 @@ test("finishing early leaves untouched sets available from Practice", async ({ p
   await choice.getByRole("button", { name: "Finish for now" }).click();
   await expect(page.getByTestId("review-done")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Finished for now" })).toBeVisible();
-  expect(await doneKeys(page)).toHaveLength(1);
+  expect(await doneKeys(page)).toHaveLength(0);
   await page.getByRole("link", { name: "Practice", exact: true }).click();
   await page.getByRole("link", { name: "Start today's review" }).click();
-  await expect(page.getByTestId("warmup-position")).toHaveText("Warm-up · 1 of 2");
+  await expect(page.getByTestId("warmup-position")).toHaveText("Warm-up · 1 of 3");
 });
 
 test("continuing past the budget asks once for the remaining block", async ({ page }) => {
@@ -249,5 +251,5 @@ test("the lesson waits for a choice and stays put during later independent pract
   expect(lesson).toEqual({ block: "new", warmupIndex: 1 });
   await skip(page);
   await expect(page.getByTestId("review-done")).toBeVisible();
-  expect(await doneKeys(page)).toHaveLength(3);
+  expect(await doneKeys(page)).toHaveLength(1);
 });

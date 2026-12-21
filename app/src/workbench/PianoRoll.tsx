@@ -557,6 +557,27 @@ export function PianoRoll(props: PianoRollProps) {
     ],
   );
   const hasDegreeLine = degrees !== null || stacks !== null;
+  const ghostLayout = useMemo(
+    () =>
+      props.ghosts && props.ghosts.length > 0
+        ? layoutRoll(props.ghosts, {
+            width: layout.width,
+            gutter: layout.gutter,
+            meter: model.meter,
+            key: model.key,
+            bars: model.bars,
+            window: [layout.from, layout.to - layout.from],
+            extra: inputs,
+            pitchHeight: props.height ?? 180,
+            maxPitchHeight: pitchHeightCap(props.height, layout.drums?.lanes.length ?? 0),
+          })
+        : null,
+    [props.ghosts, layout, model.meter, model.key, model.bars, inputs, props.height],
+  );
+  const ghostLayoutRef = useRef(ghostLayout);
+  ghostLayoutRef.current = ghostLayout;
+  const colorsRef = useRef<Colors | null>(null);
+  const themeRef = useRef<ThemeName | null>(null);
 
   const draw = useCallback(() => {
     frame.current = 0;
@@ -574,8 +595,10 @@ export function PianoRoll(props: PianoRollProps) {
     const g = canvas.getContext("2d");
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const c = readColors(canvas);
-    const theme = themeOf(document.documentElement);
+    if (!colorsRef.current) colorsRef.current = readColors(canvas);
+    if (!themeRef.current) themeRef.current = themeOf(document.documentElement);
+    const c = colorsRef.current;
+    const theme = themeRef.current;
     const s = busState.current;
     g.clearRect(0, 0, L.width, L.height);
     g.fillStyle = c.surface;
@@ -782,22 +805,12 @@ export function PianoRoll(props: PianoRollProps) {
     g.stroke();
 
     // ghost notes (target, rung ≥ 3): dashed outline in the target's degree colour
-    if (p.ghosts && p.ghosts.length > 0) {
-      const ghostLayout = layoutRoll(p.ghosts, {
-        width: L.width,
-        gutter: L.gutter,
-        meter: model.meter,
-        key: model.key,
-        bars: model.bars,
-        window: [L.from, L.to - L.from],
-        extra: inputs,
-        pitchHeight: p.height ?? 180,
-        maxPitchHeight: pitchHeightCap(p.height, L.drums?.lanes.length ?? 0),
-      });
+    const gLayout = ghostLayoutRef.current;
+    if (p.ghosts && p.ghosts.length > 0 && gLayout) {
       g.save();
       g.setLineDash([4, 3]);
       g.lineWidth = 1.5;
-      for (const r of ghostLayout.rects) {
+      for (const r of gLayout.rects) {
         const ghost = p.ghosts.find((x) => x.id === r.id);
         const deg =
           ghost?.midi != null && model.key ? degreeStyle(degreeKey(ghost.midi, model), theme).fill : c.text2;
@@ -894,16 +907,19 @@ export function PianoRoll(props: PianoRollProps) {
           g.restore();
         }
       }
-      if (playing && !silent) {
-        g.shadowColor = typeof st.fill === "string" ? st.fill : c.accent;
-        g.shadowBlur = 8;
-      }
       const drawn = r.kind === "drum" && level < 1 ? shrink(r, 0.5 + 0.5 * level) : r;
       if (r.kind === "drum") diamond(g, drawn);
       else roundRect(g, r.x, r.y, r.w, r.h, 3);
       g.fillStyle = ghost && r.kind === "drum" ? c.surface : st.fill;
       g.fill();
-      g.shadowBlur = 0;
+      if (playing && !silent) {
+        g.save();
+        g.lineWidth = 2;
+        g.strokeStyle = typeof st.fill === "string" ? st.fill : c.accent;
+        g.globalAlpha = 0.55;
+        g.stroke();
+        g.restore();
+      }
       if (ghost && r.kind === "drum") {
         g.lineWidth = 1.5;
         g.strokeStyle = typeof st.fill === "string" ? st.fill : c.text2;
@@ -1494,8 +1510,10 @@ export function PianoRoll(props: PianoRollProps) {
       }
     }
     if (canvas.dataset) {
-      canvas.dataset.playhead = f.playing ? playheadCycle(f.audibleCycle, model.bars).toFixed(3) : "";
-      canvas.dataset.counts = counts.join(" ");
+      const nextPlayhead = f.playing ? playheadCycle(f.audibleCycle, model.bars).toFixed(3) : "";
+      if (canvas.dataset.playhead !== nextPlayhead) canvas.dataset.playhead = nextPlayhead;
+      const nextCounts = counts.join(" ");
+      if (canvas.dataset.counts !== nextCounts) canvas.dataset.counts = nextCounts;
     }
   }, [model, clock, inputs, loudest, hasDegreeLine, keyChanges]);
 
@@ -1588,7 +1606,11 @@ export function PianoRoll(props: PianoRollProps) {
     [clock, invalidate, content, model.bars],
   );
   useEffect(() => {
-    const mo = new MutationObserver(() => invalidate());
+    const mo = new MutationObserver(() => {
+      colorsRef.current = null;
+      themeRef.current = null;
+      invalidate();
+    });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
       mo.disconnect();

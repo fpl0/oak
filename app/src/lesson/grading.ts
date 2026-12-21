@@ -155,19 +155,21 @@ export function stimulusTrial(
     "answer" in ex ? (ex.answer as { ui?: string; set?: readonly string[] } | undefined) : undefined;
   const mode = answer?.ui === "degree-pad" && answer.set ? padMode(answer.set) : undefined;
   const introduced = fam.def.categories.filter((c) => c.unlockAt === ownerId).map((c) => c.id);
-  // Two cumulative levels include earlier questions with a different task. U11.L06
+  // Cumulative levels include earlier questions with a different task: U09.L03 compares
+  // AABA vs verse–chorus (without U07's shorter phrase/pickup/call-response clips), U11.L06
   // compares six-bar forms, and U16.L05 locates and names borrowed chords. Leave
   // the earlier exercises for warm-ups and preserve historical single draws.
   const guided = earTrials !== undefined && savedSeed !== null && introduced.length > 0;
   const borrowed =
     guided && st.family === "fam.har.chromatic" && st.level === 3 && answer?.ui === "bar-buttons";
   const bluesForms = guided && st.family === "fam.frm.blues" && st.level === 3;
+  const sectionForms = guided && st.family === "fam.frm.sections" && st.level === 1;
   // The sound lessons contrast a single pair (e.g. attack vs release).
   // Scope both the draw and its generated buttons to that lesson. Practice
   // still mixes previously learnt controls, including filters.
   const soundPair =
     st.family === "fam.snd.params" && (st.level === 3 || st.level === 4) && introduced.length > 0;
-  const open = borrowed || bluesForms || soundPair ? introduced : categories;
+  const open = borrowed || bluesForms || sectionForms || soundPair ? introduced : categories;
   const source = stepTrialSource(fam, {
     level: st.level,
     openCategories: open,

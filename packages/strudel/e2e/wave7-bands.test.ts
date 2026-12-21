@@ -173,17 +173,22 @@ describe("harmony and register in every lesson key (the swing ii–V–I in all 
             );
             expect(fits, `${where}: chord note ${e.midi} at ${e.onset}`).toBe(true);
           }
-          // Every bass note is a chord tone of its change, or a step from the next one's root (approach notes and
-          // the walking line's 3rd and 5th are chord tones; beat 4 leads in), or an anticipation of the next root.
+          // Every bass note is a chord tone of its change, a passing 2nd on a static repeated bar (1–2–3–5),
+          // a step from the next one's root (beat 4 leads in), or an anticipation of the next root.
           for (const e of bass) {
             const [now, next] = changeAt(changes, e.onset, 1 / 4);
             const pc = mod12(e.midi as number);
+            const nextChange = changes[(changes.indexOf(now as Change) + 1) % changes.length] as Change;
+            const staticPassing2 =
+              now !== undefined &&
+              now.to - now.from === 1 &&
+              now.symbol === nextChange.symbol &&
+              mod12(pc - now.root) === 2;
             const ok =
               now?.tones.includes(pc) ||
+              staticPassing2 ||
               (next && (next.root === pc || [1, 11, 2, 10].includes(mod12(pc - next.root)))) ||
-              [1, 11].includes(
-                mod12(pc - (changes[(changes.indexOf(now as Change) + 1) % changes.length] as Change).root),
-              );
+              [1, 11].includes(mod12(pc - nextChange.root));
             expect(ok, `${where}: bass ${e.midi} at ${e.onset} under ${now?.symbol}`).toBe(true);
           }
           // Each change's root is in the bass at the change, or anticipated within a quarter before it.
@@ -232,7 +237,14 @@ describe("the swing Bands: a walking bass the walking-bass rule accepts, swung e
           expect(mod12(b1), `${band.id} ${tonic} bar ${bar + 1}`).toBe(here.root);
           expect(three.tones.includes(mod12(b3)), `${band.id} ${tonic} bar ${bar + 1} beat 3`).toBe(true);
           const nextDown = (bass[((bar + 1) % band.bars) * 4] as HeadlessEvent).midi as number;
-          expect(Math.abs(b4 - nextDown), `${band.id} ${tonic} bar ${bar + 1} beat 4`).toBe(1);
+          const isStatic =
+            band.changes[bar]?.length === 1 &&
+            band.changes[bar]?.[0] === band.changes[(bar + 1) % band.bars]?.[0];
+          const step = Math.abs(b4 - nextDown);
+          expect(
+            isStatic ? step === 1 || step === 7 : step === 1,
+            `${band.id} ${tonic} bar ${bar + 1} beat 4`,
+          ).toBe(true);
         }
       }
     });

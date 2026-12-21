@@ -72,6 +72,7 @@ for (const spec of tests) {
       expect(result.credit).toBeGreaterThan(0.7);
     }
     await page.getByRole("button", { name: /Review my answers/ }).click();
+    if (!spec.delay) await page.locator('[data-review-item="1"] > button').click();
     const detail = page.getByTestId("answer-detail");
     await expect(detail).toContainText(`${result.stats.matched} of ${rhythm.length} hits matched`);
     if (spec.delay) await expect(detail).toContainText("start a little earlier");

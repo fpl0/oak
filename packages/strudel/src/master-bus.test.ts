@@ -166,7 +166,7 @@ describe("createMasterBus dispose & re-attach", () => {
     expect(currentOutput.__oakHooked).toBeUndefined();
   });
 
-  test("monitorInput feeds master volume directly, bypassing limiter, analysers and record tap", () => {
+  test("monitorInput feeds master volume and analyser directly, bypassing limiter, preAnalyser and record tap", () => {
     const ctx = fakeCtx();
     const bus = createMasterBus(ctx as unknown as AudioContext);
     const reach = (from: FakeNode): Set<FakeNode> => {
@@ -186,14 +186,14 @@ describe("createMasterBus dispose & re-attach", () => {
     const volume = [...trim.out].find((n) => n !== analyser && n !== tapGain) as FakeGain;
     const monitor = bus.monitorInput as unknown as FakeNode;
 
-    // monitorInput connects directly into master volume and reaches destination.
+    // monitorInput connects directly into master volume and analyser, and reaches destination.
     expect(monitor.out.has(volume)).toBe(true);
+    expect(monitor.out.has(analyser)).toBe(true);
     const reached = reach(monitor);
     expect(reached.has(ctx.destination)).toBe(true);
-    // Never feeds limiter, preAnalyser, analyser, tapGain or tap.
+    // Never feeds limiter, preAnalyser, tapGain or tap (never recorded or limited).
     expect(reached.has(bus.limiter as unknown as FakeNode)).toBe(false);
     expect(reached.has(bus.preAnalyser as unknown as FakeNode)).toBe(false);
-    expect(reached.has(analyser)).toBe(false);
     expect(reached.has(tapGain)).toBe(false);
     expect(reached.has(bus.tap as unknown as FakeNode)).toBe(false);
 

@@ -96,6 +96,7 @@ function useImport(goalId?: string) {
         body: new Blob([bytes], { type: file.type || "application/octet-stream" }),
         contentType: file.type || "application/octet-stream",
       });
+      if (ctrl.signal.aborted) return;
       const t = await create.mutateAsync({
         body: {
           sourceKind: "own-audio",

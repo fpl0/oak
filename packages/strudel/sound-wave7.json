@@ -428,9 +428,9 @@
         "code": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").lpf(900).gain(.3).phaser(2)",
         "audible": true,
         "diffDb": -3.6,
-        "repeatDb": -169.2,
+        "repeatDb": -149.3,
         "spectralDb": -10.2,
-        "spectralRepeatDb": -187.2,
+        "spectralRepeatDb": -168.6,
         "width": [
           0,
           0
@@ -460,9 +460,9 @@
         "code": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").lpf(900).gain(.3).tremolosync(4)",
         "audible": true,
         "diffDb": -3.4,
-        "repeatDb": -153,
+        "repeatDb": -179.8,
         "spectralDb": -4.6,
-        "spectralRepeatDb": -166.8,
+        "spectralRepeatDb": -192.6,
         "width": [
           0,
           0
@@ -492,9 +492,9 @@
         "code": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").lpf(900).gain(.3).lprate(.5).lpdepth(.6)",
         "audible": true,
         "diffDb": -14.2,
-        "repeatDb": -149.8,
+        "repeatDb": -146.8,
         "spectralDb": -32.7,
-        "spectralRepeatDb": -171.9,
+        "spectralRepeatDb": -168.7,
         "width": [
           0,
           0
@@ -553,10 +553,10 @@
         "base": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").gain(.3)",
         "code": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").gain(.3).lprate(1)",
         "audible": false,
-        "diffDb": -149.8,
+        "diffDb": -149.7,
         "repeatDb": -146.8,
-        "spectralDb": -171.7,
-        "spectralRepeatDb": -168.7,
+        "spectralDb": -171.2,
+        "spectralRepeatDb": -168.3,
         "width": [
           0,
           0
@@ -649,26 +649,26 @@
         "base": "note(\"<[c3,g3,e4] [f3,c4,a4]>\").s(\"supersaw\").lpf(2000).gain(.25).detune(0)",
         "code": "note(\"<[c3,g3,e4] [f3,c4,a4]>\").s(\"supersaw\").lpf(2000).gain(.25).detune(.4)",
         "audible": true,
-        "diffDb": 2.9,
-        "repeatDb": 3.1,
-        "spectralDb": -6.6,
-        "spectralRepeatDb": -27.9,
+        "diffDb": 3.7,
+        "repeatDb": 4,
+        "spectralDb": -6.8,
+        "spectralRepeatDb": -26.3,
         "width": [
-          0.393,
-          0.336
+          0.352,
+          0.335
         ],
-        "levelDb": 0.3,
+        "levelDb": 0.8,
         "centroidHz": [
-          1024,
-          1153
+          1098,
+          1145
         ],
         "balance": [
-          0.23,
+          0.01,
           0.12
         ],
         "tail": [
-          0.2463,
-          0.3109
+          0.2959,
+          0.3045
         ]
       },
       {
@@ -713,26 +713,26 @@
         "base": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"sawtooth\")",
         "code": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"supersaw\")",
         "audible": true,
-        "diffDb": 1.7,
+        "diffDb": 2.4,
         "repeatDb": 1.2,
-        "spectralDb": -8.5,
-        "spectralRepeatDb": -12.4,
+        "spectralDb": -8.4,
+        "spectralRepeatDb": -12.7,
         "width": [
           0,
-          0.363
+          0.352
         ],
-        "levelDb": -1.9,
+        "levelDb": -2.2,
         "centroidHz": [
           3878,
-          4731
+          4791
         ],
         "balance": [
           0,
-          0.14
+          0.16
         ],
         "tail": [
           0.2503,
-          0.2476
+          0.2422
         ]
       },
       {
@@ -776,10 +776,10 @@
         "base": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"piano\")",
         "code": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"piano\").fm(4)",
         "audible": false,
-        "diffDb": -143.8,
-        "repeatDb": -144.1,
-        "spectralDb": -164,
-        "spectralRepeatDb": -164.1,
+        "diffDb": -144.3,
+        "repeatDb": -143.8,
+        "spectralDb": -164.4,
+        "spectralRepeatDb": -163.8,
         "width": [
           0.703,
           0.703
@@ -905,9 +905,9 @@
         "code": "stack(s(\"bd ~ ~ bd ~ ~ bd ~\").gain(.8), s(\"~ sd ~ sd\").gain(.7), n(\"<[0 ~ 0 ~] [5 ~ 5 ~]>\").scale(\"A1:minor\").s(\"fingerbass\").lpf(800), chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).compressor(\"-20:4:10:.005:.1\"))",
         "audible": true,
         "diffDb": -1.6,
-        "repeatDb": -141,
+        "repeatDb": -141.2,
         "spectralDb": -4,
-        "spectralRepeatDb": -163,
+        "spectralRepeatDb": -163.7,
         "width": [
           0,
           0
@@ -937,9 +937,9 @@
         "code": "stack(s(\"bd ~ ~ bd ~ ~ bd ~\").gain(.8), s(\"~ sd ~ sd\").gain(.7), n(\"<[0 ~ 0 ~] [5 ~ 5 ~]>\").scale(\"A1:minor\").s(\"fingerbass\").lpf(800), chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).postgain(.5))",
         "audible": true,
         "diffDb": -14.9,
-        "repeatDb": -143.7,
+        "repeatDb": -144.7,
         "spectralDb": -12.1,
-        "spectralRepeatDb": -160.9,
+        "spectralRepeatDb": -162.3,
         "width": [
           0,
           0
@@ -969,9 +969,9 @@
         "code": "stack(chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).orbit(1), s(\"~ bd ~ ~ bd ~ bd ~\").orbit(2).duckorbit(1))",
         "audible": true,
         "diffDb": -18.3,
-        "repeatDb": -42.7,
+        "repeatDb": -40.1,
         "spectralDb": -26,
-        "spectralRepeatDb": -59.6,
+        "spectralRepeatDb": -55.2,
         "width": [
           0,
           0
@@ -1001,9 +1001,9 @@
         "code": "stack(s(\"bd ~ ~ bd ~ ~ bd ~\").gain(.8), s(\"~ sd ~ sd\").gain(.7), n(\"<[0 ~ 0 ~] [5 ~ 5 ~]>\").scale(\"A1:minor\").s(\"fingerbass\").lpf(800), chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).pan(.25))",
         "audible": true,
         "diffDb": -16.1,
-        "repeatDb": -143.8,
+        "repeatDb": -143.7,
         "spectralDb": -15.2,
-        "spectralRepeatDb": -163.7,
+        "spectralRepeatDb": -163.9,
         "width": [
           0,
           0.101
@@ -1494,7 +1494,7 @@
         "bass": -22.5,
         "chords": -27.7,
         "mix": {
-          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.45), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.45), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.5)),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"ebass\").lpf(800).gain(.9),\nnote(\"<[-8,-2,2] [-3,3,7]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"clav\").gain(.85).pan(.42).room(.25))",
+          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.45), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.45), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.5)),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"ebass\").lpf(800).gain(.9),\nnote(\"<[-8,-2,2] [-5,-3,3]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"clav\").gain(.85).pan(.42).room(.25))",
           "lufs": -17.8,
           "peakDb": -3.4
         }
@@ -1506,7 +1506,7 @@
         "bass": -21,
         "chords": -22.8,
         "mix": {
-          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.72), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.72), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.6)).bank(\"jazzkit\"),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"upright\").lpf(900).gain(.9),\nnote(\"<[-8,-2,2] [-3,3,7]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"rhodes\").gain(.85).pan(.4).room(.35))",
+          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.72), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.72), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.6)).bank(\"jazzkit\"),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"upright\").lpf(900).gain(.9),\nnote(\"<[-8,-2,2] [-5,-3,3]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"rhodes\").gain(.85).pan(.4).room(.35))",
           "lufs": -16.5,
           "peakDb": -0.6
         }
@@ -1518,7 +1518,7 @@
         "bass": -22.4,
         "chords": -23.5,
         "mix": {
-          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.6), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.6), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.25)).bank(\"LinnDrum\"),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"ebass\").lpf(750).gain(.9),\nnote(\"<[-8,-2,2] [-3,3,7]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"cleangtr\").gain(.85).pan(.38).room(.3))",
+          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.6), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.6), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.25)).bank(\"LinnDrum\"),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"ebass\").lpf(750).gain(.9),\nnote(\"<[-8,-2,2] [-5,-3,3]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"cleangtr\").gain(.85).pan(.38).room(.3))",
           "lufs": -18.4,
           "peakDb": -3.6
         }
@@ -1530,7 +1530,7 @@
         "bass": -23,
         "chords": -28.3,
         "mix": {
-          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.6), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.6), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.4)).bank(\"RolandTR808\").decay(.35).sustain(0),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"fingerbass\").lpf(850).gain(.9),\nnote(\"<[-8,-2,2] [-3,3,7]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"clav\").gain(.8).pan(.42).room(.2))",
+          "code": "stack(stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\").gain(.6), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .35 1 .35 1 1 1 1 1 .35\").gain(.6), s(\"hh*16\").velocity(\"[1 .7 .86 .7]*4\").gain(.4)).bank(\"RolandTR808\").decay(.35).sustain(0),\nnote(\"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>\").add(n(\"0\").scale(\"C4:major\")).s(\"fingerbass\").lpf(850).gain(.9),\nnote(\"<[-8,-2,2] [-5,-3,3]>\").add(n(\"0\").scale(\"C4:major\")).struct(\"~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~\").clip(.3).velocity(\"[.86 1]*8\").s(\"clav\").gain(.8).pan(.42).room(.2))",
           "lufs": -18.1,
           "peakDb": -1.9
         }
@@ -1781,8 +1781,8 @@
     "rule": "JC4's longest piece (wave7-fixtures.ts jc4Ballad: 32 bars at 60 BPM, 128 s; brushes, two-feel upright, rootless Rhodes, a vibes melody): rendered offline faster than real time by the production prebake (the CPU headroom; the whole wall clock counted, setup included), then 8 s live at 8× its tempo: no underrun, no skipped or missing sound, no late event, no stall over 200 ms, no 300 ms under −50 dBFS",
     "ok": true,
     "audioSec": 130,
-    "renderMs": 16402,
-    "graphMs": 16113,
+    "renderMs": 16359,
+    "graphMs": 16121,
     "haps": 552,
     "longTasks": [],
     "late": 0,

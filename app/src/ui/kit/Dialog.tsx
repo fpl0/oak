@@ -81,7 +81,7 @@ function useModal(open: boolean, onClose: () => void) {
       onCloseRef.current();
     };
     const onNativeClose = () => {
-      if (!closingInternally.current && openRef.current) onCloseRef.current();
+      if (!el.open && !closingInternally.current && openRef.current) onCloseRef.current();
     };
     el.addEventListener("cancel", onCancel);
     el.addEventListener("close", onNativeClose);

@@ -170,6 +170,22 @@ export async function walkLesson(page: Page, def: LessonDef, o: WalkOptions = {}
           const r = await submit(page, response);
           // A predict or practice step comes back "ungraded"; anything but a fail or an error moves on.
           expect(["pass", "ungraded"], `${def.id} ${step.id}: ${r?.status}`).toContain(r?.status);
+          // Multi-question guided ear sets require answering every question before Continue opens.
+          const total = step.earTrials ?? 0;
+          if (total > 1) {
+            const progress = page.getByTestId("ear-progress");
+            const nextQ = page.getByTestId("ear-next");
+            await expect(progress).toHaveAttribute("data-total", String(total), { timeout: 30_000 });
+            for (let n = 2; n <= total; n++) {
+              await expect(nextQ).toBeEnabled({ timeout: 30_000 });
+              await nextQ.click();
+              await expect(progress).toHaveAttribute("data-number", String(n), { timeout: 30_000 });
+              const nextExp = await trialAnswer(page);
+              expect(nextExp, `${def.id} ${step.id} question ${n}`).not.toBeNull();
+              const nr = await submit(page, { answer: nextExp });
+              expect(["pass", "ungraded"], `${def.id} ${step.id} Q${n}: ${nr?.status}`).toContain(nr?.status);
+            }
+          }
         }
       }
     }

@@ -53,9 +53,9 @@ export const U11_PROPOSALS: readonly ProposalDef[] = [
         replace: 'const bassIntro = note("<~ ~ [a1@8] [a1@8]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
       {
-        find: 'const bassVamp = note("<[c2@7 c2@3 c2@6] [f2@7 f2@3 f2@6] [c2@7 c2@3 c2@6] [f2@7 f2@3 f2@6]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
+        find: 'const bassVamp = note("<[c2@7 c2@3 c2@6] [f1@7 f1@3 f1@6] [c2@7 c2@3 c2@6] [f1@7 f1@3 f1@6]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
         replace:
-          'const bassVamp = note("<[c2@7 c2@3 c2@6] [f2@7 f2@3 f2@6] [c2@7 c2@3 c2@6] [f2@7 f2@3 f2@6]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassVamp = note("<[c2@7 c2@3 c2@6] [f1@7 f1@3 f1@6] [c2@7 c2@3 c2@6] [f1@7 f1@3 f1@6]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
     ],
     loop: {
@@ -104,7 +104,7 @@ export const U11_PROPOSALS: readonly ProposalDef[] = [
       {
         find: 'const chordsChorus4 = note("<[bb3,c4,e4,g4] [bb3,c4,e4,g4] [bb3,c4,e4,g4] [bb3,c4,e4,g4] [a3,c4,eb4,f4] [a3,c4,eb4,f4] [bb3,c4,e4,g4] [bb3,c4,e4,g4] [b3,d4,f4,g4] [a3,c4,eb4,f4] [bb3,c4,e4,g4] [b3,d4,f4,g4]>").struct("x ~ x ~ x ~ x ~").s("piano").swingBy(1/3, 4)',
         replace:
-          'const chordsChorus4 = note("<[e3,g3,bb3,c4] [e3,g3,bb3,c4] [e3,g3,bb3,c4] [e3,g3,bb3,c4] [eb3,f3,a3,c4] [eb3,f3,a3,c4] [e3,g3,bb3,c4] [e3,g3,bb3,c4] [f3,g3,b3,d4] [eb3,f3,a3,c4] [e3,g3,bb3,c4] [f3,g3,b3,d4]>").struct("x ~ x ~ x ~ x ~").s("piano").swingBy(1/3, 4)',
+          'const chordsChorus4 = note("<[g3,bb3,c4,e4] [g3,bb3,c4,e4] [g3,bb3,c4,e4] [g3,bb3,c4,e4] [eb3,f3,a3,c4] [eb3,f3,a3,c4] [g3,bb3,c4,e4] [g3,bb3,c4,e4] [f3,g3,b3,d4] [eb3,f3,a3,c4] [g3,bb3,c4,e4] [f3,g3,b3,d4]>").struct("x ~ x ~ x ~ x ~").s("piano").swingBy(1/3, 4)',
       },
     ],
     loop: {

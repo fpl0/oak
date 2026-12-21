@@ -77,7 +77,12 @@ test("feedback distinguishes registers, changed notes, a missing chord tone and 
 });
 
 test("a repeated pitch still gives three distinct reverse-order choices without rewriting the saved draw", () => {
-  const trial = draw("rev", 3, 4);
+  const fresh = draw("rev", 3, 4);
+  expect(options(fresh)).toHaveLength(3);
+  // Simulate a legacy saved two-choice `rev` draw from before `spare` was passed to `pickCandidates`.
+  const expected = fresh.expected.choice?.[0] as string;
+  const legacyOpts = options(fresh).filter((o) => o === expected || !o.endsWith(".rev()"));
+  const trial: Trial = { ...fresh, params: { ...fresh.params, options: legacyOpts } };
   const original = JSON.stringify(trial);
   expect(options(trial)).toHaveLength(2);
   const surface = surfaceOf(trial, f.def);

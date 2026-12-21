@@ -16,9 +16,9 @@ export const U06_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'pad: arrange([4, silence], [8, silence], [4, padPrechorus], [8, padChorus], [8, silence], [4, padPrechorus], [8, padChorus], [4, padLift], [4, silence], [8, padChorus], [4, padOutro]).s("strings").gain(.15).pan(.5).room(.25)',
+        find: 'pad: arrange([4, silence], [8, silence], [4, padPrechorus], [8, padChorus], [8, silence], [4, padPrechorus], [8, padChorus], [4, padLift], [4, silence], [8, padChorus], [4, padOutro]).s("strings").gain(.13).pan(.5).room(.25)',
         replace:
-          'pad: arrange([4, silence], [8, silence], [4, silence], [8, silence], [8, silence], [4, silence], [8, silence], [4, padLift], [4, silence], [8, padChorus], [4, padOutro]).s("strings").gain(.15).pan(.5).room(.25)',
+          'pad: arrange([4, silence], [8, silence], [4, silence], [8, silence], [8, silence], [4, silence], [8, silence], [4, padLift], [4, silence], [8, padChorus], [4, padOutro]).s("strings").gain(.13).pan(.5).room(.25)',
       },
     ],
     loop: {
@@ -41,9 +41,9 @@ export const U06_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g2 ~ g2 g3 g2 ~ g2 ~ g2 ~ g3 g2 g2 ~ ~ g2] [a2 ~ a2 a3 a2 ~ a2 ~ a2 ~ a3 a2 a2 ~ ~ a2] [[f2 ~ f2 f3 f2 ~ f2 ~] [g2 ~ g2 g3 g2 ~ g2 ~]] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g2 ~ g2 g3 g2 ~ g2 ~ g2 ~ g3 g2 g2 ~ ~ g2] [[f2 ~ f2 f3 f2 ~ f2 ~] [g2 ~ g2 g3 g2 ~ g2 ~]] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [a1 ~ a1 a2 a1 ~ a1 ~ a1 ~ a2 a1 a1 ~ ~ a1] [[f1 ~ f1 f2 f1 ~ f1 ~] [g1 ~ g1 g2 g1 ~ g1 ~]] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [g1 ~ g1 g2 g1 ~ g1 ~ g1 ~ g2 g1 g1 ~ ~ g1] [[f1 ~ f1 f2 f1 ~ f1 ~] [g1 ~ g1 g2 g1 ~ g1 ~]] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
         replace:
-          'const bassChorus = note("<[c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g2 ~ g2 g3 ~ ~ g2 ~ ~ ~ g3 g2 ~ ~ ~ g2] [a2 ~ a2 a3 ~ ~ a2 ~ ~ ~ a3 a2 ~ ~ ~ a2] [[f2 ~ f2 f3 ~ ~ f2 ~] [g2 ~ g2 g3 ~ ~ g2 ~]] [c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g2 ~ g2 g3 ~ ~ g2 ~ ~ ~ g3 g2 ~ ~ ~ g2] [[f2 ~ f2 f3 ~ ~ f2 ~] [g2 ~ g2 g3 ~ ~ g2 ~]] [c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassChorus = note("<[c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [a1 ~ a1 a2 ~ ~ a1 ~ ~ ~ a2 a1 ~ ~ ~ a1] [[f1 ~ f1 f2 ~ ~ f1 ~] [g1 ~ g1 g2 ~ ~ g1 ~]] [c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [[f1 ~ f1 f2 ~ ~ f1 ~] [g1 ~ g1 g2 ~ ~ g1 ~]] [c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
     ],
     loop: {
@@ -65,24 +65,24 @@ export const U06_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassIntro = note("<[~] [~] [a2@6 a2@4 a2@6] [e2@6 e2@4 e2@6]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
+        find: 'const bassIntro = note("<[~] [~] [a1@6 a1@4 a1@6] [e1@6 e1@4 e1@6]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
         replace:
-          'const bassIntro = note("<[~] [~] [a2@6 a2@4 a2@6] [e2@6 e2@4 e2@6]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassIntro = note("<[~] [~] [a1@6 a1@4 a1@6] [e1@6 e1@4 e1@6]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
       {
-        find: 'const bassVerse = note("<[c2@6 c2@4 c2@6] [g2@6 g2@4 g2@6] [a2@6 a2@4 a2@6] [f2@6 f2@4 f2@6] [c2@6 c2@4 c2@6] [g2@6 g2@4 g2@6] [a2@6 a2@4 a2@6] [f2@6 f2@4 f2@6]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
+        find: 'const bassVerse = note("<[c2@6 c2@4 c2@6] [g1@6 g1@4 g1@6] [a1@6 a1@4 a1@6] [f1@6 f1@4 f1@6] [c2@6 c2@4 c2@6] [g1@6 g1@4 g1@6] [a1@6 a1@4 a1@6] [f1@6 f1@4 f1@6]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
         replace:
-          'const bassVerse = note("<[c2@6 c2@4 c2@6] [g2@6 g2@4 g2@6] [a2@6 a2@4 a2@6] [f2@6 f2@4 f2@6] [c2@6 c2@4 c2@6] [g2@6 g2@4 g2@6] [a2@6 a2@4 a2@6] [f2@6 f2@4 f2@6]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassVerse = note("<[c2@6 c2@4 c2@6] [g1@6 g1@4 g1@6] [a1@6 a1@4 a1@6] [f1@6 f1@4 f1@6] [c2@6 c2@4 c2@6] [g1@6 g1@4 g1@6] [a1@6 a1@4 a1@6] [f1@6 f1@4 f1@6]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
       {
-        find: 'const bassLift = note("<[e2@8] [c2@8] [g2@8] [d2@8]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
+        find: 'const bassLift = note("<[e1@8] [c2@8] [g1@8] [d2@8]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
         replace:
-          'const bassLift = note("<[e2@8] [c2@8] [g2@8] [d2@8]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassLift = note("<[e1@8] [c2@8] [g1@8] [d2@8]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
       {
-        find: 'const bassOutro = note("<[c2@6 c2@4 c2@6] [f2@6 f2@4 f2@6] [g2@6 g2@4 g2@6] [c2@16]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
+        find: 'const bassOutro = note("<[c2@6 c2@4 c2@6] [f1@6 f1@4 f1@6] [g1@6 g1@4 g1@6] [c2@16]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
         replace:
-          'const bassOutro = note("<[c2@6 c2@4 c2@6] [f2@6 f2@4 f2@6] [g2@6 g2@4 g2@6] [c2@16]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassOutro = note("<[c2@6 c2@4 c2@6] [f1@6 f1@4 f1@6] [g1@6 g1@4 g1@6] [c2@16]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
     ],
     loop: {

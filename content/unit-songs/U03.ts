@@ -946,7 +946,7 @@ function code(flavour: FlavourId): string {
     // for a sparse piano or acoustic melody without changing the learner's gain.
     const indieChorus = flavour === "flavour.indie" && (id === "chorus1" || id === "chorus2");
     const notes = chordNotes(id, k.depth, indieChorus ? "low" : REGISTER[id]);
-    const trim = indieChorus ? ".postgain(.72)" : "";
+    const trim = indieChorus ? ".postgain(.68)" : "";
     return `n("${notes}").struct("${k.comp[id]}").s("${sound}")${syn?.chords[id] ?? ""}${trim}`;
   });
   const bass = mapSections((id) => {

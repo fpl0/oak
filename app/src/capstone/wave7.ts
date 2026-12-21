@@ -819,7 +819,13 @@ export function voicingsFound(p: PieceRead7, track = "@chords"): FoundItem[] {
 }
 
 /** The top voice from chord to chord, and the moves wider than the rule allows. */
-export function topVoiceFound(p: PieceRead7, track: string, maxMove: number, minRatio: number): FoundItem[] {
+export function topVoiceFound(
+  p: PieceRead7,
+  track: string,
+  maxMove: number,
+  minRatio: number,
+  loop = false,
+): FoundItem[] {
   const view = voicingsOf(p, track);
   if (view.length < 2) return [];
   if (view.some((v) => v.dictionary)) return voicingsFound(p, track).slice(0, 1);
@@ -827,11 +833,11 @@ export function topVoiceFound(p: PieceRead7, track: string, maxMove: number, min
   const moves: { bar: number; semis: number; wrap?: true }[] = tops
     .slice(1)
     .map((t, i) => ({ bar: t.bar, semis: Math.abs(t.top - (tops[i] as { top: number }).top) }));
-  // The loop plays again: the move from the last chord back to the first is heard and the grader counts it, so a
-  // line that leaves it out could tick "6 of 7" under a rule that reads 6 of 8 and stays open.
-  const first = tops[0] as { bar: number; top: number };
-  const last = tops.at(-1) as { bar: number; top: number };
-  moves.push({ bar: first.bar, semis: Math.abs(first.top - last.top), wrap: true });
+  if (loop) {
+    const first = tops[0] as { bar: number; top: number };
+    const last = tops.at(-1) as { bar: number; top: number };
+    moves.push({ bar: first.bar, semis: Math.abs(first.top - last.top), wrap: true });
+  }
   const smooth = moves.filter((m) => m.semis <= maxMove).length;
   const wide = moves.filter((m) => m.semis > maxMove);
   const items: FoundItem[] = [
@@ -957,6 +963,7 @@ function itemsFor(rule: RubricRule, p: PieceRead7, rules: readonly RubricRule[])
       String(rule.track ?? "@chords"),
       Number(rule.maxMovePerVoice ?? 2),
       Number(("minRatio" in rule ? rule.minRatio : undefined) ?? 0.8),
+      Boolean("loop" in rule && rule.loop),
     );
   return [];
 }

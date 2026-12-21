@@ -273,15 +273,26 @@ export class SrsAdapter implements SrsPort {
     return this.service.zoneCurrent() ? fn() : this.ensureZone().then(fn);
   }
 
-  /** One transaction: a failure part-way leaves no card without its revlog, no half-recorded set. */
+  /** One transaction when mutations may occur; steady-state GETs avoid acquiring a SQLite write lock. */
   due(input: { budgetSec: number | null; more: boolean }): DueBatch | Promise<DueBatch> {
-    return this.#zoned(() => tx(this.repos.db, () => this.#due(input)));
+    return this.#zoned(() =>
+      this.services.gates.withSnapshot(() => {
+        const now = this.#now();
+        const gap = this.#gap();
+        if (input.more || this.service.mayWriteOnPrepare(now, gap)) {
+          return tx(this.repos.db, () => this.#due(input, true));
+        }
+        return this.#due(input, false);
+      }),
+    );
   }
-  #due(input: { budgetSec: number | null; more: boolean }): DueBatch {
+  #due(input: { budgetSec: number | null; more: boolean }, runPrepare = true): DueBatch {
     const now = this.#now();
-    this.service.prepareDay(now, this.#gap());
-    this.invalidateRecall();
     const gapDays = this.#gap();
+    if (runPrepare) {
+      this.service.prepareDay(now, gapDays);
+      this.invalidateRecall();
+    }
     const plan1 = (budgetSec: number | null, continuation: boolean) =>
       this.service.planWarmup(now, {
         gapDays,
@@ -1262,9 +1273,7 @@ export class CourseAdapter implements SessionPlanCoursePort {
     }
     // The Transcription Gym opens with U07.L01 (its slots run every 5th session from there, contracts §2.5); before
     // that it is not offered (the page is not part of the first units).
-    const gymOpen = this.repos.lessons
-      .allProgress()
-      .some((p) => p.lessonId === "U07.L01" && p.status === "completed");
+    const gymOpen = this.services.gates.lessonCompleted("U07.L01");
     // `GYM.nn` has two digits (contracts §1.2): after GYM.99 the gym is no longer offered.
     if (gymOpen && this.gymCount() < 99) {
       const gym = `GYM.${String(this.gymCount() + 1).padStart(2, "0")}` as SessionId;
@@ -1400,7 +1409,7 @@ export async function createSrsWiring(d: {
     planner: {
       today: async ({ targetMinutes }) => {
         if (!service.zoneCurrent()) await srs.ensureZone();
-        const today = plan.today(d.clock.now(), targetMinutes);
+        const today = d.services.gates.withSnapshot(() => plan.today(d.clock.now(), targetMinutes));
         srs.invalidateRecall();
         // Decision 29: a checkpoint the planner offers holds the sing-tolerance ladder until it is passed.
         if (today.kind === "checkpoint") d.services.voice.recordOffer(today.mapItemId, today.day);

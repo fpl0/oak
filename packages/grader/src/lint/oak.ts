@@ -477,8 +477,12 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
       const names = ch?.links.map((l) => l.name) ?? [];
       const idx = ch ? ch.links.findIndex((l) => l.call === site.call) : -1;
       const scaleIdx = names.indexOf("scale");
-      if (scaleIdx >= 0 && idx > scaleIdx) find("code.add-after-scale", site.call, {});
       const arg = site.args[0] ?? null;
+      // `.add(note("…"))` shifts the `note` control produced by `.scale()` by semitones and works as written;
+      // `.add(n("…"))` after `.scale()` mutates `n` after `.scale()` has already converted it to `note`.
+      const callee = arg?.type === "CallExpression" ? (arg.callee as { type?: string; name?: string }) : null;
+      const addsNote = callee?.type === "Identifier" && callee.name === "note";
+      if (scaleIdx >= 0 && idx > scaleIdx && !addsNote) find("code.add-after-scale", site.call, {});
       const s = stringLit(arg);
       const literalNumber = arg?.type === "Literal" && typeof arg.value === "number";
       if (names.includes("n") && (s || literalNumber)) {

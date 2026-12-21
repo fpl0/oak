@@ -106,6 +106,8 @@ export {
   trialSkills,
 } from "./skill-focus.ts";
 export {
+  barsOfTrial,
+  bpmOfTrial,
   createSpeedBuilderState,
   type MicrotimingPass,
   type MicrotimingSummary,

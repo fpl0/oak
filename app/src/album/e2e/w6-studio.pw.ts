@@ -387,7 +387,7 @@ interface Standard {
 function answerFragments(song: Standard) {
   const layers = Object.values(song.answerKey.layers).filter((x): x is string => typeof x === "string");
   return [...layers, song.answerKey.code].flatMap((l) =>
-    [...l.matchAll(/"([^"\n]{10,})"/g)].map((m) => m[1] as string),
+    [...l.matchAll(/"([^"\n]*)"/g)].map((m) => m[1] as string).filter((s) => s.length >= 10),
   );
 }
 
@@ -527,8 +527,9 @@ test("CF-T session 2: the right bass under the wrong changes; each section's cha
   await useUiPrefs(page, { theme: "bark", motion: "off" });
   await page.goto("/capstone/CF-T");
   const start = page.getByRole("button", { name: /^(Start|Continue) session \d of 4$/ });
-  await expect(start.or(page.getByTestId("capstone-workspace"))).toBeVisible({ timeout: 60_000 });
-  if (await start.isVisible()) await start.click();
+  const ws = page.getByTestId("capstone-workspace");
+  await expect(start.or(ws).first()).toBeVisible({ timeout: 60_000 });
+  if (!(await ws.isVisible()) && (await start.isVisible())) await start.click();
   const source = page.getByTestId("song-source");
   await expect(source).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('[data-session="CF-T.S2"]')).toHaveAttribute("aria-current", "step");
@@ -547,7 +548,7 @@ test("CF-T session 2: the right bass under the wrong changes; each section's cha
     const row = changes.nth(i);
     await row.getByTestId("check-phrase").click();
     await expect(row).toHaveAttribute("data-state", "open", { timeout: 60_000 });
-    await expect(row).toContainText(/Best so far \d+ % of \d+ %\./);
+    await expect(row).toContainText(/Best so far \d+% of \d+%\./);
     const fb = page.getByTestId("x1-feedback");
     await expect(fb).toBeVisible();
     const said = ((await fb.textContent()) ?? "").replace(/\n/g, " | ");
@@ -577,9 +578,10 @@ test("C7.S3 with a lift of four bars: the lift row says where it starts, that it
   await useUiPrefs(page, { theme: "paper", motion: "off" });
   await page.goto("/capstone/C7");
   const start = page.getByRole("button", { name: /^(Start|Continue) session \d of 3$/ });
-  await expect(start.or(page.getByTestId("capstone-workspace"))).toBeVisible({ timeout: 60_000 });
-  if (await start.isVisible()) await start.click();
-  await expect(page.getByTestId("capstone-workspace")).toBeVisible({ timeout: 60_000 });
+  const ws = page.getByTestId("capstone-workspace");
+  await expect(start.or(ws).first()).toBeVisible({ timeout: 60_000 });
+  if (!(await ws.isVisible()) && (await start.isVisible())) await start.click();
+  await expect(ws).toBeVisible({ timeout: 60_000 });
   await setEditorCode(page, "oak_capstone-C7_0_", C7_MISS_SHORT_LIFT);
   const lift = page.locator('[data-rule="lift"]');
   await expect(lift).toHaveAttribute("data-state", "open", { timeout: 60_000 });

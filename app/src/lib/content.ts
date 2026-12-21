@@ -28,14 +28,25 @@ export function loadContent(): Promise<ContentBundle> {
     const index = pick("index.json");
     const toolbox = pick("toolbox.json");
     const graph = pick("skill-graph.json");
-    if (index) parts.index = await index();
-    if (toolbox) parts.toolbox = await toolbox();
-    if (graph) parts.skillGraph = await graph();
     const lessons = pick("lessons.json");
-    if (lessons) parts.lessons = await lessons();
+    const [indexData, toolboxData, graphData, lessonsData, regMod] = await Promise.all([
+      index ? index() : Promise.resolve(undefined),
+      toolbox ? toolbox() : Promise.resolve(undefined),
+      graph ? graph() : Promise.resolve(undefined),
+      lessons ? lessons() : Promise.resolve(undefined),
+      import("@content/index.ts").catch((e: unknown) => {
+        // Content mid-edit with a syntax error: show what the generated files hold and say so.
+        console.warn("oak: content registries failed to load", e);
+        return null;
+      }),
+    ]);
+    if (indexData !== undefined) parts.index = indexData;
+    if (toolboxData !== undefined) parts.toolbox = toolboxData;
+    if (graphData !== undefined) parts.skillGraph = graphData;
+    if (lessonsData !== undefined) parts.lessons = lessonsData;
     // The registries carry what the generated files do not (syllabus titles, families, can-dos, terms).
-    try {
-      const { registries } = await import("@content/index.ts");
+    if (regMod) {
+      const { registries } = regMod;
       parts.registries = {
         syllabus: registries.syllabus,
         skills: registries.skills,
@@ -48,9 +59,6 @@ export function loadContent(): Promise<ContentBundle> {
         checkpoints: registries.checkpoints,
         templates: registries.templates as unknown as readonly GymTemplate[],
       };
-    } catch (e) {
-      // Content mid-edit with a syntax error: show what the generated files hold and say so.
-      console.warn("oak: content registries failed to load", e);
     }
     return buildBundle(parts);
   })();
@@ -64,6 +72,6 @@ export const contentQuery = queryOptions({
   gcTime: Number.POSITIVE_INFINITY,
 });
 
-export function useContent() {
-  return useQuery(contentQuery);
+export function useContent(opts?: { retryOnMount?: boolean }) {
+  return useQuery(opts ? { ...contentQuery, ...opts } : contentQuery);
 }

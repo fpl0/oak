@@ -193,9 +193,15 @@ describe("analysisForSave gives null after the timeout and never throws", () => 
   });
 
   test("a grader host that cannot start gives null, not an error", async () => {
-    // Under bun test the browser host's worker import cannot load: the failure path of a real save.
     const t0 = performance.now();
-    expect(await analysisForSave('drums: s("bd sd")', { meter: "4/4", key: null, bars: 4 })).toBeNull();
+    expect(
+      await analysisForSave('drums: s("bd sd")', {
+        meter: "4/4",
+        key: null,
+        bars: 4,
+        loadHost: () => Promise.reject(new Error("worker failed to start")),
+      }),
+    ).toBeNull();
     expect(performance.now() - t0).toBeLessThan(ANALYSIS_SAVE_TIMEOUT_MS);
   });
 

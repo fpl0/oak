@@ -26,6 +26,9 @@ export function openDb(path: string, options: OpenOptions = {}): Db {
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA synchronous = NORMAL");
+  db.run("PRAGMA cache_size = -16000");
+  db.run("PRAGMA temp_store = MEMORY");
+  db.run("PRAGMA mmap_size = 67108864");
   if (options.migrate !== false) {
     try {
       const migrations = loadMigrations();

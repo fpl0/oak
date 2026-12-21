@@ -25,84 +25,88 @@ function needSrs(d: AppDeps): SrsPort {
 
 export function progressReport(d: AppDeps): ProgressReport {
   const s = d.services;
-  const today = s.streak.time.day();
-  const lessonsDone = d.repos.lessons.allProgress().filter((p) => p.status === "completed");
-  const sessionDoneAt = new Map<string, string>(
-    lessonsDone.map((p) => [p.lessonId, p.completedAt ?? p.updatedAt]),
-  );
-  for (const a of d.repos.checkpoints.allAttempts())
-    if ((a.passed || a.softPass) && a.finishedAt !== null && !sessionDoneAt.has(a.cpId))
-      sessionDoneAt.set(a.cpId, a.finishedAt);
-  const doneAt = new Map(sessionDoneAt);
-  for (const c of d.repos.capstones.all()) {
-    if (c.releasedAt !== null) doneAt.set(c.capstoneId, c.releasedAt);
-    for (const sid of c.sessions) {
-      const at = d.repos.capstoneSessions.get(sid)?.completedAt ?? c.updatedAt;
-      if (!sessionDoneAt.has(sid)) sessionDoneAt.set(sid, at);
-      if (!doneAt.has(sid)) doneAt.set(sid, at);
+  return s.gates.withSnapshot(() => {
+    const today = s.streak.time.day();
+    const lessonsDone = d.repos.lessons.allProgress().filter((p) => p.status === "completed");
+    const sessionDoneAt = new Map<string, string>(
+      lessonsDone.map((p) => [p.lessonId, p.completedAt ?? p.updatedAt]),
+    );
+    for (const a of d.repos.checkpoints.allAttempts())
+      if ((a.passed || a.softPass) && a.finishedAt !== null && !sessionDoneAt.has(a.cpId))
+        sessionDoneAt.set(a.cpId, a.finishedAt);
+    const doneAt = new Map(sessionDoneAt);
+    const allCapstones = d.repos.capstones.all();
+    for (const c of allCapstones) {
+      if (c.releasedAt !== null) doneAt.set(c.capstoneId, c.releasedAt);
+      for (const sid of c.sessions) {
+        const at = d.repos.capstoneSessions.get(sid)?.completedAt ?? c.updatedAt;
+        if (!sessionDoneAt.has(sid)) sessionDoneAt.set(sid, at);
+        if (!doneAt.has(sid)) doneAt.set(sid, at);
+      }
     }
-  }
-  for (const g of d.repos.gym.list()) {
-    sessionDoneAt.set(g.gymId, g.at);
-    doneAt.set(g.gymId, g.at);
-  }
-  const canDo = s.cando.list().map((entry) => ({
-    ...entry,
-    firstAt: d.repos.cando.history(entry.candoId)[0]?.at ?? entry.at,
-  }));
-  const canDoAt = new Map(canDo.map((c) => [c.candoId as string, c.firstAt]));
-  // A graded transcription-ladder pass (gym, X1, X2, CF-T): Wave 4 counts only a graded pass (≥ 0.85, not revealed,
-  // every L3 stage; `TranscriptionSchema.gradedPass`), never a merely finished project. A released transcribe
-  // capstone is a pass at its level (X1: L5, X2: L6, CF-T: L8, contracts §2.9).
-  const ladderPasses = d.repos.transcriptions
-    .list()
-    // Wave 5: an L5/L6 song item (a `pd-song` project the ladder cut) counts like a generated one.
-    .filter(
-      (t) =>
-        (t.sourceKind === "generated" || (t.sourceKind === "pd-song" && t.ladder != null)) &&
-        t.gradedPass === true &&
-        t.ladderLevel !== null,
-    )
-    .map((t) => ({ level: t.ladderLevel as number, at: t.updatedAt }));
-  const CAPSTONE_LADDER: Record<string, number> = { X1: 5, X2: 6, "CF-T": 8 };
-  for (const c of d.repos.capstones.all())
-    if (c.releasedAt !== null && CAPSTONE_LADDER[c.capstoneId] !== undefined)
-      ladderPasses.push({ level: CAPSTONE_LADDER[c.capstoneId] as number, at: c.releasedAt });
-  const milestones = d.content.source.milestones.map((m) => {
-    const anyOf = m.when.anyOf ?? [];
-    const at = conditionReachedAt(m.when, doneAt, canDoAt, ladderPasses);
-    // `anyOf` (Wave 3): at least one of its condition sets holds too; the earliest one that does counts.
-    const alt = anyOf
-      .map((c) => conditionReachedAt(c, doneAt, canDoAt, ladderPasses))
-      .filter((t): t is string => t !== null)
-      .sort()[0];
-    const own = hasCondition(m.when);
-    const reachedAt =
-      anyOf.length === 0
-        ? at
-        : alt === undefined || (own && at === null)
-          ? null
-          : own
-            ? ([at as string, alt].sort().at(-1) ?? null)
-            : alt;
-    return { id: m.id as string, title: m.title, description: m.description, reachedAt };
+    for (const g of d.repos.gym.list()) {
+      sessionDoneAt.set(g.gymId, g.at);
+      doneAt.set(g.gymId, g.at);
+    }
+    const candoHistory = d.repos.cando.allHistory();
+    const canDo = s.cando.list().map((entry) => ({
+      ...entry,
+      firstAt: candoHistory.get(entry.candoId)?.[0]?.at ?? entry.at,
+    }));
+    const canDoAt = new Map(canDo.map((c) => [c.candoId as string, c.firstAt]));
+    // A graded transcription-ladder pass (gym, X1, X2, CF-T): Wave 4 counts only a graded pass (≥ 0.85, not revealed,
+    // every L3 stage; `TranscriptionSchema.gradedPass`), never a merely finished project. A released transcribe
+    // capstone is a pass at its level (X1: L5, X2: L6, CF-T: L8, contracts §2.9).
+    const ladderPasses = d.repos.transcriptions
+      .list()
+      // Wave 5: an L5/L6 song item (a `pd-song` project the ladder cut) counts like a generated one.
+      .filter(
+        (t) =>
+          (t.sourceKind === "generated" || (t.sourceKind === "pd-song" && t.ladder != null)) &&
+          t.gradedPass === true &&
+          t.ladderLevel !== null,
+      )
+      .map((t) => ({ level: t.ladderLevel as number, at: t.updatedAt }));
+    const CAPSTONE_LADDER: Record<string, number> = { X1: 5, X2: 6, "CF-T": 8 };
+    for (const c of allCapstones)
+      if (c.releasedAt !== null && CAPSTONE_LADDER[c.capstoneId] !== undefined)
+        ladderPasses.push({ level: CAPSTONE_LADDER[c.capstoneId] as number, at: c.releasedAt });
+    const milestones = d.content.source.milestones.map((m) => {
+      const anyOf = m.when.anyOf ?? [];
+      const at = conditionReachedAt(m.when, doneAt, canDoAt, ladderPasses);
+      // `anyOf` (Wave 3): at least one of its condition sets holds too; the earliest one that does counts.
+      const alt = anyOf
+        .map((c) => conditionReachedAt(c, doneAt, canDoAt, ladderPasses))
+        .filter((t): t is string => t !== null)
+        .sort()[0];
+      const own = hasCondition(m.when);
+      const reachedAt =
+        anyOf.length === 0
+          ? at
+          : alt === undefined || (own && at === null)
+            ? null
+            : own
+              ? ([at as string, alt].sort().at(-1) ?? null)
+              : alt;
+      return { id: m.id as string, title: m.title, description: m.description, reachedAt };
+    });
+    // Pace: actual sessions completed in the last 28 days (excluding aggregate capstone entries),
+    // projected over remaining core sessions only (never optional track sessions).
+    const recent = [...sessionDoneAt.values()].filter(
+      (at) => dayIndex(s.streak.time.day(new Date(at))) > dayIndex(today) - 28,
+    ).length;
+    const perWeek = recent / 4;
+    let paceEstimate: ProgressReport["paceEstimate"] = null;
+    if (sessionDoneAt.size >= 3 && perWeek > 0) {
+      const coreRemaining = d.content.defaultOrder().filter((id) => !s.gates.sessionDone(id)).length;
+      const weeks = coreRemaining / perWeek;
+      paceEstimate = {
+        coreDoneBy: addDays(today, Math.ceil(weeks * 7)).slice(0, 7),
+        sessionsPerWeek: Math.round(perWeek * 10) / 10,
+      };
+    }
+    return { canDo, milestones, paceEstimate, streak: s.streak.summary(today) };
   });
-  // Pace: actual sessions completed in the last 28 days (excluding aggregate capstone entries),
-  // projected over remaining core sessions only (never optional track sessions).
-  const recent = [...sessionDoneAt.values()].filter(
-    (at) => dayIndex(s.streak.time.day(new Date(at))) > dayIndex(today) - 28,
-  ).length;
-  const perWeek = recent / 4;
-  let paceEstimate: ProgressReport["paceEstimate"] = null;
-  if (sessionDoneAt.size >= 3 && perWeek > 0) {
-    const coreRemaining = d.content.defaultOrder().filter((id) => !s.gates.sessionDone(id)).length;
-    const weeks = coreRemaining / perWeek;
-    paceEstimate = {
-      coreDoneBy: addDays(today, Math.ceil(weeks * 7)).slice(0, 7),
-      sessionsPerWeek: Math.round(perWeek * 10) / 10,
-    };
-  }
-  return { canDo, milestones, paceEstimate, streak: s.streak.summary(today) };
 }
 
 type MilestoneCondition = NonNullable<ContentSource["milestones"][number]["when"]>;
@@ -249,25 +253,27 @@ function reviveTopics(
 
 /** Show the very same sets and minutes in a leaf, on the whole map and when the learner starts. */
 export function revivePlan(d: AppDeps, warmup: DueBatch["items"], skillId: string | null, more: boolean) {
-  const links = new Map<string, string[]>();
-  for (const skill of d.content.skills()) {
-    for (const card of d.content.practiceIds(skill.id)) {
-      const topics = links.get(card) ?? [];
-      topics.push(skill.id);
-      links.set(card, topics);
+  return d.services.gates.withSnapshot(() => {
+    const links = new Map<string, string[]>();
+    for (const skill of d.content.skills()) {
+      for (const card of d.content.practiceIds(skill.id)) {
+        const topics = links.get(card) ?? [];
+        topics.push(skill.id);
+        links.set(card, topics);
+      }
     }
-  }
-  const quiet = d.services.voice.quiet();
-  const topics = warmup.map((item) => reviveTopics(d, item, links, quiet));
-  const map = d.services.mastery.map(new Set(topics.flatMap((t) => [...t])));
-  const stale = new Set<string>(
-    map.nodes
-      .filter((n) => (more ? n.freshness < 1 : n.drying) && (skillId === null || n.skillId === skillId))
-      .map((n) => n.skillId),
-  );
-  const items = warmup.filter((_, i) => [...(topics[i] ?? [])].some((id) => stale.has(id)));
-  const reviveSec = items.reduce((sum, i) => sum + i.estSec, 0);
-  return { map: { ...map, reviveSec }, items };
+    const quiet = d.services.voice.quiet();
+    const topics = warmup.map((item) => reviveTopics(d, item, links, quiet));
+    const map = d.services.mastery.map(new Set(topics.flatMap((t) => [...t])));
+    const stale = new Set<string>(
+      map.nodes
+        .filter((n) => (more ? n.freshness < 1 : n.drying) && (skillId === null || n.skillId === skillId))
+        .map((n) => n.skillId),
+    );
+    const items = warmup.filter((_, i) => [...(topics[i] ?? [])].some((id) => stale.has(id)));
+    const reviveSec = items.reduce((sum, i) => sum + i.estSec, 0);
+    return { map: { ...map, reviveSec }, items };
+  });
 }
 
 /**

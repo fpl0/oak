@@ -343,12 +343,12 @@ hats: s("hh*16").swingBy(.2, 8).gain(.35)
 chords: note("<[f3,a3,e4,g4] [g3,bb3,c4,f4] [a3,c4,d4,g4] [bb3,c4,d4,a4] [f3,a3,e4,g4] [g3,bb3,c4,f4] [a3,c4,d4,g4] [bb3,c4,d4,a4]>").s("rhodes").gain(.6)
 bass: note("<f2 g2 a2 bb2>").s("upright")
 mel: note("<[c5@3 a4] [d5@2 c5 bb4] [e5@3 c5] [d5@4] [c5@3 a4] [d5@2 c5 bb4] [e5@3 g5] [f5@4]>").s("vibes").gain(.7)`;
-  test("the top note leaps into the last chord and back to the first as the loop repeats: open, and the reading counts both moves", async () => {
-    const leap = F_BALLAD.replace("[bb3,c4,d4,a4]>", "[bb3,d4,a4,c5]>");
+  test("the top note leaps into bar 4 and back into bar 5: open, and the reading counts both moves", async () => {
+    const leap = F_BALLAD.replace("[bb3,c4,d4,a4] [f3", "[bb3,d4,a4,c5] [f3");
     const r = await check("AC2", leap, { session: 3 });
     expect(r.open).toEqual(["voice-leading"]);
     expect(r.items("voice-leading")[0]).toMatchObject({
-      text: "Top voice G4 F4 G4 A4 G4 F4 …: 6 of 8 moves are 2 half steps or less.",
+      text: "Top voice G4 F4 G4 C5 G4 F4 …: 5 of 7 moves are 2 half steps or less.",
       ok: false,
     });
   });

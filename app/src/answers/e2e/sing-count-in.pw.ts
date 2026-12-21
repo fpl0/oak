@@ -110,7 +110,7 @@ test("failed click and failed home sounds leave the mic closed, then a retry wor
     await expect(page.locator("[data-ready]")).toHaveAttribute("data-ready", "false");
   }
   await sing.click();
-  await expect(page.getByTestId("sing-phase")).toContainText("Done", { timeout: 19000 });
+  await expect(page.getByTestId("sing-phase")).toContainText("Take recorded.", { timeout: 19000 });
   await expect(page.locator("[data-ready]")).toHaveAttribute("data-ready", "true");
 });
 

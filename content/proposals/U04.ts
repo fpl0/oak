@@ -85,14 +85,14 @@ export const U04_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [f2 ~ f2 f3 f2 ~ f2 ~ f2 ~ f3 f2 f2 ~ ~ f2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [f2 ~ f2 f1 f2 ~ f2 ~ f2 ~ f1 f2 f2 ~ ~ f2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
         replace:
-          'const bassChorus = note("<[c2 ~ c3 c2 ~ c2 c3 c2 ~ c2 c3 c2 ~ c2 c3 c2] [f2 ~ f3 f2 ~ f2 f3 f2 ~ f2 f3 f2 ~ f2 f3 f2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassChorus = note("<[c2 ~ c3 c2 ~ c2 c3 c2 ~ c2 c3 c2 ~ c2 c3 c2] [f2 ~ f1 f2 ~ f2 f1 f2 ~ f2 f1 f2 ~ f2 f1 f2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
       {
-        find: 'const bassBridge = note("<c2 f2 c2 f2 c2 f2 [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [f2 ~ f2 f3 f2 ~ f2 ~ f2 ~ f3 f2 f2 ~ ~ f2]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
+        find: 'const bassBridge = note("<c2 f2 c2 f2 c2 f2 [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [f2 ~ f2 f1 f2 ~ f2 ~ f2 ~ f1 f2 f2 ~ ~ f2]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
         replace:
-          'const bassBridge = note("<c2 f2 c2 f2 c2 f2 [c2 ~ c3 c2 ~ c2 c3 c2 ~ c2 c3 c2 ~ c2 c3 c2] [f2 ~ f3 f2 ~ f2 f3 f2 ~ f2 f3 f2 ~ f2 f3 f2]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
+          'const bassBridge = note("<c2 f2 c2 f2 c2 f2 [c2 ~ c3 c2 ~ c2 c3 c2 ~ c2 c3 c2 ~ c2 c3 c2] [f2 ~ f1 f2 ~ f2 f1 f2 ~ f2 f1 f2 ~ f2 f1 f2]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
       },
     ],
     loop: {

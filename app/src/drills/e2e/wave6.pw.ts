@@ -196,6 +196,7 @@ test("a seventh-quality set: the pair that makes the quality, the 3rd and 7th al
       await expect(feedback).toHaveText(/It was major 7th\./);
       await expect(page.getByTestId("hear-near")).toHaveText(/Against a dominant 7th/);
     }
+    await expect(page.getByTestId("next-trial")).toBeFocused();
     await page.keyboard.press("Enter");
   }
   await expect(page.getByTestId("set-summary")).toBeVisible({ timeout: 30_000 });

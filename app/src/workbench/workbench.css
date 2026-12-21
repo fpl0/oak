@@ -326,6 +326,9 @@
   background: var(--wb-surface);
   min-width: 0;
 }
+.oak-roll canvas {
+  max-width: 100%;
+}
 .oak-wb-views--with-keyboard .oak-roll {
   max-height: min(42vh, 320px);
   overflow-y: auto;
@@ -1421,8 +1424,8 @@ button.oak-issue-row:hover .oak-issue-where {
   padding-inline: 3px;
 }
 .oak-chord-region[data-fit="rn-compact"] {
-  gap: 4px;
-  padding-inline: 3px;
+  gap: 2px;
+  padding-inline: 2px;
   font-size: 9px;
   letter-spacing: 0;
 }

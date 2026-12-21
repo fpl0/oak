@@ -69,8 +69,11 @@ describe("lesson editing access", () => {
   test("the sound and mix instructions point to editable controls", () => {
     expect(edit(rooms, "two-rooms").prompt).toContain(".roomsize()");
     expect(edit(mix, "put-the-tune-on-top").prompt).toContain("chords line");
-    const { boxes } = edit(mix, "front-middle-back");
-    expect(boxes[0]?.before).toBe('chords: n("');
-    expect(boxes[1]?.before).toEndWith(".gain(");
+    const frontMiddleBack = mix.steps.find((s) => s.exercise?.id === "front-middle-back")?.exercise;
+    if (!frontMiddleBack || !("code" in frontMiddleBack)) throw new Error("Missing step");
+    // The prompt invites making either the chords or the bass louder or busier, so neither line is locked.
+    const starter =
+      typeof frontMiddleBack.code === "string" ? frontMiddleBack.code : frontMiddleBack.code.starter;
+    expect(stripMarkers(starter).editable).toBeNull();
   });
 });

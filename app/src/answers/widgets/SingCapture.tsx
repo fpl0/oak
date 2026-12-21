@@ -71,6 +71,34 @@ function cssVar(el: Element, name: string, fallback: string): string {
   return getComputedStyle(el).getPropertyValue(name).trim() || fallback;
 }
 
+interface LaneColors {
+  surface: string;
+  border: string;
+  text: string;
+  text3: string;
+  accent: string;
+  amber: string;
+  lane: string;
+}
+
+const laneColorCache = new WeakMap<Element, { theme: ThemeName; colors: LaneColors }>();
+
+function readLaneColors(canvas: Element, theme: ThemeName): LaneColors {
+  const hit = laneColorCache.get(canvas);
+  if (hit && hit.theme === theme) return hit.colors;
+  const colors: LaneColors = {
+    surface: cssVar(canvas, "--oak-surface-2", "#efe9de"),
+    border: cssVar(canvas, "--oak-border", "#ddd3c3"),
+    text: cssVar(canvas, "--oak-text", "#1f1a14"),
+    text3: cssVar(canvas, "--oak-text-3", "#6e6457"),
+    accent: cssVar(canvas, "--oak-accent", "#2f6b45"),
+    amber: cssVar(canvas, "--oak-accent-2", "#b7791f"),
+    lane: cssVar(canvas, "--oak-lane-in", "rgba(47,107,69,.06)"),
+  };
+  laneColorCache.set(canvas, { theme, colors });
+  return colors;
+}
+
 function drawLane(
   canvas: HTMLCanvasElement,
   notes: readonly SingNote[],
@@ -92,15 +120,7 @@ function drawLane(
   if (!g) return;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
-  const c = {
-    surface: cssVar(canvas, "--oak-surface-2", "#efe9de"),
-    border: cssVar(canvas, "--oak-border", "#ddd3c3"),
-    text: cssVar(canvas, "--oak-text", "#1f1a14"),
-    text3: cssVar(canvas, "--oak-text-3", "#6e6457"),
-    accent: cssVar(canvas, "--oak-accent", "#2f6b45"),
-    amber: cssVar(canvas, "--oak-accent-2", "#b7791f"),
-    lane: cssVar(canvas, "--oak-lane-in", "rgba(47,107,69,.06)"),
-  };
+  const c = readLaneColors(canvas, theme);
   g.fillStyle = c.surface;
   g.fillRect(0, 0, w, h);
   const midis = notes.map((n) => n.midi);
@@ -508,7 +528,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
   };
   useEffect(() => {
     drawRef.current();
-  });
+  }, [notes, trace, hideVerdict, graded, tolCents, span, phase, now, showTrace, laneKey, theme]);
   const hasCanvas = phase !== "quiet" && notes.length > 0;
   useEffect(() => {
     const el = canvas.current;

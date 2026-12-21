@@ -124,6 +124,8 @@ describe("AC1's brief", () => {
       "drive",
       "lpdepth",
       "wtrate",
+      "wtenv",
+      "wt",
       "cutoff",
     ]);
     expect(differ).toMatchObject({

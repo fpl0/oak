@@ -40,6 +40,10 @@ interface ReadOptions {
   /** A blank follows a repeating phrase until the learner chooses a length. */
   followPhrase?: boolean;
   pickup?: PickupSpec;
+  /** Test seam: override how the grader host is loaded. */
+  loadHost?: () => Promise<{
+    analyze: Awaited<ReturnType<typeof import("../lib/grader-client.ts").graderHost>>["analyze"];
+  }>;
 }
 
 const clampBars = (bars: number): number => Math.max(1, Math.min(MAX_CAPSTONE_BARS, Math.floor(bars) || 1));
@@ -94,8 +98,9 @@ export async function readPiece(
 ): Promise<PieceRead | null> {
   try {
     // Loaded on first use: the host module pulls in the worker (a Vite `?worker` import).
-    const { graderHost } = await import("../lib/grader-client.ts");
-    const host = await graderHost();
+    const host = o.loadHost
+      ? await o.loadHost()
+      : await (await import("../lib/grader-client.ts")).graderHost();
     const ev = await host.analyze(
       code,
       { mode: "capstone", bars: probeBars(o), lint: null, meter: o.meter },

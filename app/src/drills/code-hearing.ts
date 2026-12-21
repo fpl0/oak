@@ -64,11 +64,18 @@ export function codeReference(trial: Trial<unknown>) {
       guide = "In arp, 0 picks the first note in the bracket, 1 the next and 2 the last.";
       break;
     case "add":
+    case "add-seventh":
       guide =
         "The numbers inside add sound together as a chord. Listen for the bottom note and the notes above it.";
       break;
     case "scale-transpose":
       guide = "Each step of scaleTranspose moves every note one place up the scale.";
+      break;
+    case "mask":
+      guide = "In mask, 1 lets the bar play and 0 silences it.";
+      break;
+    case "arrange":
+      guide = "Each pair in arrange sets how many bars a pattern plays before moving to the next.";
       break;
     default:
       guide = trial.params.motif
@@ -99,16 +106,29 @@ export function codeDifference(trial: Trial<unknown>, code: string | undefined) 
   const sound = trialAudio(trial).stimulus;
   const picked = groupNotes(choice, trial.cps);
   const heard = groupNotes(sound, trial.cps);
-  const index = heard.findIndex(
-    (event, i) => event.at !== picked[i]?.at || event.notes.join() !== picked[i]?.notes.join(),
-  );
+  const maxLen = Math.max(picked.length, heard.length);
+  let index = -1;
+  for (let i = 0; i < maxLen; i++) {
+    const p = picked[i];
+    const h = heard[i];
+    if (!p || !h || p.at !== h.at || p.notes.join() !== h.notes.join()) {
+      index = i;
+      break;
+    }
+  }
+  if (index < 0) return null;
   const a = picked[index];
   const b = heard[index];
-  if (!a || !b) return null;
-  const bar = Math.floor(b.at / 960);
+  const aBar = a ? Math.floor(a.at / 960) : Number.POSITIVE_INFINITY;
+  const bBar = b ? Math.floor(b.at / 960) : Number.POSITIVE_INFINITY;
+  const bar = Math.min(aBar, bBar);
   const n = heard.slice(0, index).filter((e) => Math.floor(e.at / 960) === bar).length + 1;
   let tip: string;
-  if (a.at !== b.at) {
+  if (!b || aBar < bBar) {
+    tip = `In bar ${bar + 1}, your choice plays where the music is silent.`;
+  } else if (!a || bBar < aBar) {
+    tip = `In bar ${bar + 1}, your choice is silent where the music plays.`;
+  } else if (a.at !== b.at) {
     tip = `In bar ${bar + 1}, note ${n} in your choice starts ${a.at < b.at ? "earlier" : "later"}. Listen for its distance from the tick.`;
   } else if (a.notes.length !== b.notes.length) {
     tip = `In bar ${bar + 1}, chord ${n} in your choice has ${a.notes.length} notes. Listen for ${b.notes.length} sounding together.`;
@@ -133,9 +153,17 @@ export function codeDifference(trial: Trial<unknown>, code: string | undefined) 
     if (shifted) tip = `Your choice plays the same pattern ${distance} ${dir} throughout.`;
     else if (trial.category === "scale-patterned")
       tip = `${bar ? "Bar 1 matches. " : ""}Your choice starts bar ${bar + 1} ${dir}. Compare the home notes for that bar.`;
-    else if (a.notes.length > 1)
-      tip = `In bar ${bar + 1}, listen to chord ${n}. The ${["bottom", "middle", "top"][j]} note in your choice is ${dir}.`;
-    else tip = `In bar ${bar + 1}, note ${n} in your choice is ${distance} ${dir}.`;
+    else if (a.notes.length > 1) {
+      const voice =
+        j === 0
+          ? "bottom"
+          : j === a.notes.length - 1
+            ? "top"
+            : a.notes.length === 3
+              ? "middle"
+              : (["bottom", "second", "third", "fourth", "fifth"][j] ?? `note ${j + 1}`);
+      tip = `In bar ${bar + 1}, listen to chord ${n}. The ${voice} note in your choice is ${dir}.`;
+    } else tip = `In bar ${bar + 1}, note ${n} in your choice is ${distance} ${dir}.`;
   }
   const isolate = (plan: AudioPlan): AudioPlan => ({
     ...plan,

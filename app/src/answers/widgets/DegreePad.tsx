@@ -135,6 +135,10 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
     if (e.key === "Backspace" || e.key === "Delete") {
       onChange(popSlot(value));
       setSlot(null);
+      // Clearing a slot can unmount the focused slot button; keep keyboard focus on the pad.
+      if (!root.current?.querySelector("[data-pad-layout]")?.contains(document.activeElement)) {
+        root.current?.querySelector<HTMLButtonElement>("[data-degree]")?.focus();
+      }
       return true;
     }
     if (len > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey) {

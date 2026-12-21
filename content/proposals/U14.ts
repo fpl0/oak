@@ -16,9 +16,9 @@ export const U14_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const chordsOutro = n("<[0,2,4] [0,3,5] [0,2,4] [0,3,5] [0,2,4] [0,3,5] [0,2,4] [0,2,4]>").struct("<[~ x ~ x ~ ~ x ~]!7 x>").s("piano")',
+        find: 'const chordsOutro = n("<[2,4,7] [0,3,5] [2,4,7] [0,3,5] [2,4,7] [0,3,5] [2,4,7] [2,4,7]>").struct("<[~ x ~ x ~ ~ x ~]!7 x>").s("piano")',
         replace:
-          'const chordsOutro = n("<~!4 [0,2,4] [0,3,5] [0,2,4] [0,2,4]>").struct("<[~ x ~ x ~ ~ x ~]!7 x>").s("piano")',
+          'const chordsOutro = n("<~!4 [2,4,7] [0,3,5] [2,4,7] [2,4,7]>").struct("<[~ x ~ x ~ ~ x ~]!7 x>").s("piano")',
       },
     ],
     loop: {

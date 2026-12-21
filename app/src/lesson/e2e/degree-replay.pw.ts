@@ -23,7 +23,7 @@ test.afterAll(async ({ request }) => reseedFresh(request));
 test("a fresh degree dictation keeps comparisons locked until Check and plays the submitted line before the target", async ({
   page,
 }, info) => {
-  await seed(page, "ladder L5");
+  await seed(page, "after U03.L09");
   await page.goto("/learn/U03.L10?step=S2");
   await stepIs(page, "S2");
   const fresh = async (number: number) => {
@@ -38,8 +38,9 @@ test("a fresh degree dictation keeps comparisons locked until Check and plays th
     await expect(page.getByTestId("ear-after")).toHaveCount(0);
     await expect(page.getByTestId("ear-progress")).toHaveAttribute("data-number", String(number));
   };
-  // Looking back, the seed already has one graded draw. Advance into a fresh practice question.
-  await fresh(2);
+  await expect(page.getByTestId("check")).toBeDisabled();
+  await expect(page.getByTestId("ear-after")).toHaveCount(0);
+  await expect(page.getByTestId("ear-progress")).toHaveAttribute("data-number", "1");
   const expected = (await trialAnswer(page))?.degrees?.map(Number) ?? [];
   expect(expected.length).toBeGreaterThan(1);
   const delta = Math.max(...expected) < 5 ? 1 : -1;
@@ -111,7 +112,7 @@ test("a fresh degree dictation keeps comparisons locked until Check and plays th
   await tryAgainIfShown(page);
   await expect(box).toHaveCount(0);
   await expect(page.getByTestId("stimulus")).toContainText("1 play included");
-  await fresh(3);
+  await fresh(2);
 });
 
 test("authored bass comparison plays every repeated attack with no guitar", async ({ page }) => {
@@ -225,7 +226,7 @@ test("Two at once separates the actual pair after grading only, then clears the 
   // MDX examples play twice. Four bars at 84 BPM take 11.43 seconds.
   await expect(demo).toBeVisible({ timeout: 16500 });
   await expect(plays).toHaveText(allowance);
-  await page.getByTestId("ear-next").click();
+  await page.getByTestId("new-series").click();
   const walk = page.getByTestId("hear-interval-walk");
   const play = page.getByTestId("play-stimulus");
   await expect(page.getByTestId("check")).toBeDisabled();
@@ -253,7 +254,7 @@ test("Two at once separates the actual pair after grading only, then clears the 
   const values = await page.evaluate(() => (globalThis as unknown as Probe).heard.at(-1));
   expect(values).toHaveLength(Number(pair[0]) + Number(pair[1]));
   expect(Number(values?.[0])).toBeLessThan(Number(values?.[Number(pair[0])]));
-  await page.getByTestId("ear-next").click();
+  await page.getByTestId("new-series").click();
   await expect(walk).toHaveCount(0);
   await noOverflow(page);
 });

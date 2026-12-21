@@ -125,7 +125,7 @@ test("Stop all during a passive listening block stays stopped between examples",
   await page.keyboard.press("Control+.");
   await expect.soft(play).toHaveText("Start again", { timeout: 550 });
   await page.waitForTimeout(1100);
-  await expect(page.getByTestId("passive-progress")).toHaveText("1 of 3", { timeout: 500 });
+  await expect(page.getByTestId("passive-progress")).toHaveText("Stopped", { timeout: 500 });
   await expect(page.getByTestId("passive-names").getByRole("listitem")).toHaveCount(0);
   await expect(page.getByTestId("passive-done")).toHaveCount(0);
   // Restart, let the first example finish, then stop in the silent gap before the next example.
@@ -135,6 +135,6 @@ test("Stop all during a passive listening block stays stopped between examples",
   await page.keyboard.press("Control+.");
   await expect(play).toHaveText("Start again");
   await page.waitForTimeout(1100);
-  await expect(page.getByTestId("passive-progress")).toHaveText("1 of 3");
+  await expect(page.getByTestId("passive-progress")).toHaveText("Stopped");
   await expect(names).toHaveCount(1);
 });

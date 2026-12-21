@@ -260,10 +260,23 @@ export interface MasteryDeps {
   lessonStatus?: (lessonId: string) => "locked" | "available" | "in_progress" | "completed";
 }
 
+interface MasterySnapshot {
+  evidence: Map<string, ReturnType<ServiceContext["repos"]["mastery"]["allEvidence"]>>;
+  states: Map<string, SkillStateRow>;
+  lessons: Map<string, ReturnType<ServiceContext["repos"]["lessons"]["allProgress"]>[number]>;
+  checkpoints: Map<string, ReturnType<ServiceContext["repos"]["checkpoints"]["allAttempts"]>>;
+  cards: Map<string, ReturnType<ServiceContext["repos"]["srs"]["cards"]>[number]>;
+  families: Map<string, ReturnType<ServiceContext["repos"]["srs"]["families"]>[number]>;
+  profile: ReturnType<LearnerTime["profile"]>;
+  today: string;
+  nowIso: string;
+}
+
 export class MasteryService {
   readonly time: LearnerTime;
   readonly #recall: CardRecall;
   readonly #lessonStatus: NonNullable<MasteryDeps["lessonStatus"]>;
+  #snap: MasterySnapshot | null = null;
   constructor(
     private readonly ctx: ServiceContext,
     deps: MasteryDeps = {},
@@ -271,6 +284,40 @@ export class MasteryService {
     this.time = new LearnerTime(ctx);
     this.#recall = deps.recall ?? (() => null);
     this.#lessonStatus = deps.lessonStatus ?? ((id) => ctx.repos.lessons.progress(id)?.status ?? "locked");
+  }
+
+  /** Run a synchronous read pass against a single bulk-loaded snapshot (re-entrant). */
+  withSnapshot<T>(fn: () => T): T {
+    if (this.#snap !== null) return fn();
+    const evidence = new Map<string, ReturnType<ServiceContext["repos"]["mastery"]["allEvidence"]>>();
+    for (const e of this.ctx.repos.mastery.allEvidence()) {
+      const list = evidence.get(e.skillId);
+      if (list) list.push(e);
+      else evidence.set(e.skillId, [e]);
+    }
+    const checkpoints = new Map<string, ReturnType<ServiceContext["repos"]["checkpoints"]["allAttempts"]>>();
+    for (const a of this.ctx.repos.checkpoints.allAttempts()) {
+      const list = checkpoints.get(a.cpId);
+      if (list) list.push(a);
+      else checkpoints.set(a.cpId, [a]);
+    }
+    const profile = this.time.profile();
+    this.#snap = {
+      evidence,
+      states: new Map(this.ctx.repos.mastery.allStates().map((s) => [s.skillId, s])),
+      lessons: new Map(this.ctx.repos.lessons.allProgress().map((p) => [p.lessonId, p])),
+      checkpoints,
+      cards: new Map(this.ctx.repos.srs.cards().map((c) => [c.card.id, c])),
+      families: new Map(this.ctx.repos.srs.families().map((f) => [f.familyId, f])),
+      profile,
+      today: this.time.day(),
+      nowIso: this.time.iso(),
+    };
+    try {
+      return fn();
+    } finally {
+      this.#snap = null;
+    }
   }
 
   /** Adds evidence (skipped for disputed or tutor-typed work by the caller) and recomputes the skills touched. */
@@ -312,20 +359,25 @@ export class MasteryService {
   shadingCards(skillId: string): (ShadingCard & { cardId: string })[] {
     const def = this.ctx.content.skill(skillId);
     if (!def) return [];
+    const snap = this.#snap;
     const out: (ShadingCard & { cardId: string })[] = [];
     const counted = new Set<string>();
     const families = this.ctx.content.familiesOfSkill(def.id);
     for (const f of families) {
-      const stored = this.ctx.repos.srs.card(f.id);
+      const stored = snap ? (snap.cards.get(f.id) ?? null) : this.ctx.repos.srs.card(f.id);
       if (stored === null || stored.card.status === "paused" || stored.card.status === "retired") continue;
       // Earlier questions in a mixed family say nothing about recall
       // for a later topic while its category or level is still locked.
       if (
         practiceCategories(f, def.id).length &&
-        !lessonFocus(f, def.id, (id) => this.ctx.repos.lessons.progress(id)?.status === "completed")
+        !lessonFocus(f, def.id, (id) =>
+          snap
+            ? snap.lessons.get(id)?.status === "completed"
+            : this.ctx.repos.lessons.progress(id)?.status === "completed",
+        )
       )
         continue;
-      const state = this.ctx.repos.srs.family(f.id);
+      const state = snap ? (snap.families.get(f.id) ?? null) : this.ctx.repos.srs.family(f.id);
       // A graduated family contributes through its composite card (§7.10).
       const id = stored.card.status === "graduated" && state?.compositeId ? state.compositeId : f.id;
       if (counted.has(id)) continue;
@@ -337,7 +389,7 @@ export class MasteryService {
       out.push({ ...r, cardId: id, weight: cardWeight(stored.card.kind, perceptual) });
     }
     for (const cardId of this.ctx.content.factIdsOfSkill(def.id)) {
-      const stored = this.ctx.repos.srs.card(cardId);
+      const stored = snap ? (snap.cards.get(cardId) ?? null) : this.ctx.repos.srs.card(cardId);
       if (stored === null || stored.card.status === "paused" || stored.card.status === "retired") continue;
       const r = this.#recall(cardId);
       if (r !== null) out.push({ ...r, cardId, weight: 1 });
@@ -349,18 +401,26 @@ export class MasteryService {
     if (def.kind !== "perceptual" && def.kind !== "production") return null;
     const families = this.ctx.content.familiesOfSkill(def.id).filter((f) => f.kind !== "concept");
     if (families.length === 0) return null;
-    return families.some((f) => (this.ctx.repos.srs.family(f.id)?.level ?? 0) >= f.masteryLevel);
+    const snap = this.#snap;
+    return families.some(
+      (f) =>
+        ((snap ? snap.families.get(f.id) : this.ctx.repos.srs.family(f.id))?.level ?? 0) >= f.masteryLevel,
+    );
   }
 
   #checkpointPassed(def: SkillDef): boolean | null {
     const cp = def.checkpoint;
     if (cp === undefined) return null;
-    return this.ctx.repos.checkpoints.attempts(cp).some((a) => a.passed || a.softPass);
+    const attempts = this.#snap
+      ? (this.#snap.checkpoints.get(cp) ?? [])
+      : this.ctx.repos.checkpoints.attempts(cp);
+    return attempts.some((a) => a.passed || a.softPass);
   }
 
-  #checkpointDay(def: SkillDef): string | null {
-    const ev = this.ctx.repos.mastery.evidenceOf(def.id).filter((e) => e.sourceKind === "checkpoint");
-    return ev.at(-1)?.day ?? null;
+  #checkpointDay(evidence: readonly EvidenceItem[]): string | null {
+    let day: string | null = null;
+    for (const e of evidence) if (e.sourceKind === "checkpoint") day = e.day;
+    return day;
   }
 
   /** Show me gives no skill evidence. Check the first-answer rate including those zero-credit
@@ -388,11 +448,12 @@ export class MasteryService {
   inputOf(skillId: string): SkillInput | null {
     const def = this.ctx.content.skill(skillId);
     if (def === null) return null;
+    const snap = this.#snap;
     const status = this.#lessonStatus(def.introducedBy);
-    const evidence = this.ctx.repos.mastery.evidenceOf(def.id);
-    const profile = this.time.profile();
-    const prev = this.ctx.repos.mastery.state(def.id);
-    const checkpointDay = this.#checkpointDay(def);
+    const evidence = snap ? (snap.evidence.get(def.id) ?? []) : this.ctx.repos.mastery.evidenceOf(def.id);
+    const profile = snap ? snap.profile : this.time.profile();
+    const prev = snap ? (snap.states.get(def.id) ?? null) : this.ctx.repos.mastery.state(def.id);
+    const checkpointDay = this.#checkpointDay(evidence);
     return {
       kind: def.kind,
       evidence: prev?.provisional
@@ -402,7 +463,7 @@ export class MasteryService {
               : e,
           )
         : evidence,
-      today: this.time.day(),
+      today: snap ? snap.today : this.time.day(),
       lessonOpen: status !== "locked",
       introduced: status === "in_progress" || status === "completed" || evidence.length > 0,
       cards: this.shadingCards(def.id),
@@ -458,29 +519,32 @@ export class MasteryService {
 
   /** `GET /api/skills/map`: every node of the graph, recomputed, with freshness and drying. */
   map(plannedSkills: ReadonlySet<string> = new Set(), reviveSec = 0): SkillMap {
-    const nodes: SkillState[] = [];
-    for (const def of this.ctx.content.skills()) {
-      const input = this.inputOf(def.id);
-      if (input === null) continue;
-      const r = computeSkill(input);
-      nodes.push({
-        skillId: def.id,
-        P: r.P,
-        R: r.R,
-        D: r.D,
-        M: r.M,
-        level: r.level,
-        debt: r.debt,
-        debtReason: r.debtReason,
-        provisional: r.provisional,
-        paused: r.paused,
-        freshness: r.freshness,
-        drying: r.freshness < 1 && plannedSkills.has(def.id),
-        updatedAt: this.ctx.repos.mastery.state(def.id)?.updatedAt ?? this.time.iso(),
-        introducedAt: this.introducedAt(def, input),
-      });
-    }
-    return { nodes, reviveSec };
+    return this.withSnapshot(() => {
+      const snap = this.#snap;
+      const nodes: SkillState[] = [];
+      for (const def of this.ctx.content.skills()) {
+        const input = this.inputOf(def.id);
+        if (input === null) continue;
+        const r = computeSkill(input);
+        nodes.push({
+          skillId: def.id,
+          P: r.P,
+          R: r.R,
+          D: r.D,
+          M: r.M,
+          level: r.level,
+          debt: r.debt,
+          debtReason: r.debtReason,
+          provisional: r.provisional,
+          paused: r.paused,
+          freshness: r.freshness,
+          drying: r.freshness < 1 && plannedSkills.has(def.id),
+          updatedAt: snap?.states.get(def.id)?.updatedAt ?? snap?.nowIso ?? this.time.iso(),
+          introducedAt: this.introducedAt(def, input),
+        });
+      }
+      return { nodes, reviveSec };
+    });
   }
 
   /**
@@ -498,7 +562,8 @@ export class MasteryService {
     };
     if (by !== null) {
       for (const e of input.evidence) if (e.sourceId === by || e.sourceId.startsWith(`${by}/`)) take(e.at);
-      take(this.ctx.repos.lessons.progress(by)?.completedAt);
+      const prog = this.#snap ? this.#snap.lessons.get(by) : this.ctx.repos.lessons.progress(by);
+      take(prog?.completedAt);
     }
     if (at === null) for (const e of input.evidence) take(e.at);
     return at;

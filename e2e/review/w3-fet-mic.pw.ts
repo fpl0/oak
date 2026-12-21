@@ -115,6 +115,7 @@ test("a degree set survives a denied mic and Quiet mode switched on mid-set", as
       throw new Error("asked to sing after Quiet mode was switched on");
     }
     await expect(next).toBeEnabled({ timeout: 30_000 });
+    if (i === 0) await expect(next).toBeFocused();
     const last = (await next.textContent())?.includes("Finish set");
     await page.keyboard.press("Enter");
     if (last) break;

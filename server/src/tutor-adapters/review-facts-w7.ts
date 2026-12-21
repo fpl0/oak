@@ -164,6 +164,16 @@ export function tracksOfRole(n: Normalized, role: "drums" | "bass" | "chords" | 
   return out;
 }
 
+const ROLE_REFS = new Set(["drums", "bass", "chords", "melody"]);
+
+function resolveTrackName(n: Normalized, ref: TrackRef): string | null {
+  if (!ref.startsWith("@")) return ref;
+  const role = ref.slice(1);
+  return ROLE_REFS.has(role)
+    ? (tracksOfRole(n, role as "drums" | "bass" | "chords" | "melody")[0] ?? null)
+    : ref;
+}
+
 const ok = <T>(v: T): Exclude<T, { notBuilt: string }> | null =>
   isNotBuilt(v) ? null : (v as Exclude<T, { notBuilt: string }>);
 
@@ -244,21 +254,25 @@ export function w7Inputs(
   if (plan.clave) {
     const t = plan.clave;
     const v = safe(() => claveView(n, { ...c, track: t }));
-    if (v) out.clave = { track: t, view: v as never };
+    if (v) out.clave = { track: resolveTrackName(n, t) ?? t, view: v as never };
     if (plan.claveAlign.length > 0)
       out.claveAlign = plan.claveAlign.map((p) => ({
-        track: p,
+        track: resolveTrackName(n, p) ?? p,
         windows: (safe(() => ok(claveAlignmentView(n, { ...c, track: p, clave: t }))) ?? []) as never,
       }));
   }
   if (plan.euclid.length > 0)
     out.euclid = plan.euclid.map((t) => ({
-      track: t,
+      track: resolveTrackName(n, t) ?? t,
       bars: (safe(() => euclidView(n, { ...c, track: t, steps: 16 })) ?? []) as never,
     }));
   if (plan.poly) {
     const [a, b] = plan.poly;
-    out.polyrhythm = { a, b, bars: (safe(() => ok(polyrhythmView(n, { ...c, a, b }))) ?? []) as never };
+    out.polyrhythm = {
+      a: resolveTrackName(n, a) ?? a,
+      b: resolveTrackName(n, b) ?? b,
+      bars: (safe(() => ok(polyrhythmView(n, { ...c, a, b }))) ?? []) as never,
+    };
   }
   out.registerClashes = safe(() => registerClashView(n, c)) as never;
   out.levels = safe(() => levelsView(n, c)) as never;

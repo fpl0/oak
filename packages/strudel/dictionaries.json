@@ -982,7 +982,7 @@
       "notes": "E3 Bb3 D4 Gb4",
       "count": 4,
       "root": false,
-      "shape": "other"
+      "shape": "rootless-a"
     },
     {
       "symbol": "C7#11",

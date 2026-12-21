@@ -74,7 +74,7 @@ export async function checkAndRelease(page: Page, title: string): Promise<void> 
 /**
  * JC4 on Georgia on My Mind as the host sets it (its tempo, its melody layer, its changes a bar a step), with three
  * devices of the learner's own where the chart has the chords they replace: a tritone sub in bar 14, a backdoor into
- * bar 31, a passing °7 in bar 31 (content/advanced/capstones/JC4/jc4.test.ts grades the same piece).
+ * bar 16 (bar 15), and a passing °7 in bar 31 (content/advanced/capstones/JC4/jc4.test.ts grades the same piece).
  */
 export async function georgiaReharm(): Promise<string> {
   const song = (await songOf("song.georgia-on-my-mind")) as Awaited<ReturnType<typeof songOf>> & {
@@ -87,8 +87,8 @@ export async function georgiaReharm(): Promise<string> {
   });
   const devices: Record<number, [string, string]> = {
     14: ["[Gm7 C7]", "[Gm7 Gb7]"],
-    30: ["[Gm7 C7]", "[Bbm7 Eb7]"],
-    31: ["F", "[F@3 F#o7]"],
+    15: ["[F6 Bb7]", "[F6@2 Bbm7 Eb7]"],
+    31: ["F6", "[F6@3 F#o7]"],
   };
   for (const [bar, [was, now]] of Object.entries(devices)) {
     if (changes[Number(bar) - 1] !== was) throw new Error(`Georgia's chart changed under bar ${bar}`);
@@ -101,7 +101,7 @@ export async function georgiaReharm(): Promise<string> {
     `const changes = "<${changes.join(" ")}>"`,
     "",
     `bass: chord(changes).rootNotes(2).s("upright").lpf(900)`,
-    `chords: chord(changes).voicing().s("rhodes").gain(.6)`,
+    `chords: chord(changes).anchor("e4").mode("below").voicing().s("rhodes").gain(.6)`,
     `mel: ${layer}`,
   ].join("\n");
 }

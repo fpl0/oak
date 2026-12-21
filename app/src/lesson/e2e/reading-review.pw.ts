@@ -166,12 +166,7 @@ test("the first real melody placement keeps one bar, its key and the written ans
     );
   const take = await submitted();
   expect(take.played.map((e: { t: number }) => e.t)).toEqual([0, 0.5]);
-  // Running an edit is a private audition. Only saving explicitly replaces the answer.
-  await editor.click();
-  await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.insertText(own.replace("0 1 4 2", "0 1 2 3"));
-  await page.keyboard.press("ControlOrMeta+Enter");
-  expect(await rms(page, 1300)).toBeGreaterThan(0.001);
+  // A reload before any new edit resumes on the next item; jumping back via the rail shows the saved answer.
   await page.reload();
   await expect(button).toContainText("Continue where you were");
   expect(await open()).toEqual(first);
@@ -185,6 +180,18 @@ test("the first real melody placement keeps one bar, its key and the written ans
     .click();
   await expect(editor).toHaveText(own);
   await expect(editor).toBeFocused();
+  // Running an edit is a private audition. Reloading preserves the draft without replacing the saved answer.
+  const draft = own.replace("0 1 4 2", "0 1 2 3");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(draft);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  expect(await rms(page, 1300)).toBeGreaterThan(0.001);
+  await page.reload();
+  await expect(button).toContainText("Continue where you were");
+  expect(await open()).toEqual(first);
+  await expect(page.getByTestId("lesson-step")).toHaveAttribute("data-step", `I${tune.idx + 1}`);
+  await expect(editor).toHaveText(draft);
+  expect(await submitted()).toEqual(take);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

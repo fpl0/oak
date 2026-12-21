@@ -144,7 +144,7 @@ test("a separate Make example with a piano roll offers one play control and no s
   await demo.getByText("Example code and piano roll").click();
   await expect(demo.getByTestId("example-code")).toBeVisible();
   await expect(demo.getByLabel("Example on-the-claves")).toBeVisible();
-  await expect(demo.getByRole("button")).toHaveCount(1);
+  await expect(demo.getByRole("button", { name: /Hear/ })).toHaveCount(1);
   await demo.getByRole("button", { name: "Hear the example" }).click();
   await expect
     .poll(() =>

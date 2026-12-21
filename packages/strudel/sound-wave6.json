@@ -15,7 +15,7 @@
         "diffDb": -5.5,
         "repeatDb": -144.5,
         "spectralDb": -9.4,
-        "spectralRepeatDb": -165.9,
+        "spectralRepeatDb": -165.7,
         "width": [
           0,
           0
@@ -44,9 +44,9 @@
         "code": "stack(chord(\"Bo7\").voicing().s(\"rhodes\"), chord(\"B\").rootNotes(2).s(\"upright\"))",
         "audible": true,
         "diffDb": 0.8,
-        "repeatDb": -145.3,
+        "repeatDb": -143.8,
         "spectralDb": -1,
-        "spectralRepeatDb": -164.9,
+        "spectralRepeatDb": -163.7,
         "width": [
           0,
           0
@@ -75,9 +75,9 @@
         "code": "stack(chord(\"<Dm7 G7>\").dict(\"lefthand\").voicing().struct(\"~ x ~ ~ x ~ ~ ~\").s(\"rhodes\"), chord(\"<Dm7 G7>\").rootNotes(2).struct(\"x x x x\").s(\"upright\"))",
         "audible": true,
         "diffDb": -1.1,
-        "repeatDb": -145.3,
+        "repeatDb": -145.7,
         "spectralDb": -4.2,
-        "spectralRepeatDb": -164.2,
+        "spectralRepeatDb": -164.5,
         "width": [
           0,
           0
@@ -106,9 +106,9 @@
         "code": "stack(s(\"bd ~ bd ~\"), s(\"~ sd ~ sd\"), s(\"hh*8\").gain(.5), chord(\"<Dm7 G7>\").rootNotes(2).struct(\"x ~ ~ ~ x ~ x ~\").s(\"fingerbass\").lpf(800), chord(\"<Dm7 G7>\").voicing().early(1/8).s(\"rhodes\"))",
         "audible": true,
         "diffDb": -2.1,
-        "repeatDb": -146.3,
+        "repeatDb": -145.7,
         "spectralDb": -13.1,
-        "spectralRepeatDb": -164.5,
+        "spectralRepeatDb": -163.8,
         "width": [
           0,
           0
@@ -137,9 +137,9 @@
         "code": "stack(s(\"bd ~ bd ~\"), s(\"~ sd ~ sd\"), s(\"hh*8\").gain(.5), chord(\"<Dm7 G7>\").rootNotes(2).struct(\"x ~ ~ ~ x ~ x ~\").s(\"fingerbass\").lpf(800), chord(\"<Dm7 G7>\").voicing().struct(\"x x x x\").late(1/8).s(\"organ\"))",
         "audible": true,
         "diffDb": -1,
-        "repeatDb": -143.5,
+        "repeatDb": -143.6,
         "spectralDb": -23.5,
-        "spectralRepeatDb": -162.8,
+        "spectralRepeatDb": -163.5,
         "width": [
           0,
           0
@@ -168,7 +168,7 @@
         "code": "stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\"), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .3 1 .3 1 1 1 1 1 .3\"), s(\"hh*16\").velocity(\"[1 .4 .7 .4]*4\").gain(.5), chord(\"<Dm7 G7>\").rootNotes(2).struct(\"x ~ ~ ~ ~ ~ x ~ ~ ~ x ~ ~ ~ ~ ~\").s(\"fingerbass\").lpf(800), chord(\"<Dm7 G7>\").voicing().struct(\"x*16\").s(\"cleangtr\").velocity(\"[.25 .25 1 .25 .25 1 .25 .25]*2\").clip(.5).gain(.6))",
         "audible": true,
         "diffDb": -5.6,
-        "repeatDb": -143.7,
+        "repeatDb": -143.9,
         "spectralDb": -7.3,
         "spectralRepeatDb": -159.4,
         "width": [
@@ -199,9 +199,9 @@
         "code": "stack(s(\"bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~\"), s(\"~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd\").velocity(\"1 1 1 1 1 1 1 .3 1 .3 1 1 1 1 1 .3\"), s(\"hh*16\").velocity(\"[1 .4 .7 .4]*4\").gain(.5), chord(\"<Dm7 G7>\").rootNotes(2).struct(\"x ~ ~ ~ ~ ~ x ~ ~ ~ x ~ ~ ~ ~ ~\").s(\"fingerbass\").lpf(800), chord(\"<Dm7 G7>\").voicing().struct(\"x*16\").s(\"cleangtr\").velocity(\"[.25 .25 1 .25 .25 1 .25 .25]*2\").clip(.5).gain(.6))",
         "audible": true,
         "diffDb": -14.5,
-        "repeatDb": -141.3,
+        "repeatDb": -141.2,
         "spectralDb": -18.1,
-        "spectralRepeatDb": -159.1,
+        "spectralRepeatDb": -158.7,
         "width": [
           0,
           0
@@ -230,9 +230,9 @@
         "code": "stack(s(\"bd ~ ~ ~ ~ bd\"), s(\"~ ~ ~ sd ~ ~\"), s(\"hh*6\").velocity(\"[1 .5 .6]*2\").gain(.5), chord(\"<C^7 Am7>\").rootNotes(2).struct(\"x ~ ~ x ~ ~\").s(\"fingerbass\").lpf(800))",
         "audible": true,
         "diffDb": 1.1,
-        "repeatDb": -153.7,
+        "repeatDb": -153.2,
         "spectralDb": -11.8,
-        "spectralRepeatDb": -170,
+        "spectralRepeatDb": -169.2,
         "width": [
           0,
           0
@@ -261,9 +261,9 @@
         "code": "stack(s(\"bd ~ bd ~\"), s(\"~ sd ~ sd\").ply(\"1 1 1 3\"), s(\"hh*4\").ply(3).velocity(\"[1 .5 .6]*4\").gain(.5), chord(\"<C^7 Am7>\").rootNotes(2).struct(\"x ~ x ~\").s(\"fingerbass\").lpf(800))",
         "audible": true,
         "diffDb": -4.2,
-        "repeatDb": -146,
+        "repeatDb": -146.2,
         "spectralDb": -7.9,
-        "spectralRepeatDb": -162.8,
+        "spectralRepeatDb": -163.3,
         "width": [
           0,
           0
@@ -325,7 +325,7 @@
         "diffDb": -4.5,
         "repeatDb": -142.5,
         "spectralDb": -10.6,
-        "spectralRepeatDb": -164,
+        "spectralRepeatDb": -164.2,
         "width": [
           0.489,
           0.516
@@ -354,9 +354,9 @@
         "code": "stack(n(\"<[0,2,4] [1,3,5]>\").scale(\"F3:lydian\").s(\"pad\"), n(\"<[0 ~ 2 4 ~ 6 4 ~] [7 ~ 6 4 ~ 3 1 0]>\").scale(\"F4:lydian\").s(\"piano\"))",
         "audible": true,
         "diffDb": -5.4,
-        "repeatDb": -142.7,
+        "repeatDb": -142.8,
         "spectralDb": -10,
-        "spectralRepeatDb": -166.1,
+        "spectralRepeatDb": -166.4,
         "width": [
           0.357,
           0.364
@@ -385,9 +385,9 @@
         "code": "stack(n(\"<[0,2,4] [1,3,5]>\").scale(\"E3:phrygian\").struct(\"x ~ ~ x ~ ~ x ~\").s(\"acgtr\"))",
         "audible": true,
         "diffDb": -2.7,
-        "repeatDb": -149.3,
+        "repeatDb": -146.5,
         "spectralDb": -10.7,
-        "spectralRepeatDb": -164.4,
+        "spectralRepeatDb": -163.1,
         "width": [
           0,
           0
@@ -416,9 +416,9 @@
         "code": "stack(chord(\"<Dm7 Dm7>\").voicing().struct(\"~ x ~ x ~ ~ x ~\").s(\"rhodes\").pan(.3), chord(\"<Dm7 Dm7>\").rootNotes(2).struct(\"x ~ ~ x ~ ~ x ~\").s(\"fingerbass\").lpf(800), n(\"<[0 ~ 2 3 ~ 4 6 ~] [7 ~ 6 4 ~ 3 2 0]>\").scale(\"D3:dorian\").s(\"cleangtr\"))",
         "audible": true,
         "diffDb": -10,
-        "repeatDb": -145.4,
+        "repeatDb": -145.2,
         "spectralDb": -11.5,
-        "spectralRepeatDb": -166.8,
+        "spectralRepeatDb": -166.6,
         "width": [
           0,
           0.221
@@ -449,7 +449,7 @@
         "diffDb": -6.7,
         "repeatDb": -143.4,
         "spectralDb": -27,
-        "spectralRepeatDb": -166.8,
+        "spectralRepeatDb": -166.5,
         "width": [
           0.221,
           0.422
@@ -478,9 +478,9 @@
         "code": "stack(n(\"<[4 3# 4 7] [5 4# 5 ~]>\").scale(\"C4:major\").s(\"piano\"), note(\"<c2 a1>\").s(\"ebass\").lpf(800))",
         "audible": true,
         "diffDb": -5.4,
-        "repeatDb": -145.2,
+        "repeatDb": -145.5,
         "spectralDb": -11.9,
-        "spectralRepeatDb": -167,
+        "spectralRepeatDb": -167.8,
         "width": [
           0.483,
           0.533
@@ -509,9 +509,9 @@
         "code": "stack(n(\"<[4 ~ 2 4] [2 ~ 0 ~]>\").scale(\"<C4:major D4:major>\").s(\"piano\"), n(\"<0 5>\").struct(\"x ~ x x\").scale(\"<C2:major D2:major>\").s(\"ebass\").lpf(700))",
         "audible": true,
         "diffDb": -0.8,
-        "repeatDb": -148.3,
+        "repeatDb": -146.9,
         "spectralDb": -4.1,
-        "spectralRepeatDb": -170.2,
+        "spectralRepeatDb": -168.8,
         "width": [
           0.344,
           0.324
@@ -1122,7 +1122,7 @@
     "seconds": 134.4,
     "fast": {
       "ok": true,
-      "startMs": 1496,
+      "startMs": 1497,
       "loads": [],
       "longTasks": [],
       "late": 0,
@@ -1133,7 +1133,7 @@
     },
     "own": {
       "ok": true,
-      "startMs": 25,
+      "startMs": 27,
       "loads": [],
       "longTasks": [],
       "late": 0,
@@ -1147,66 +1147,66 @@
         "section": "bridge",
         "sound": "strings",
         "file": "v5/src/strings/strings_55_1.mp3",
-        "doneBeforeMs": 19381
+        "doneBeforeMs": 19370
       },
       {
         "section": "bridge",
         "sound": "strings",
         "file": "v5/src/strings/strings_59_1.mp3",
-        "doneBeforeMs": 19381
+        "doneBeforeMs": 19365
       },
       {
         "section": "bridge",
         "sound": "strings",
         "file": "v5/src/strings/strings_65_1.mp3",
-        "doneBeforeMs": 19380
+        "doneBeforeMs": 19370
       },
       {
         "section": "bridge",
         "sound": "strings",
         "file": "v5/src/strings/strings_50_1.mp3",
-        "doneBeforeMs": 19377
+        "doneBeforeMs": 19362
       },
       {
         "section": "bridge",
         "sound": "strings",
         "file": "v5/src/strings/strings_53_1.mp3",
-        "doneBeforeMs": 19381
+        "doneBeforeMs": 19370
       },
       {
         "section": "bridge",
         "sound": "strings",
         "file": "v5/src/strings/strings_47_1.mp3",
-        "doneBeforeMs": 19377
+        "doneBeforeMs": 19362
       },
       {
         "section": "bridge",
         "sound": "strings",
         "file": "v5/src/strings/strings_62_1.mp3",
-        "doneBeforeMs": 18645
+        "doneBeforeMs": 18633
       },
       {
         "section": "chorus2",
         "sound": "horns",
         "file": "v5/webaudiofontdata/sound/0610_FluidR3_GM_sf2_file.js",
-        "doneBeforeMs": 23438
+        "doneBeforeMs": 23432
       },
       {
         "section": "chorus2",
         "sound": "cr",
         "file": "v5/uzu-drumkit/cr/10_cr_switchangel.wav",
-        "doneBeforeMs": 23444
+        "doneBeforeMs": 23433
       }
     ],
     "offline": {
       "audioSec": 20.2,
-      "renderMs": 13695,
+      "renderMs": 13580,
       "timings": {
-        "scheduleMs": 11421,
-        "renderMs": 2210
+        "scheduleMs": 11457,
+        "renderMs": 2009
       },
       "haps": 270,
-      "realtimeFactor": 9.1
+      "realtimeFactor": 10.1
     }
   },
   "earlyJazz": {
@@ -1409,22 +1409,22 @@
       {
         "flavour": "flavour.funk",
         "lift": true,
-        "changeDb": 2.4,
+        "changeDb": 2.3,
         "startDb": 3.3,
         "levelsDb": [
+          -23.2,
+          -23.7,
           -23.9,
-          -24.7,
-          -24.5,
-          -24.9,
-          -20.6,
-          -20,
+          -24,
+          -19.5,
+          -20.5,
           -20.7,
           -21.8,
           -22.1,
           -23,
           -23.4
         ],
-        "peakDb": -10.8
+        "peakDb": -10.1
       },
       {
         "flavour": "flavour.funk",
@@ -1432,19 +1432,19 @@
         "changeDb": 2.2,
         "startDb": 3.3,
         "levelsDb": [
+          -23.2,
+          -23.7,
           -23.9,
-          -24.7,
-          -24.5,
-          -24.9,
-          -20.8,
-          -19.9,
+          -24,
+          -20.5,
+          -19.6,
           -20.7,
           -21.3,
           -22,
           -22.5,
           -23.1
         ],
-        "peakDb": -10.8
+        "peakDb": -10.1
       }
     ]
   },

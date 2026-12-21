@@ -1,33 +1,17 @@
-// "Lessons that use it" for the tool pages: every authored code snippet of the built course
-// (`content/.generated/examples.json`, written by `bun run content:build`) linted once in time-sliced chunks
-// with the pure `lintOak` analyser (never flooding the single-FIFO grader worker queue); the lint's `used`
-// list credits the snippet's lesson. Cached for the session.
+// "Lessons that use it" for the tool pages: loads the tiny precomputed `content/.generated/tool-usage.json`
+// written by `bun run content:build`, avoiding downloading and linting the 2.6 MB `examples.json` on the client.
+// `computeUsageFromRows` stays exported for tests and as a fallback if `tool-usage.json` is absent.
 import type { LintContext, ToolEntry } from "@oak/content-kit";
 import { lintOak } from "@oak/grader";
 import { useQuery } from "@tanstack/react-query";
-import { loadContent } from "../lib/content.ts";
 import { type ExampleRow, usageFrom, usedOf } from "./model.ts";
 
-const generated =
+const precomputed =
   typeof import.meta.glob === "function"
-    ? import.meta.glob<unknown>("../../../content/.generated/examples.json", {
+    ? import.meta.glob<unknown>("../../../content/.generated/tool-usage.json", {
         import: "default",
       })
     : {};
-
-async function loadExamples(): Promise<ExampleRow[]> {
-  const load = Object.values(generated)[0];
-  if (!load) return [];
-  const raw = await load();
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (r): r is ExampleRow =>
-      !!r &&
-      typeof r === "object" &&
-      typeof (r as ExampleRow).ref === "string" &&
-      typeof (r as ExampleRow).code === "string",
-  );
-}
 
 const CTX: LintContext = {
   profile: "studio",
@@ -70,8 +54,19 @@ export async function computeUsageFromRows(
 }
 
 async function computeUsage(): Promise<Map<string, string[]>> {
-  const [rows, content] = await Promise.all([loadExamples(), loadContent()]);
-  return computeUsageFromRows(rows, content.toolbox);
+  const load = Object.values(precomputed)[0];
+  if (!load) return new Map();
+  const raw = await load();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return new Map();
+  const out = new Map<string, string[]>();
+  for (const [id, list] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(list))
+      out.set(
+        id,
+        list.filter((x): x is string => typeof x === "string"),
+      );
+  }
+  return out;
 }
 
 export function useToolUsage() {

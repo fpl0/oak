@@ -98,6 +98,29 @@ function rootLabelOf(trial: Trial): string {
   return pc !== null ? (NAMES[pc] ?? "C") : "C";
 }
 
+const CHORD_INTERVAL_BY_DEG_AND_SEMI: Record<string, string> = {
+  "1:0": "1",
+  "3:3": "♭3",
+  "3:4": "3",
+  "4:5": "4",
+  "5:6": "♭5",
+  "5:7": "5",
+  "5:8": "♯5",
+  "6:9": "6",
+  "7:9": "𝄫7",
+  "7:10": "♭7",
+  "7:11": "7",
+};
+
+function chordIntervalLabel(degree: number | undefined, semi: number | undefined): string {
+  if (semi === undefined) return "—";
+  if (degree !== undefined) {
+    const exact = CHORD_INTERVAL_BY_DEG_AND_SEMI[`${degree}:${semi}`];
+    if (exact) return exact;
+  }
+  return INTERVAL_BY_SEMI[semi] ?? String(semi);
+}
+
 function chordDiff(
   root: string,
   a: ChordQuality,
@@ -107,6 +130,8 @@ function chordDiff(
   const notesB = spellChord(root, b);
   const semiA = CHORD_TONES[a].semis;
   const semiB = CHORD_TONES[b].semis;
+  const degA = CHORD_TONES[a].degrees;
+  const degB = CHORD_TONES[b].degrees;
   const diffA: number[] = [];
   const diffB: number[] = [];
   const diffs: string[] = [];
@@ -117,8 +142,8 @@ function chordDiff(
     if (sa !== sb) {
       if (i < notesA.length) diffA.push(i);
       if (i < notesB.length) diffB.push(i);
-      const da = sa !== undefined ? (INTERVAL_BY_SEMI[sa] ?? String(sa)) : "—";
-      const db = sb !== undefined ? (INTERVAL_BY_SEMI[sb] ?? String(sb)) : "—";
+      const da = chordIntervalLabel(degA[i], sa);
+      const db = chordIntervalLabel(degB[i], sb);
       diffs.push(
         `${a}: ${da}${notesA[i] ? ` (${notesA[i]})` : ""} vs ${b}: ${db}${notesB[i] ? ` (${notesB[i]})` : ""}`,
       );

@@ -801,4 +801,25 @@ describe("backup", () => {
     expect(b.server.deps.repos.adaptive.list()).toHaveLength(0);
     expect(b.server.deps.repos.adaptive.listRoutines()).toHaveLength(1);
   });
+
+  test("markForReview forces reviewBeforeRun even when imported flags_json is non-object JSON", async () => {
+    await seed(a);
+    // Corrupt flags_json on a sketch version to a JSON array, number, or null literal.
+    const raw = a.server.deps.repos.db
+      .query<{ sketch_id: string; version: number }, []>(
+        "SELECT sketch_id, version FROM sketch_versions LIMIT 1",
+      )
+      .get();
+    expect(raw).not.toBeNull();
+    if (!raw) return;
+    a.server.deps.repos.db.run(
+      "UPDATE sketch_versions SET flags_json = '[]' WHERE sketch_id = ? AND version = ?",
+      [raw.sketch_id, raw.version],
+    );
+    const exported = a.server.deps.services.backup.export(false).bytes;
+    const imp = await b.destructive("POST", "/api/backup/import", "backup.import", "*", exported);
+    expect(imp.status).toBe(200);
+    const v = b.server.deps.repos.sketches.version(raw.sketch_id, raw.version);
+    expect(v?.flags.reviewBeforeRun).toBe(true);
+  });
 });

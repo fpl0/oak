@@ -1077,7 +1077,7 @@ const walkBar = (bar: readonly string[], next: string): number[] => {
     const downStep = a.endsWith("o7") || a.endsWith("6") ? 3 : 2;
     const downFifth = r - (12 - fifthUp);
     if (downFifth >= -27) return [r, r - downStep, downFifth, approachTo(downFifth, nr)];
-    return [r, r + third, r + 2, approachTo(r + 2, nr)];
+    return [r, r + third, r, approachTo(r, nr)];
   }
   const fifth = r + fifthUp;
   return [r, r + third, fifth, approachTo(fifth, nr)];

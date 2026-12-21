@@ -83,8 +83,8 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
     onboardingStore.load().then(
       ({ state }) => {
         if (!live) return;
-        lastSaved.current = JSON.stringify(patchOf({ ...state, quiet: profile.quiet }));
-        send({ type: "LOADED", state, quiet: profile.quiet });
+        lastSaved.current = JSON.stringify(patchOf({ ...state, quiet: quietNow }));
+        send({ type: "LOADED", state, quiet: quietNow });
         setLoaded(true);
       },
       (e: unknown) => live && setLoadError(e instanceof Error ? e.message : String(e)),
@@ -356,6 +356,7 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
         <CodaScreen
           state={ctx}
           profile={profile}
+          quiet={quietNow || profile.inputKind === "none"}
           tutorReady={tutor.data?.tutor === "ready" && tutor.data.active !== null}
           finishing={finishing}
           back={back}

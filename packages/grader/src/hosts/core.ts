@@ -298,8 +298,13 @@ export class HostCore implements GraderHost {
     return await new Promise<GraderResponse>((resolve) => {
       let settled = false;
       let killing = false;
+      let abortGrace: ReturnType<typeof setTimeout> | null = null;
       const detach = () => {
         clearTimeout(timer);
+        if (abortGrace !== null) {
+          clearTimeout(abortGrace);
+          abortGrace = null;
+        }
         signal?.removeEventListener("abort", onAbort);
         backend.onMessage = null;
         backend.onCrash = null;
@@ -321,10 +326,21 @@ export class HostCore implements GraderHost {
         () => kill("timeout", `took longer than ${timeoutMs} ms: an endless loop or a huge pattern?`),
         timeoutMs,
       );
-      const onAbort = () => kill("internal", "aborted");
+      // On normal aborts (typing/Run or leaving /album), give a warm worker a brief grace window to finish
+      // its quick synchronous evaluation instead of immediately terminating and respawning the 800 KB realm.
+      // Stuck workers (`while(true){}`) still get killed once the grace window elapses.
+      const onAbort = () => {
+        if (settled || killing || abortGrace !== null) return;
+        abortGrace = setTimeout(() => {
+          abortGrace = null;
+          kill("internal", "aborted");
+        }, 250);
+      };
       signal?.addEventListener("abort", onAbort, { once: true });
       backend.onMessage = (msg) => {
-        if (msg.id === req.id) finish(msg);
+        if (msg.id === req.id) {
+          finish(signal?.aborted ? fail("internal", "aborted", performance.now() - t0) : msg);
+        }
       };
       backend.onCrash = (reason) => {
         this.stats.crashes++;

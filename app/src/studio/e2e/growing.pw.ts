@@ -695,7 +695,7 @@ drums: s("bd ~ sd ~")`;
   expect(await rms(page, 700)).toBeGreaterThan(0.001);
   await expect(guide.getByRole("button", { name: "Hear both" })).toBeVisible();
   await expect(loop).toHaveAttribute("aria-pressed", "true");
-  await expect(loop).toHaveText("Loop bar 2");
+  await expect(loop).toHaveText("Loop bar 2 · On");
   await loop.click();
   await expect(guide.getByRole("button", { name: "Hear both" })).toBeHidden();
   await expect(guide).toContainText("Press Play to hear the call and reply");

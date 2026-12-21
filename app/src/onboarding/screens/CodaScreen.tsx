@@ -18,7 +18,12 @@ interface Row {
 }
 
 /** The summary rows (pure; tested): what was done, what was set up, what waits in Settings. */
-export function codaRows(st: OnboardingState, p: Profile, tutorReady: boolean): Row[] {
+export function codaRows(
+  st: OnboardingState,
+  p: Profile,
+  tutorReady: boolean,
+  quiet: boolean = p.quiet || p.inputKind === "none",
+): Row[] {
   const later = "Set up later in Settings";
   const skipped = (s: Parameters<typeof st.skipped.includes>[0]) => st.skipped.includes(s);
   const rows: Row[] = [
@@ -46,14 +51,14 @@ export function codaRows(st: OnboardingState, p: Profile, tutorReady: boolean): 
     },
     {
       label: STEP_META.mic.label,
-      value: p.quiet
+      value: quiet
         ? "Set up later in Settings › Voice. Quiet mode: singing steps become listening steps"
         : p.noiseFloorDb === null
           ? "On"
           : noiseVerdict(p.noiseFloorDb).ok
             ? "On · your room is quiet enough"
             : "On · your room is a little noisy",
-      done: !p.quiet,
+      done: !quiet,
     },
     {
       label: STEP_META.range.label,
@@ -83,7 +88,7 @@ export function codaRows(st: OnboardingState, p: Profile, tutorReady: boolean): 
     {
       label: STEP_META["first-sing"].label,
       value: st.completed.includes("first-sing")
-        ? p.quiet
+        ? quiet
           ? "Heard: that note is home"
           : "Sung: that note is home"
         : later,
@@ -96,6 +101,7 @@ export function codaRows(st: OnboardingState, p: Profile, tutorReady: boolean): 
 export function CodaScreen({
   state,
   profile,
+  quiet,
   tutorReady,
   finishing,
   onFinish,
@@ -104,11 +110,13 @@ export function CodaScreen({
   back?: PartBack | null;
   state: OnboardingState;
   profile: Profile;
+  quiet?: boolean;
   tutorReady: boolean;
   finishing: boolean;
   onFinish(sketchId?: string): void;
 }) {
-  const rows = codaRows(state, profile, tutorReady);
+  const isQuiet = quiet ?? (profile.quiet || profile.inputKind === "none");
+  const rows = codaRows(state, profile, tutorReady, isQuiet);
   return (
     <section className="flex flex-col gap-6" data-testid="screen-coda" aria-labelledby="coda-title">
       <header className="flex flex-col gap-1.5">
@@ -178,7 +186,7 @@ export function CodaScreen({
           {/* The next lesson in the default order is U00.L02 (contracts §2.5), as Today says too. */}
           <span className="font-medium">Next time · Find the Home Note</span>{" "}
           <span className="text-text-2">
-            {profile.quiet
+            {isQuiet
               ? "Listen for the note that sounds like home, then make the tune end on it."
               : "Sing the note that sounds like home, then make the tune end on it."}
           </span>

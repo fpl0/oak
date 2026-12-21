@@ -373,4 +373,30 @@ bass: note("<c2 f2 g2 c2>").s("piano")`;
     if (!m.harmony) throw new Error("no harmony");
     expect(changesAsChordPattern(m.harmony, 1)).toBe("[C@2 F G]");
   });
+
+  test("annotateAbc keeps lyric lines across multi-system chorded staves that emit %%vskip", async () => {
+    const code = `chords: n("<[0,2,4] [1,3,5] [2,4,6]>").scale("A3:major").s("piano")
+mel: n("<[4 2] [5 3] [6 4]>").scale("A4:major").s("piano")`;
+    const m = await model(code, 3, {
+      key: { tonic: "A", mode: "major" },
+      annotations: { degree: true, solfege: true, noteName: true },
+    });
+    if (!m.staffSource) throw new Error("no staffSource");
+    const page = staffPage(
+      {
+        ...m.staffSource,
+        chordSet: { symbols: true, romans: false },
+        annotations: { degree: true, solfege: true, noteName: true },
+        barsPerLine: 1,
+        pageBars: 3,
+      },
+      0,
+    );
+    const abc = page.abc?.abc ?? "";
+    expect(abc).toContain("%%vskip 12");
+    expect(abc).toContain("w:5 3");
+    expect(abc).toContain("w:A3~C♯~E");
+    expect(abc).toContain("w:7 5");
+    expect(abc).toContain("w:C♯4~E~G♯");
+  });
 });

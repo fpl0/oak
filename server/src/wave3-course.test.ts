@@ -242,11 +242,13 @@ describe("sung lesson steps feed the ladder (contracts §8.2)", () => {
           activeMs: 5000,
           tutorAssisted: over.tutorAssisted ?? false,
         });
+      const before = (await me.api<VoiceState>("GET", "/api/voice")).ladder.days;
       await send();
       await send({ modality: "fallback" });
       await send({ tutorAssisted: true });
       const v = await me.api<VoiceState>("GET", "/api/voice");
-      expect(v.ladder.days.map((d) => [d.notes, d.medianAbsCents])).toEqual([[2, 21]]);
+      expect(v.ladder.days.slice(0, before.length)).toEqual(before);
+      expect(v.ladder.days.slice(before.length).map((d) => [d.notes, d.medianAbsCents])).toEqual([[2, 21]]);
     } finally {
       await h.close();
     }

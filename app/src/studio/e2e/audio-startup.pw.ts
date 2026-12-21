@@ -55,9 +55,11 @@ test("a gesture during sound registration still wakes the first play", async ({ 
   expect((await api(page, "POST", "/dev/seed", { point: "fresh" })).status).toBe(200);
   const id = await createSketch(page, "Late gesture");
   let pressed = false;
-  await page.route(/\/sounds\/[^/]+\/manifest\.json$/, async (route) => {
-    await page.keyboard.press("a");
-    pressed = true;
+  await page.route(/\/sounds\/[^/]+\/[^/]+\.json$/, async (route) => {
+    if (!pressed) {
+      await page.keyboard.press("a");
+      pressed = true;
+    }
     await route.continue();
   });
   await page.goto(`/studio/${id}`);

@@ -96,9 +96,12 @@ export async function walkWarmup(
         // The way home, sung on Chrome's fake microphone; singing never gates, so a skipped take moves on too.
         run.sungHome++;
         await next.click();
-        await expect(feedback).toContainText(/Sung home|Sung\. The trace|Singing skipped/, {
-          timeout: 30_000,
-        });
+        await expect(feedback).toContainText(
+          /Sung home|Sung\. The trace|Your singing matched|Singing skipped/,
+          {
+            timeout: 30_000,
+          },
+        );
         continue;
       }
       if (/Hear it home/.test(label)) {

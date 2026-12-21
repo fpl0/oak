@@ -1231,10 +1231,25 @@ export function ProjectPage({
         (t) => t.id !== id && t.audioId !== null && t.audioId === project.audioId,
       ).length;
   const remove = async () => {
+    let sharedNow = sharedWith;
+    let canDeleteAudio = false;
+    if (!pattern && project.audioId) {
+      const fresh = await all.refetch();
+      if (fresh.isSuccess && fresh.data) {
+        sharedNow = fresh.data.items.filter(
+          (t) => t.id !== id && t.audioId !== null && t.audioId === project.audioId,
+        ).length;
+        canDeleteAudio = sharedNow === 0;
+      } else {
+        // Never risk deleting a potentially shared recording if the list could not be verified.
+        sharedNow = 1;
+        canDeleteAudio = false;
+      }
+    }
     const versions = `${project.versions.length} version${project.versions.length === 1 ? "" : "s"}`;
     const question = pattern
       ? `Delete the transcription “${project.title}” and its ${versions}? This cannot be undone.`
-      : sharedWith > 0
+      : sharedNow > 0
         ? `Delete the transcription “${project.title}” and its ${versions}? The recording stays, because another project uses it. This cannot be undone.`
         : `Delete the transcription “${project.title}”, its ${versions} and its recording? This cannot be undone; a backup you exported earlier still has it.`;
     try {
@@ -1250,7 +1265,7 @@ export function ProjectPage({
       dismissSaveToast(id);
       clearPatternDraft(id);
       clearReadings(id);
-      if (!pattern && project.audioId && sharedWith === 0) {
+      if (canDeleteAudio && project.audioId) {
         try {
           await api().destructive("audio.delete", project.audioId, { params: { id: project.audioId } });
         } catch (e) {

@@ -121,19 +121,22 @@ export const LESSONS_PROPOSALS: readonly ProposalDef[] = [
     edits: [
       {
         find: 'const chordsVerse = chord("<C Am F G>").voicing().struct("x ~ x ~")',
-        replace: 'const chordsVerse = chord("<C Am F G>").anchor("e4").voicing().struct("x ~ x ~")',
+        replace:
+          'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("d4").mode("below").voicing().struct("x ~ x ~")',
       },
       {
         find: 'const chordsChorus = chord("<C G Am F>").voicing().struct("x*4")',
-        replace: 'const chordsChorus = chord("<C G Am F>").anchor("e4").voicing().struct("x*4")',
+        replace:
+          'const chordsChorus = chord("<C G Am F>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4")',
       },
       {
         find: 'const chordsChorus2 = chord("<D A Bm G>").voicing().struct("x*4")',
-        replace: 'const chordsChorus2 = chord("<D A Bm G>").anchor("e4").voicing().struct("x*4")',
+        replace:
+          'const chordsChorus2 = chord("<D A Bm G>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4")',
       },
       {
         find: 'const chordsOutro = chord("D").voicing()',
-        replace: 'const chordsOutro = chord("D").anchor("e4").voicing()',
+        replace: 'const chordsOutro = chord("D").dict("triads").anchor("e4").mode("below").voicing()',
       },
     ],
     loop: {
@@ -236,9 +239,9 @@ export const LESSONS_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'chords: arrange([8, chord(A)], [8, chord(A)], [8, chord(B)], [8, chord(A3)]).dict("lefthand").anchor("a4").voicing().struct("x ~ ~ x x ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)',
+        find: 'chords: arrange([8, chord(A)], [8, chord(A)], [8, chord(B)], [8, chord(A3)]).dict("lefthand").anchor("a4").voicing().struct("x ~ ~ x ~ ~ x ~").swingBy(1/3, 4).clip(.65).s("rhodes").gain(.6)',
         replace:
-          'chords: arrange([8, chord(A).struct("x ~ ~ x x ~ ~ ~")], [8, chord(A).struct("x ~ [~ x] ~ ~ x ~ ~")], [8, chord(B).struct("x ~ ~ x x ~ ~ ~")], [8, chord(A3).struct("x ~ ~ x x ~ ~ ~")]).dict("lefthand").anchor("a4").voicing().swingBy(1/3, 4).s("rhodes").gain(.6)',
+          'chords: arrange([8, chord(A).struct("x ~ ~ x ~ ~ x ~")], [8, chord(A).struct("x ~ [~ x] ~ ~ x ~ ~")], [8, chord(B).struct("x ~ ~ x ~ ~ x ~")], [8, chord(A3).struct("x ~ ~ x ~ ~ x ~")]).dict("lefthand").anchor("a4").voicing().swingBy(1/3, 4).clip(.65).s("rhodes").gain(.6)',
       },
     ],
     loop: {

@@ -182,7 +182,7 @@ test("new leaf unfurls once; reduced motion has no growth", async ({ page }) => 
   await settled(page);
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/?seed=mid&motion=full");
+  await page.goto("/?seed=mid&motion=system");
   await settled(page);
   await page.getByRole("button", { name: "Mark a newly learned leaf" }).click();
   await settled(page);

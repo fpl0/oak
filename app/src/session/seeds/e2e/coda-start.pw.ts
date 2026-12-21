@@ -6,7 +6,7 @@ import { sessionState } from "./w5-helpers.ts";
 
 const item = "U03.L02";
 const route = "/session/coda";
-const contentUrl = /\/content\/\.generated\/index\.json/;
+const contentUrl = /\/content\/\.generated\/skill-graph\.json|\/assets\/skill-graph-[^/]+\.js/;
 const expectSummary = (page: Page) =>
   expect(page.getByTestId("coda-today")).toContainText("learned Degrees in Code", { timeout: 20000 });
 
@@ -68,7 +68,7 @@ test("Coda waits for labels before announcing results or accepting Enter, then s
     await wait;
     await r.continue();
   });
-  const pending = page.waitForRequest(contentUrl, { timeout: 15000 });
+  const pending = page.waitForRequest(contentUrl, { timeout: 30000 });
   await page.goto(route, { waitUntil: "domcontentloaded" });
   await pending;
   const main = page.getByRole("main");
@@ -100,7 +100,7 @@ test("a failed content import leaves accessible exit and reload actions without 
   await page.route(contentUrl, (r) => r.abort());
   await page.goto(route);
   const main = page.getByRole("main");
-  await expect(main.getByText("The lesson details didn’t load")).toBeVisible({ timeout: 20000 });
+  await expect(main.getByText("The lesson details didn’t load")).toBeVisible({ timeout: 30000 });
   await expect(main.getByRole("button", { name: "Done for today", exact: true })).toBeEnabled();
   await expect(main.getByRole("link", { name: "Keep playing in Studio" })).toBeVisible();
   await expect(main).not.toContainText(/cd\.|U03\.L02/);

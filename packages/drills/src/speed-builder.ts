@@ -125,6 +125,37 @@ export function stepSpeedBuilder(state: SpeedBuilderState, credit: number): Spee
   };
 }
 
+/** Infer total bars in a trial from `params.bars`, else from events and `tapTargets`. */
+export function barsOfTrial(trial: Trial<Answer>): number {
+  if (typeof trial.params.bars === "number" && Number.isFinite(trial.params.bars)) {
+    return Math.max(1, Math.round(trial.params.bars));
+  }
+  let maxBar = 1;
+  for (const e of trial.events) {
+    const startBar = e.onset[0] / e.onset[1];
+    // Event onset is in bars (0-based); add a tiny epsilon so exact bar starts belong to startBar + 1.
+    maxBar = Math.max(maxBar, Math.floor(startBar + 1e-6) + 1);
+  }
+  if (Array.isArray(trial.params.tapTargets) && trial.cps > 0) {
+    for (const t of trial.params.tapTargets as number[]) {
+      if (typeof t === "number" && Number.isFinite(t)) {
+        maxBar = Math.max(maxBar, Math.floor(t * trial.cps + 1e-6) + 1);
+      }
+    }
+  }
+  return Math.max(1, maxBar);
+}
+
+/** Infer effective BPM in a trial from `params.bpm`, else from `cps` and meter units per bar. */
+export function bpmOfTrial(trial: Trial<Answer>): number {
+  if (typeof trial.params.bpm === "number" && Number.isFinite(trial.params.bpm)) {
+    return Math.round(trial.params.bpm);
+  }
+  const meterId = (trial.params.meter as MeterId | undefined) ?? "4/4";
+  const units = (METERS[meterId] ?? METERS["4/4"]).unitsPerBar;
+  return Math.max(20, Math.round(trial.cps * 60 * units));
+}
+
 /**
  * Scales a rhythm/tap trial's tempo (`cps`) and optionally slices it to a 1-based inclusive bar range
  * `[startBar, endBar]`, keeping `events`, `tapTargets`, and `tapLanes` aligned to the new clock.
@@ -136,7 +167,8 @@ export function scaleTrialForSpeedBuilder(
   const pct = clamp(opts.tempoPct, 0.4, 1.25);
   const origCps = trial.cps;
   const newCps = origCps * pct;
-  const rawBars = typeof trial.params.bars === "number" ? Math.max(1, Math.round(trial.params.bars)) : 1;
+  const rawBars = barsOfTrial(trial);
+  const origBpm = bpmOfTrial(trial);
 
   const slice = opts.barSlice ?? null;
   const startBar = slice ? clamp(Math.round(slice[0]), 1, rawBars) : 1;
@@ -164,21 +196,14 @@ export function scaleTrialForSpeedBuilder(
   const params: Record<string, unknown> = {
     ...trial.params,
     bars: sliceCount,
+    bpm: Math.round(origBpm * pct),
     speedBuilderPct: roundPct(pct),
     ...(slice ? { barSlice: [startBar, endBar] as [number, number] } : {}),
   };
 
   if (Array.isArray(trial.params.tapTargets)) {
     const rawTargets = trial.params.tapTargets as number[];
-    // Echo trials may encode tapTargets relative to the response bar (after listenBars).
-    const listenBars = typeof trial.params.listenBars === "number" ? trial.params.listenBars : 0;
-    const isRelativeEcho =
-      listenBars > 0 &&
-      rawTargets.length > 0 &&
-      rawTargets.every((t) => t < (rawBars - listenBars) * origBarSec + 0.05);
-    if (isRelativeEcho && slice) {
-      params.tapTargets = rawTargets.filter(inWindow).map((t) => Math.max(0, mapTime(t)));
-    } else if (slice) {
+    if (slice) {
       params.tapTargets = rawTargets.filter(inWindow).map((t) => Math.max(0, mapTime(t)));
     } else {
       params.tapTargets = rawTargets.map((t) => t / pct);
@@ -194,10 +219,6 @@ export function scaleTrialForSpeedBuilder(
           : lane.targets.map((t) => t / pct),
       }),
     );
-  }
-
-  if (typeof params.bpm === "number") {
-    params.bpm = Math.round(params.bpm * pct);
   }
 
   return {

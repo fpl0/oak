@@ -157,6 +157,26 @@ const QUIET: Record<string, "all" | string[]> = {
 export const QUIET_ALONE = new Set(["review-studio"]);
 
 /**
+ * Specs inside otherwise bundled projects that require the Vite dev server (either opening `/src/answers/dev/gallery.html`
+ * or dynamically calling `import("/src/...")`). Separating only these files into a `*.dev` unit lets the rest of
+ * `lesson`, `drills` and `session` keep serving the fast prebuilt `OAK_E2E_BUNDLE`.
+ */
+const DEV_SERVER: Record<string, string[]> = {
+  drills: [
+    "app/src/drills/e2e/contour.pw.ts",
+    "app/src/drills/e2e/degree-access.pw.ts",
+    "app/src/drills/e2e/degree-transitions.pw.ts",
+    "app/src/drills/e2e/interval-separation.pw.ts",
+  ],
+  lesson: [
+    "app/src/lesson/e2e/checkpoint-scores.pw.ts",
+    "app/src/lesson/e2e/interval-review.pw.ts",
+    "app/src/lesson/e2e/passive-hook.pw.ts",
+  ],
+  session: ["app/src/session/e2e/listening-grades.pw.ts", "app/src/session/e2e/listening-playback.pw.ts"],
+};
+
+/**
  * `--since`: which projects cover a changed path. Checked in order; the first prefix that matches decides. A path
  * inside a project's own test folder always selects that project; a path no rule names selects EVERYTHING (a shared
  * path: the stack, the server's core, the app's shell, the build). NONE selects nothing (documentation).
@@ -269,6 +289,8 @@ export interface Unit {
   /** Files to run (repo-relative); empty = every file of the projects. */
   files: string[];
   quiet: boolean;
+  /** Omit `OAK_E2E_BUNDLE` so this unit serves via the Vite dev server (for `/src/` dynamic-import specs). */
+  noBundle?: boolean;
   shift: number;
   /** Expected minutes (for ordering). */
   weight: number;
@@ -700,51 +722,70 @@ export function plan(projects: Project[], d: Durations, shift: number): Unit[] {
     for (const p of group)
       for (const f of p.files.keys()) seconds.set(f, (seconds.get(f) ?? 0) + fileSeconds(d, p, f));
     const quietFiles = new Set<string>();
+    const devFiles = new Set<string>();
     for (const p of group) {
       const q = QUIET[p.name];
       if (q === "all") for (const f of p.files.keys()) quietFiles.add(f);
       else if (q) for (const f of q) if (p.files.has(f)) quietFiles.add(f);
+      for (const f of DEV_SERVER[p.name] ?? []) if (p.files.has(f) && !quietFiles.has(f)) devFiles.add(f);
     }
     const quiet = [...seconds].filter(([f]) => quietFiles.has(f));
-    const loud = [...seconds].filter(([f]) => !quietFiles.has(f));
+    const dev = [...seconds].filter(([f]) => devFiles.has(f));
+    const loud = [...seconds].filter(([f]) => !quietFiles.has(f) && !devFiles.has(f));
     const minutes = (xs: [string, number][]): number => xs.reduce((s, [, v]) => s + v, 0) / 60;
-    const all = quiet.length === 0 || loud.length === 0;
+    const all = quiet.length === 0 && dev.length === 0;
     if (quiet.length > 0)
       units.push({
-        name: loud.length > 0 ? `${name}.quiet` : name,
+        name: loud.length > 0 || dev.length > 0 ? `${name}.quiet` : name,
         projects: group.map((p) => p.name),
-        files: all ? [] : quiet.map(([f]) => f),
+        files: loud.length === 0 && dev.length === 0 ? [] : quiet.map(([f]) => f),
         quiet: true,
         shift,
         weight: minutes(quiet),
       });
-    if (loud.length === 0) continue;
-    // A project alone on its servers can be cut into shards; a shared stack cannot (one process owns its ports).
-    const n =
-      group.length === 1
-        ? Math.min(MAX_SHARDS, loud.length, Math.max(1, Math.ceil(minutes(loud) / CHAIN_MINUTES)))
-        : 1;
-    if (n === 1) {
-      units.push({
-        name: quiet.length > 0 ? `${name}.loud` : name,
-        projects: group.map((p) => p.name),
-        files: all ? [] : loud.map(([f]) => f),
-        quiet: false,
-        shift,
-        weight: minutes(loud),
-      });
-      continue;
+    const maxBundledShards = dev.length > 0 ? Math.max(1, MAX_SHARDS - 1) : MAX_SHARDS;
+    let bundledShards = 0;
+    if (loud.length > 0) {
+      // A project alone on its servers can be cut into shards; a shared stack cannot (one process owns its ports).
+      const n =
+        group.length === 1
+          ? Math.min(maxBundledShards, loud.length, Math.max(1, Math.ceil(minutes(loud) / CHAIN_MINUTES)))
+          : 1;
+      if (n === 1) {
+        bundledShards = 1;
+        units.push({
+          name: quiet.length > 0 || dev.length > 0 ? `${name}.loud` : name,
+          projects: group.map((p) => p.name),
+          files: all ? [] : loud.map(([f]) => f),
+          quiet: false,
+          shift,
+          weight: minutes(loud),
+        });
+      } else {
+        const shards = balance(loud, n);
+        bundledShards = shards.length;
+        for (const [k, s] of shards.entries())
+          units.push({
+            name: `${name}.${k + 1}of${shards.length}`,
+            projects: group.map((p) => p.name),
+            files: s.files,
+            quiet: false,
+            shift: shift + SHARD_STEP * k,
+            weight: s.seconds / 60,
+          });
+      }
     }
-    const shards = balance(loud, n);
-    for (const [k, s] of shards.entries())
+    if (dev.length > 0) {
       units.push({
-        name: `${name}.${k + 1}of${shards.length}`,
+        name: quiet.length > 0 || loud.length > 0 ? `${name}.dev` : name,
         projects: group.map((p) => p.name),
-        files: s.files,
+        files: quiet.length === 0 && loud.length === 0 ? [] : dev.map(([f]) => f),
         quiet: false,
-        shift: shift + SHARD_STEP * k,
-        weight: s.seconds / 60,
+        noBundle: true,
+        shift: shift + SHARD_STEP * bundledShards,
+        weight: minutes(dev),
       });
+    }
   }
   return units;
 }
@@ -1054,7 +1095,7 @@ async function runPlaywright(
       OAK_E2E_PREBUILT: "1",
       OAK_E2E_SHIFT: String(u.shift),
       PLAYWRIGHT_JSON_OUTPUT_NAME: json,
-      ...(BUNDLE ? { OAK_E2E_BUNDLE: BUNDLE } : {}),
+      ...(BUNDLE && !u.noBundle ? { OAK_E2E_BUNDLE: BUNDLE } : {}),
     },
   );
   let report: Report = {};

@@ -78,19 +78,19 @@ export const U03_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassPre = n("<[0 ~ 0 7 0 ~ 0 ~ 0 ~ 7 0 0 ~ ~ 0] [3 ~ 3 10 3 ~ 3 ~ 3 ~ 10 3 3 ~ ~ 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassPre = n("<[0 ~ 0 -3 0 ~ 0 ~ 0 ~ -3 0 0 ~ ~ 0] [3 ~ 3 0 3 ~ 3 ~ 3 ~ 0 3 3 ~ ~ 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
         replace:
-          'const bassPre = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassPre = n("<[0 ~ -3 0 ~ 0 -3 0 ~ 0 -3 0 ~ 0 -3 0] [3 ~ 0 3 ~ 3 0 3 ~ 3 0 3 ~ 3 0 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
       {
-        find: 'const bassChorus = n("<[0 ~ 0 7 0 ~ 0 ~ 0 ~ 7 0 0 ~ ~ 0] [3 ~ 3 10 3 ~ 3 ~ 3 ~ 10 3 3 ~ ~ 3] [0 ~ 0 7 0 ~ 0 ~ 0 ~ 7 0 0 ~ ~ 0] [-3 ~ -3 4 -3 ~ -3 ~ -3 ~ 4 -3 -3 ~ ~ -3] [0 ~ 0 7 0 ~ 0 ~ 0 ~ 7 0 0 ~ ~ 0] [3 ~ 3 10 3 ~ 3 ~ 3 ~ 10 3 3 ~ ~ 3] [-3 ~ -3 4 -3 ~ -3 ~ -3 ~ 4 -3 -3 ~ ~ -3] [0 ~ 0 7 0 ~ 0 ~ 0 ~ 7 0 0 ~ ~ 0]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassChorus = n("<[0 ~ 0 -3 0 ~ 0 ~ 0 ~ -3 0 0 ~ ~ 0] [3 ~ 3 0 3 ~ 3 ~ 3 ~ 0 3 3 ~ ~ 3] [0 ~ 0 -3 0 ~ 0 ~ 0 ~ -3 0 0 ~ ~ 0] [-3 ~ -3 4 -3 ~ -3 ~ -3 ~ 4 -3 -3 ~ ~ -3] [0 ~ 0 -3 0 ~ 0 ~ 0 ~ -3 0 0 ~ ~ 0] [3 ~ 3 0 3 ~ 3 ~ 3 ~ 0 3 3 ~ ~ 3] [-3 ~ -3 4 -3 ~ -3 ~ -3 ~ 4 -3 -3 ~ ~ -3] [0 ~ 0 -3 0 ~ 0 ~ 0 ~ -3 0 0 ~ ~ 0]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
         replace:
-          'const bassChorus = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 3] [0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0] [-3 ~ 4 -3 ~ -3 4 -3 ~ -3 4 -3 ~ -3 4 -3] [0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 3] [-3 ~ 4 -3 ~ -3 4 -3 ~ -3 4 -3 ~ -3 4 -3] [0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassChorus = n("<[0 ~ -3 0 ~ 0 -3 0 ~ 0 -3 0 ~ 0 -3 0] [3 ~ 0 3 ~ 3 0 3 ~ 3 0 3 ~ 3 0 3] [0 ~ -3 0 ~ 0 -3 0 ~ 0 -3 0 ~ 0 -3 0] [-3 ~ 4 -3 ~ -3 4 -3 ~ -3 4 -3 ~ -3 4 -3] [0 ~ -3 0 ~ 0 -3 0 ~ 0 -3 0 ~ 0 -3 0] [3 ~ 0 3 ~ 3 0 3 ~ 3 0 3 ~ 3 0 3] [-3 ~ 4 -3 ~ -3 4 -3 ~ -3 4 -3 ~ -3 4 -3] [0 ~ -3 0 ~ 0 -3 0 ~ 0 -3 0 ~ 0 -3 0]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
       {
-        find: 'const bassLift = n("<[0 ~ 0 7 0 ~ 0 ~ 0 ~ 7 0 0 ~ ~ 0] [3 ~ 3 10 3 ~ 3 ~ 3 ~ 10 3 3 ~ ~ 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassLift = n("<[0 ~ 0 -3 0 ~ 0 ~ 0 ~ -3 0 0 ~ ~ 0] [3 ~ 3 0 3 ~ 3 ~ 3 ~ 0 3 3 ~ ~ 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
         replace:
-          'const bassLift = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassLift = n("<[0 ~ -3 0 ~ 0 -3 0 ~ 0 -3 0 ~ 0 -3 0] [3 ~ 0 3 ~ 3 0 3 ~ 3 0 3 ~ 3 0 3]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
     ],
     loop: {

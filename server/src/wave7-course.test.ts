@@ -16,6 +16,7 @@ import {
   type Unlock,
 } from "@oak/api";
 import type { CapstoneDef } from "@oak/content-kit";
+import { levelUsesMic } from "@oak/drills";
 import { trackOrder } from "../../content/syllabus.ts";
 import { createServer } from "./app.ts";
 import { testConfig } from "./config.ts";
@@ -557,9 +558,15 @@ describe("sung checkpoint items never gate (contracts §7.6, §8.5; wave 7 close
     idx: number;
     skillId: string;
     role: "gating" | "level-setting";
-    source: { kind: string; familyId?: string };
+    source: { kind: string; familyId?: string; level?: number };
   }
   test("J.CP1's guide-tone items are sung: level-setting, left out in Quiet mode; skipping them still passes", async () => {
+    const guide = real.families.find((f) => f.id === "fam.jzz.guide");
+    if (!guide) throw new Error("missing fam.jzz.guide");
+    const isSungGuide = (i: CpItem) =>
+      i.source.familyId === "fam.jzz.guide" &&
+      i.source.level !== undefined &&
+      levelUsesMic(guide, i.source.level);
     for (const quiet of [false, true]) {
       const h = await seeded("J.CP1 due", real);
       try {
@@ -569,7 +576,11 @@ describe("sung checkpoint items never gate (contracts §7.6, §8.5; wave 7 close
           "POST",
           "/api/checkpoints/J.CP1/start",
         );
-        const sung = start.items.filter((i) => i.source.familyId === "fam.jzz.guide");
+        const sung = start.items.filter(isSungGuide);
+        const nonSungGuide = start.items.filter(
+          (i) => i.source.familyId === "fam.jzz.guide" && !isSungGuide(i),
+        );
+        expect(nonSungGuide.every((i) => i.role === "gating")).toBe(true);
         if (quiet) expect(sung).toEqual([]);
         else {
           expect(sung.length).toBeGreaterThan(0);
@@ -580,7 +591,7 @@ describe("sung checkpoint items never gate (contracts §7.6, §8.5; wave 7 close
           sessionId: null,
           attemptNo: start.attemptNo,
           items: start.items.map((i) => {
-            const skipped = i.source.familyId === "fam.jzz.guide";
+            const skipped = isSungGuide(i);
             return { idx: i.idx, score: skipped ? 0 : 1, skipped, response: { code: "" }, result: null };
           }),
           makeSketchId: null,

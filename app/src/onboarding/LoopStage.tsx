@@ -254,12 +254,23 @@ export function LoopStage(props: LoopStageProps) {
   const heard = build.heard;
   const propsRef = useRef(props);
   propsRef.current = props;
+  const prevStepRef = useRef(step);
   useEffect(() => {
+    const prev = prevStepRef.current;
+    prevStepRef.current = step;
     if (step === "loop") {
       setProblem(null);
-      setRan(null);
+      if (firstEdit === null) setRan(null);
+    } else if (prev === "loop" && firstEdit !== null) {
+      // Returning from the loop build-up (which resets the editor to the starter 4): restore the learner's saved edit.
+      setProblem(null);
+      setRan(firstEdit);
+      const restored = withEdit(ONBOARDING_LOOP, firstEdit);
+      setCode(restored);
+      const h = oak.editors.get(EDITOR_ID);
+      if (h && !h.disposed && h.getCode() !== restored) h.setCode(restored, { undoable: false });
     }
-  }, [step]);
+  }, [step, firstEdit, oak]);
   // The tutor follows what is in this editor, even on a revisit after editing the sketch.
   useEffect(() => props.onCode?.(code), [props.onCode, code]);
   const continueRef = useRef<HTMLButtonElement>(null);

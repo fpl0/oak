@@ -93,7 +93,7 @@ test("abcjs limit pinned: a chord on one staff step draws its two heads at the s
 }) => {
   await open(page, "paper");
   const s = await page.evaluate(() => window.oakNotation.show({ list: "[F4,F#4]:2 r:2", key: "C" }));
-  expect(s.abc).toContain("[F^F]8");
+  expect(s.abc).toContain("[=F^F]8");
   const heads = s.geometry.notes[0]?.heads ?? [];
   expect(heads.length).toBe(2);
   expect(Math.abs((heads[0]?.y ?? 0) - (heads[1]?.y ?? 99))).toBeLessThan(1);

@@ -94,7 +94,7 @@ test("the melody keeps numbers and syllables together without duplicating a visi
   page,
 }, info) => {
   await seed(page, "after U03.L10");
-  await page.setViewportSize({ width: 1376, height: 900 });
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/learn/U03.L11?step=S2");
   await stepIs(page, "S2");
   const roll = page.getByTestId("piano-roll");
@@ -130,13 +130,13 @@ test("the melody keeps numbers and syllables together without duplicating a visi
   }
   await page.getByTestId("play-toggle").click();
   for (const [width, height] of [
-    [1376, 900],
+    [1600, 900],
     [1024, 768],
     [760, 720],
   ] as const) {
     await page.setViewportSize({ width, height });
     await noOverflow(page);
-    if (width < 1376) {
+    if (width < 1600) {
       await expect(staff).toHaveCount(0);
       await expect(namedList).toBeVisible();
       await expect(row).toHaveAttribute("data-grouped", "true");

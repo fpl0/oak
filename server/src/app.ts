@@ -271,6 +271,11 @@ export async function createServer(o: ServerOptions): Promise<OakServer> {
     async close() {
       await deps.tutor?.dispose?.();
       await o.graders.dispose?.();
+      try {
+        db.run("PRAGMA optimize");
+      } catch {
+        // Ignore if already closed or read-only.
+      }
       db.close();
     },
   };

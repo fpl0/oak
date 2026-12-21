@@ -26,7 +26,7 @@ test("the oscillators leaf practises only its own cards with audible examples af
     if (r.url().includes("srs/review") && r.method() === "POST") writes.push(r.url());
   });
   await page.goto("/oak?view=tree&leaf=D02");
-  await page.getByTestId("practise-this").click();
+  await page.getByRole("region", { name: "Practise with cards" }).getByRole("link").first().click();
   const card = page.getByTestId("fact-card");
   const example = page.getByTestId("fact-example");
   for (let n = 1; n <= 4; n++) {

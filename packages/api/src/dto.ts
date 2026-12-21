@@ -2995,6 +2995,8 @@ export const OnboardingPatchSchema = z
     sketchId: z.string().nullable(),
     /** True on the last step: the server also sets `profile.onboardedAt`. */
     finished: z.boolean(),
+    /** When true, `completed` and `skipped` replace stored arrays instead of union-merging (for opting back into setup/mic). */
+    replace: z.boolean(),
   })
   .partial();
 export type OnboardingPatch = z.infer<typeof OnboardingPatchSchema>;
@@ -4285,6 +4287,7 @@ export type CapstoneCheckHistoryEntry = z.infer<typeof CapstoneCheckHistoryEntry
 
 export const ConfusionPairDtoSchema = z.object({
   familyId: z.string(),
+  familyTitle: z.string().optional(),
   a: z.string(),
   b: z.string(),
   count: z.number().int().nonnegative(),
@@ -4322,6 +4325,7 @@ export type FamilyTrendDelta = z.infer<typeof FamilyTrendDeltaSchema>;
 
 export const PracticeDiagnosticsSchema = z.object({
   leeches: z.array(LeechItemSchema),
+  shelvedLeeches: z.array(LeechItemSchema).optional(),
   topConfusions: z.array(ConfusionPairDtoSchema),
   trendDeltas: z.array(FamilyTrendDeltaSchema),
 });

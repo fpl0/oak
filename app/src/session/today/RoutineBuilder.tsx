@@ -58,7 +58,15 @@ export function RoutineBuilder({ onClose }: { onClose?: () => void }) {
 
   const applyPreset = async (preset: { name: string; blocks: RoutineBlock[] }) => {
     try {
-      await create.mutateAsync({ body: { name: preset.name, active: true, blocks: preset.blocks } });
+      const existing = (routines.data?.items ?? []).find((r) => r.name === preset.name);
+      if (existing) {
+        await update.mutateAsync({
+          params: { id: existing.id },
+          body: { active: true, blocks: preset.blocks },
+        });
+      } else {
+        await create.mutateAsync({ body: { name: preset.name, active: true, blocks: preset.blocks } });
+      }
       toast.info(`Routine set to ${preset.name}.`);
     } catch {
       toast.info("Could not save that routine right now.");

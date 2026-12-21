@@ -47,6 +47,7 @@ async function finishHeldNote(page: Page) {
 
 test("silence and steady misses get distinct feedback in either direction", async ({ page }) => {
   await firstNote(page, [null, 67, 50]);
+  await expect(page.getByTestId("first-sing-status")).toHaveText("Now sing it back.", { timeout: 10_000 });
   await page.getByTestId("take-stop").click({ timeout: 10_000 });
   await expect(page.getByText("No steady note yet")).toBeVisible();
   for (const [note, direction] of [

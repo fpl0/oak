@@ -11,7 +11,15 @@ const params = new URLSearchParams(location.search);
 const seed: LearnerFixture =
   params.get("seed") === "mid" ? "mid" : params.get("seed") === "mastered" ? "mastered" : "new";
 document.documentElement.dataset.theme = params.get("theme") === "bark" ? "bark" : "paper";
-document.documentElement.dataset.motion = params.get("motion") === "full" ? "full" : "reduced";
+const motionParam = params.get("motion");
+document.documentElement.dataset.motion =
+  motionParam === "full"
+    ? "full"
+    : motionParam === "system"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "reduced"
+        : "full"
+      : "reduced";
 
 function Harness() {
   const fixture = useMemo(() => {

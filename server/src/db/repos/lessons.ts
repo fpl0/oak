@@ -251,9 +251,25 @@ export class LessonsRepo {
     return s;
   }
   stepStates(lessonId: string): StepStateRow[] {
-    return all<{ step_id: string }>(this.db, "SELECT step_id FROM step_state WHERE lesson_id = ?", lessonId)
-      .map((r) => this.stepState(lessonId, r.step_id))
-      .filter((s): s is StepStateRow => s !== null);
+    return all<{
+      lesson_id: string;
+      step_id: string;
+      series_no: number;
+      rung: number;
+      tutor_hints: number;
+      attempts: number;
+      passed: number;
+      updated_at: string;
+    }>(this.db, "SELECT * FROM step_state WHERE lesson_id = ?", lessonId).map((r) => ({
+      lessonId: r.lesson_id,
+      stepId: r.step_id,
+      seriesNo: r.series_no,
+      rung: r.rung as HintRung,
+      tutorHints: r.tutor_hints,
+      attempts: r.attempts,
+      passed: bool(r.passed),
+      updatedAt: r.updated_at,
+    }));
   }
 
   // --- step_attempts ---

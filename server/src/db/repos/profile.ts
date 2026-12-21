@@ -192,7 +192,12 @@ export class SettingsRepo {
   }
 
   get<K extends SettingKey>(key: K): Settings[K] {
-    return this.all()[key];
+    const row = get<{ value_json: string }>(this.db, "SELECT value_json FROM settings WHERE key = ?", key);
+    if (row === null) return DEFAULT_SETTINGS[key];
+    const parsed = SettingsSchema.shape[key].safeParse(
+      withoutRetired(key, fromJson(row.value_json, undefined)),
+    );
+    return parsed.success ? (parsed.data as Settings[K]) : DEFAULT_SETTINGS[key];
   }
 
   put<K extends SettingKey>(key: K, value: Settings[K], at: string): void {

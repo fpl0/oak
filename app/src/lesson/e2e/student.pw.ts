@@ -1,4 +1,4 @@
-import { expect, stepIs, test, tryAgainIfShown } from "./support.ts";
+import { completeLessons, expect, stepIs, test, tryAgainIfShown } from "./support.ts";
 import { noOverflow, reseedFresh, seed } from "./w3support.ts";
 
 test.afterAll(async ({ request }) => reseedFresh(request));
@@ -7,6 +7,7 @@ test("an empty edit at the end of a bass line accepts a first keystroke from Edi
   page,
 }) => {
   await seed(page, "after U08.L04");
+  completeLessons(["A1.L01", "A1.L02"]);
   await page.goto("/learn/A1.L03?step=S4");
   await stepIs(page, "S4");
 

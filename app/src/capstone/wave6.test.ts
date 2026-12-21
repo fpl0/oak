@@ -287,7 +287,7 @@ describe("CF-A: the bridge, the length, and what belongs to a later session", ()
         const pitches = (track: string) =>
           n.byTrack[track]?.filter((e) => R.toNum(e.onset) === bar).map((e) => e.midi);
         expect(pitches("bass")).toEqual([midi]);
-        expect(pitches("chords")).toContain(68);
+        expect(pitches("chords")).toContain(56);
       }
     }
   });
@@ -295,7 +295,7 @@ describe("CF-A: the bridge, the length, and what belongs to a later session", ()
   test("a groove-led single can release while the optional bridge answer is still open", async () => {
     const piece = starter
       .replace("<C Am F G>", "<C Bb F G>")
-      .replace("<F G C C>", "<F G E7 Am>")
+      .replace('chord("<F G C C>").dict("triads")', 'chord("<F G E7 Am>").dict("ireal")')
       .replace("<Am Am F F Dm Dm G G>", "<Fm Fm C C Ab Bb G G>")
       .replace('n("<3 4 0 0>").struct("x*4")', 'n("<3 4 2 5>").struct("x ~ ~ x ~ x ~ ~")');
     const c = capstone("CF-A");

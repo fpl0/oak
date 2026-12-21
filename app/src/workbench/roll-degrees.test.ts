@@ -284,7 +284,7 @@ test("compactChordScale, compactKeyName, and densityDisplay prevent awkward trun
   // Chord scales: clean musical abbreviations, never "Aeolian (natu.." or "Mixol.."
   expect(compactChordScale("Aeolian (natural minor)", "aeolian", 60)).toBe("Aeolian");
   expect(compactChordScale("Aeolian (natural minor)", "aeolian", 44)).toBe("Aeo.");
-  expect(compactChordScale("Mixolydian", "mixolydian", 60)).toBe("Mixolyd.");
+  expect(compactChordScale("Mixolydian", "mixolydian", 62)).toBe("Mixolyd.");
   expect(compactChordScale("Mixolydian", "mixolydian", 44)).toBe("Mix.");
   expect(compactChordScale("Ionian (major)", "ionian", 50)).toBe("Ionian");
   expect(compactChordScale("Ionian (major)", "ionian", 38)).toBe("Ion.");

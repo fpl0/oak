@@ -17,11 +17,14 @@ import {
   type Exercise,
   flattenExercise,
   type LessonDef,
+  type LintContext,
   lessonBudget,
+  type MeterId,
   type SessionId,
   stripMarkers,
   type ToolEntry,
 } from "@oak/content-kit";
+import { lintOak } from "@oak/grader";
 import { catalogMarkdown } from "../../content/catalog/index.ts";
 import { courseGraph, registries } from "../../content/index.ts";
 import { firstSite } from "../../content/lib/course.ts";
@@ -482,6 +485,47 @@ export async function generate(
     })),
   );
   files["examples.json"] = json(examples);
+  // Precompute toolId → sorted lesson IDs so /toolbox/$toolId never downloads or lints the 2.6 MB examples.json.
+  const usageSeen = new Map<string, string[]>();
+  const usageByTool = new Map<string, Set<string>>();
+  const usageCtxBase: Omit<LintContext, "meter"> = {
+    profile: "studio",
+    unlocked: new Set(),
+    allowPreview: true,
+    key: null,
+  };
+  for (const ex of examples) {
+    const lesson = /^([A-Z]\d+\.L\d+)(?=[/@]|$)/.exec(ex.ref)?.[1];
+    if (!lesson) continue;
+    const meter = (ex.meter ?? "4/4") as MeterId;
+    const cacheKey = `${meter}\0${ex.code}`;
+    let used = usageSeen.get(cacheKey);
+    if (!used) {
+      try {
+        used = [
+          ...new Set(lintOak(ex.code, { ...usageCtxBase, meter }, R.toolbox).used as readonly string[]),
+        ];
+      } catch {
+        used = [];
+      }
+      usageSeen.set(cacheKey, used);
+    }
+    for (const id of used) {
+      let set = usageByTool.get(id);
+      if (!set) {
+        set = new Set();
+        usageByTool.set(id, set);
+      }
+      set.add(lesson);
+    }
+  }
+  files["tool-usage.json"] = json(
+    Object.fromEntries(
+      [...usageByTool.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, set]) => [id, [...set].sort()]),
+    ),
+  );
   files["sounds-used.json"] = json(
     Object.fromEntries(authored.map((l) => [l.def.id, soundsOf(codeStringsOf(l).map((c) => c.code))])),
   );

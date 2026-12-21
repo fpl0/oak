@@ -1,13 +1,13 @@
 // The app's one OakStrudel (interfaces §8: `createOakStrudel` once, here). Strudel and its sound pack are heavy,
 // so the adapter is created on the first gesture or when a workbench needs an editor. The editor can load
 // while the browser waits for a gesture. The top bar reflects when sound itself is available.
-import type { OakStrudel } from "@oak/strudel";
+import type { OakStrudel, PackManifest } from "@oak/strudel";
 import { isDesktopApp } from "./app-update.ts";
 import { loadContent } from "./content.ts";
 import { getMasterVolume } from "./settings.ts";
 import { useShell } from "./shell-store.ts";
 
-interface SoundManifest {
+interface SoundManifest extends Partial<PackManifest> {
   packVersion: string;
   publicRoot: string;
 }
@@ -22,7 +22,7 @@ async function readManifest(): Promise<SoundManifest> {
   const json = (await res.json()) as Partial<SoundManifest>;
   if (typeof json.packVersion !== "string" || typeof json.publicRoot !== "string")
     throw new Error("the sound manifest has no packVersion");
-  return { packVersion: json.packVersion, publicRoot: json.publicRoot };
+  return json as SoundManifest;
 }
 
 /** Same-origin shell files this page loaded (index, chunks, CSS, fonts), for the worker's shell cache. */
@@ -102,8 +102,13 @@ async function create(): Promise<OakStrudel> {
     import("@oak/grader"),
   ]);
   registerServiceWorker(manifest.packVersion);
+  const fullManifest =
+    Array.isArray(manifest.sampleMaps) && typeof manifest.soundfontUrl === "string"
+      ? (manifest as PackManifest)
+      : undefined;
   const oak = strudel.createOakStrudel({
     soundsRoot: manifest.publicRoot,
+    ...(fullManifest ? { manifest: fullManifest } : {}),
     toolbox: content.toolbox,
     lint: (code, ctx) => grader.lintOak(code, ctx, content.toolbox),
     // The app's keymap owns Ctrl/Cmd/Alt+. (it also stops non-Strudel sources); this module unlocks itself.
@@ -115,15 +120,20 @@ async function create(): Promise<OakStrudel> {
       return d.motion === "reduced" || d.calm === "1";
     },
   });
-  oak.master.setVolume(getMasterVolume());
-  // On a direct link the browser can hold resume() until a gesture. Waiting for its
-  // timeout blocks the editor. Warm the pack regardless, and check again in case a
-  // gesture arrived during that work. Keep the usual parallel start on an active page.
-  const canStart = () => oak.ctx.state === "running" || navigator.userActivation?.isActive;
-  const starting = canStart() ? oak.unlock() : null;
-  await oak.ready;
-  if (starting) await starting;
-  else if (canStart()) await oak.unlock();
+  try {
+    oak.master.setVolume(getMasterVolume());
+    // On a direct link the browser can hold resume() until a gesture. Waiting for its
+    // timeout blocks the editor. Warm the pack regardless, and check again in case a
+    // gesture arrived during that work. Keep the usual parallel start on an active page.
+    const canStart = () => oak.ctx.state === "running" || navigator.userActivation?.isActive;
+    const starting = canStart() ? oak.unlock() : null;
+    await oak.ready;
+    if (starting) await starting;
+    else if (canStart()) await oak.unlock();
+  } catch (e) {
+    oak.dispose();
+    throw e;
+  }
   resolved = oak;
   // Dev-server test hook (e2e/platform.pw.ts reads the master-bus level); never in a production build.
   if (import.meta.env.DEV) (globalThis as { __oakStrudel?: OakStrudel }).__oakStrudel = oak;

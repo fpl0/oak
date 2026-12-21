@@ -246,7 +246,7 @@ describe("Hour 13 music-theory regression pins", () => {
     }
   });
 
-  test("J2.L03: S4 HELD bar 1 (G4 over Fm7) has no m2 clash, while bar 3 (Ab4 over Eb^7) keeps the G4–Ab4 rub", async () => {
+  test("J2.L03: S4 HELD bar 1 (G5 over Fm7) has no m2 clash, while bar 3 (Ab5 over Eb^7) keeps the G5–Ab5 rub", async () => {
     const l = await lesson("J2/L03/lesson.ts");
     const stim = (exOf(l, "S4").stimulus as { code: string }).code;
     const r = await evalHeadless(stim, 4);
@@ -258,8 +258,8 @@ describe("Hour 13 music-theory regression pins", () => {
     expect(barNotes("chords", 0).some((c) => Math.abs((barNotes("mel", 0)[0] as number) - c) === 1)).toBe(
       false,
     );
-    expect(barNotes("chords", 2)).toContain(67); // G4 right under Ab4 (68)
-    expect(barNotes("mel", 2)).toEqual([68]);
+    expect(barNotes("chords", 2)).toContain(79); // G5 right under Ab5 (80)
+    expect(barNotes("mel", 2)).toEqual([80]);
   });
 
   test("J5.L04: tonic bars 1 and 5 voice C6 without B3 a minor 9th below Aura Lee's C5", async () => {
@@ -574,7 +574,7 @@ describe("Hour 16 music-theory & voicing regression pins", () => {
     const georgiaBase = JC4_PIECES.piano;
     for (const [dict, anchor] of [
       ["ireal", "e4"],
-      ["lefthand", "d4"],
+      ["lefthand", "eb4"],
       ["guidetones", "e4"],
     ] as const) {
       const code =

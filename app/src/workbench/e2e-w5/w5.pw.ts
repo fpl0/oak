@@ -327,9 +327,13 @@ test("Studio: bass roles, blue notes, the swing badge and the 12-bar chart", asy
   await page.keyboard.press("Shift+B");
   await page.keyboard.press("Shift+U");
   await expect(wb).toHaveAttribute("data-line-lenses", "sections bassRoles blueNotes");
-  // The chord chart: at the sketch's 4 bars it says the code is longer; at 12 bars it charts the whole chorus,
-  // four bars a line, names the form, and writes the chords without their voicing's bass.
+  // The chord chart: Studio opens the 12-bar blues at its full 12 bars; narrowing the loop to 4 says the code is
+  // longer, and at 12 bars it charts the whole chorus, four bars a line, names the form, and writes the chords
+  // without their voicing's bass.
   await page.keyboard.press("Shift+P");
+  await expect(wb).toHaveAttribute("data-piece-bars", "12");
+  await page.getByRole("combobox", { name: "Length" }).selectOption("4");
+  await expect(wb).toHaveAttribute("data-piece-bars", "4");
   await expect(page.getByTestId("chart-short")).toContainText("Showing 4 of the 12 bars");
   await page.getByRole("combobox", { name: "Length" }).selectOption("12");
   await expect(wb).toHaveAttribute("data-piece-bars", "12");
@@ -396,8 +400,8 @@ test("Toolbox: the Wave 5 pages play their example with its panel or probe", asy
   await setup(page);
   await page.routeWebSocket(/.*/, () => {});
   await page.goto("/toolbox/tb.lpf");
-  await expect(page.getByTestId("tool-hint")).toContainText("Everything above 600 Hz fades");
   await expect(page.locator(`${WB}[data-analysis=ready]`)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("tool-hint")).toContainText("Everything above 600 Hz fades");
   await expect(page.locator("[data-testid=probe][data-kind=filter]")).toContainText("Press Play");
   await page.getByTestId("play-toggle").click();
   await expect(page.getByTestId("probe-caption")).toContainText("Low-pass at 600 Hz", { timeout: 20_000 });

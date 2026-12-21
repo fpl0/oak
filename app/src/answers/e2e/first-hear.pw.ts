@@ -90,7 +90,7 @@ test("persistent silence never opens a microphone or counts the cue", async ({ p
   await interruptBuffer(page, "twice");
   await page.getByRole("button", { name: "Sing", exact: true }).click();
   await expect
-    .soft(page.getByRole("alert").filter({ hasText: /music.*start/i }))
+    .soft(page.getByRole("alert").filter({ hasText: /singing cue didn’t finish/i }))
     .toBeVisible({ timeout: 5000 });
   const html = page.locator("html");
   await expect.soft(html).not.toHaveAttribute("data-mic", "1", { timeout: 300 });

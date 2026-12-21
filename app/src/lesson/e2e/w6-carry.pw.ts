@@ -172,14 +172,15 @@ test("d4: unchecked numerals survive a reload; Check says which bars are empty; 
   await expect(page.getByTestId("check-reason")).toHaveText("Bar 3 and bar 4 are still empty.");
   await shootBoth(page, "w6-check-reason", "check");
 
-  // Leaving the step forgets it: back one step and forward again.
+  // Looking back to an earlier step keeps the active step's unchecked draft intact.
   await page.keyboard.press("Alt+ArrowLeft");
   await stepIs(page, "S5");
   await page.goto("/learn/U15.L02?preview=true&step=S6");
   await stepIs(page, "S6");
   await expect(slot(0)).toBeVisible({ timeout: 30_000 });
-  await expect(slot(0)).not.toContainText("IV");
-  await expect(page.getByTestId("check-reason")).toHaveCount(0);
+  await expect(slot(0)).toContainText("IV");
+  await expect(slot(1)).toContainText("V7/V");
+  await expect(page.getByTestId("check-reason")).toHaveText("Bar 3 and bar 4 are still empty.");
 
   // The whole line, checked: the server (here the preview) has it now, and a reload starts clean.
   expect(await enterNumerals(page, step$(page), ["IV", "V7/V", "V7", "I"])).toBe(true);

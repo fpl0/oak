@@ -317,7 +317,7 @@ const POP: Kit = {
   nines: false,
   swing: "",
   sounds: { bass: "ebass", chords: "piano", lead: "piano", pad: "strings" },
-  gain: { kick: 0.32, snare: 0.14, hats: 0.09, perc: 0.08, bass: 0.61, chords: 0.2, lead: 0.48, pad: 0.1 },
+  gain: { kick: 0.26, snare: 0.16, hats: 0.09, perc: 0.08, bass: 0.42, chords: 0.24, lead: 0.54, pad: 0.1 },
   room: 0.25,
   lpf: 800,
   chordsPan: 0.42,

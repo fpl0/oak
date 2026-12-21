@@ -113,13 +113,16 @@ export function annotateAbc(
   const span = (from: number) => (from === 0 && score.pickup ? perLine + 1 : perLine);
   for (let from = 0; from < nBars; from += span(from)) {
     const to = Math.min(nBars, from + span(from));
+    // Preserve system-spacing directives (e.g. `%%vskip 12`) emitted by `toAbc` between systems.
+    while (body[i]?.startsWith("%%")) out.push(body[i++] as string);
     for (const { s, v, vi } of voices) {
       if (multi) {
         if (body[i] !== `V:${v.id}`) return abc;
         out.push(body[i++] as string);
       }
       const music = body[i++];
-      if (music === undefined || music.startsWith("w:") || music.startsWith("V:")) return abc;
+      if (music === undefined || music.startsWith("w:") || music.startsWith("V:") || music.startsWith("%%"))
+        return abc;
       // Every voice of a staff gets its lines (a chord under a tune is labelled too). abcjs keeps room under a
       // staff for its first voice's lyric lines only and sets the numerals under them, so a later voice's lines
       // would print over the numerals (the Wave 4 review; c5). As `toAbc` does, the first voice is padded with a

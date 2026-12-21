@@ -4,7 +4,8 @@
 // four-note chords and swings from U03 on). A checkpoint's Make plays the Band content/checkpoints.ts names for it
 // (`CHECKPOINT_MAKE_BANDS`), else the Band of its unit's last Make.
 import type { BandId, BandRef, CheckpointId, FlavourId, KeySpec, LessonDef, SessionId } from "@oak/api";
-import { type BandSetup, straightenBandCode } from "@oak/strudel";
+import type { BandSetup } from "@oak/strudel";
+import { straightenBandCode } from "@oak/strudel/band";
 import { type SongBand, songBandTracks } from "@oak/strudel/song-compose";
 import { bandById, bandCodeAt } from "../../../content/bands/index.ts";
 import { CHECKPOINT_MAKE_BANDS } from "../../../content/checkpoints.ts";

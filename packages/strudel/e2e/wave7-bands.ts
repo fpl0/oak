@@ -221,7 +221,7 @@ const funk16 = (f: Flavour): string =>
   semiLayers(f, {
     drums: `stack(s("${FUNK_KICK}").gain(${drumsOf(f, f === "flavour.pop" ? 0.65 : 1)}), s("${FUNK_SNARE}").velocity(${FUNK_SNARE_VELOCITY}).gain(${drumsOf(f, f === "flavour.pop" ? 0.65 : 1)}), s("hh*16").velocity("[1 .7 .86 .7]*4").gain(${num(KITS[f].hatsGain)}))`,
     bass: '"<[-24 ~ ~ -12 ~ ~ -24 ~ ~ ~ -14 ~ -24 ~ -17 ~] [-19 ~ ~ -7 ~ ~ -19 ~ ~ ~ -9 ~ -19 ~ -12 ~]>"',
-    chords: '"<[-8,-2,2] [-3,3,7]>"',
+    chords: '"<[-8,-2,2] [-5,-3,3]>"',
     // Muted: each chop a third of its sixteenth long (the "muted guitar" of the brief is the chord sound held short).
     chordsTail: '.struct("~ x ~ x x ~ x ~ ~ x ~ x x ~ x ~").clip(.3).velocity("[.86 1]*8")',
     chordsSound:

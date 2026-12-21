@@ -217,6 +217,7 @@ export function StepLayout({
   recheckOnEdit,
 }: StepLayoutProps) {
   const h = useStepHost();
+  const stepRef = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const answers = useRef<HTMLDivElement>(null);
   const [starts] = useState(() => new Set<StartAnswer>());
@@ -255,6 +256,21 @@ export function StepLayout({
     const el = heading.current;
     if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
   }, [stepKey]);
+  // Crossing the 760px layout split switches `.oak-lesson-step` between a two-column fixed frame and a
+  // single scrolling column. Keep any focused control (e.g. the code editor at 200% zoom) scrolled into view.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(width < 760px)");
+    const keepVisible = () => {
+      const root = stepRef.current;
+      const focused = document.activeElement;
+      if (root && focused instanceof HTMLElement && root.contains(focused) && focused !== heading.current) {
+        focused.scrollIntoView({ block: "nearest", behavior: "instant" });
+      }
+    };
+    mq.addEventListener("change", keepVisible);
+    return () => mq.removeEventListener("change", keepVisible);
+  }, []);
   const prompt = h.exercise?.prompt;
   const how =
     h.mode === "lesson"
@@ -277,6 +293,7 @@ export function StepLayout({
   return (
     <AnswerNavigation value={active ? { starts, next, startAnswer } : null}>
       <div
+        ref={stepRef}
         className={clsx(
           "oak-lesson-step grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[760px]:grid-rows-[minmax(0,1fr)_fit-content(42%)] min-[760px]:overflow-hidden",
           wide

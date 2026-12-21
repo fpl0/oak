@@ -17,6 +17,7 @@ export interface ConfusionTrialInput {
       qualities?: readonly string[] | null;
       degrees?: readonly string[] | null;
       rn?: readonly string[] | null;
+      text?: readonly string[] | null;
       grouping?: readonly number[] | null;
     } | null;
     skipped?: boolean;
@@ -88,6 +89,7 @@ function pairFromTrial(t: ConfusionTrialInput): [string, string] | null {
     cleanToken(ans.qualities?.[0]) ??
     cleanToken(ans.degrees?.[0]) ??
     cleanToken(ans.rn?.[0]) ??
+    cleanToken(ans.text?.[0]) ??
     (ans.grouping && ans.grouping.length > 0 ? ans.grouping.join("+") : null);
   const expected = cleanToken(t.category);
   if (expected && chosen && expected !== chosen) return [expected, chosen];

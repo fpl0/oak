@@ -126,6 +126,7 @@ export function patchOf(c: OnboardingContext): OnboardingPatch {
     skipped: [...c.skipped],
     firstEdit: c.firstEdit,
     sketchId: c.sketchId,
+    replace: true,
   };
   if (c.finishedAt) p.finished = true;
   return p;
@@ -156,10 +157,10 @@ export const onboardingMachine = setup({
           {
             target: "active",
             actions: assign(({ event }) => {
-              const st = event.state;
-              // A saved step ahead of what was finished (an old client, a hand-typed URL) falls back.
+              const st = { ...event.state, quiet: event.quiet };
+              // A saved step ahead of what was finished (or off-route in Quiet mode) falls back to the frontier.
               const step = canVisit(st, st.step) ? st.step : frontier(st);
-              return { ...st, step, quiet: event.quiet };
+              return { ...st, step };
             }),
           },
         ],

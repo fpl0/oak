@@ -42,7 +42,7 @@ test("a pickup shares page one with eight full bars. Later systems and note labe
   const labels = staff.locator(".abcjs-bar-number");
   const range = staff.getByTestId("staff-pager");
   await expect(range).toContainText("Bars 0–8 of 16");
-  await expect(labels).toHaveText(["5"]);
+  await expect(labels).toHaveText(["4", "7"]);
   await expect(staff.locator('[data-oak-events][aria-label*="pickup bar 0, beat 3"]')).toHaveCount(1);
   await expect(staff.locator('[data-oak-events][aria-label*="bar 8, beat 1"]')).toHaveCount(1);
   await staff.screenshot({ path: info.outputPath("pickup.png") });
@@ -51,7 +51,7 @@ test("a pickup shares page one with eight full bars. Later systems and note labe
   await page.keyboard.press("Enter");
   await expect(range).toContainText("Bars 9–16 of 16");
   await expect(next).toBeDisabled();
-  await expect(labels).toHaveText(["9", "13"]);
+  await expect(labels).toHaveText(["9", "12", "15"]);
   await expect(staff).toHaveAttribute("data-chord-symbols", /^Dm7\/F G C\/E$/);
   await expect(staff.locator('[data-oak-events][aria-label*="bar 9, beat 1"]')).toHaveCount(1);
   await expect(staff.locator('[data-oak-events][aria-label*="bar 16, beat 1"]')).toHaveCount(1);

@@ -929,20 +929,28 @@ export async function walkLesson(page: Page, def: LessonLike, o: WalkOptions): P
       continue;
     }
     if (step.kind === "make") {
-      const rule = (ex.rubric ?? []).find((r) => r.required);
+      const rule = (ex.rubric ?? []).find((r) => r.required) as
+        | { id: string; required?: boolean; rule?: string; fn?: string; params?: { waveParts?: boolean } }
+        | undefined;
+      const ruleIds = !rule
+        ? []
+        : rule.rule === "custom" && rule.fn === "control-set" && rule.params?.waveParts === true
+          ? [`${rule.id}-waves`, `${rule.id}-partials`]
+          : [rule.id];
       // The starter leaves the rule that counts open; the passing sketch ticks it.
-      if (rule)
-        await expect(page.locator(`[data-rule="${rule.id}"]`)).toHaveAttribute("data-ok", "0", {
+      for (const id of ruleIds)
+        await expect(page.locator(`[data-rule="${id}"]`)).toHaveAttribute("data-ok", "0", {
           timeout: 30_000,
         });
       const code = passingCode(ex);
       expect(code, `${label}: the Make has a passing test`).not.toBeNull();
       await setCode(page, code as string);
-      if (rule)
-        await expect(
-          page.locator(`[data-rule="${rule.id}"]`),
-          `${label}: the rule that counts`,
-        ).toHaveAttribute("data-ok", "1", { timeout: 30_000 });
+      for (const id of ruleIds)
+        await expect(page.locator(`[data-rule="${id}"]`), `${label}: the rule that counts`).toHaveAttribute(
+          "data-ok",
+          "1",
+          { timeout: 30_000 },
+        );
       await page.getByTestId("save-sketch").click();
       continue;
     }
@@ -1097,7 +1105,11 @@ export async function walkLesson(page: Page, def: LessonLike, o: WalkOptions): P
     for (const wrong of mistakes ? ex.tests.filter((t) => t.expect === "fail") : []) {
       const how = await answerOrSubmit(page, ex, wrong.response);
       if (how === "none") continue;
-      if (how === "widget") await check(page);
+      if (how === "widget") {
+        // scale-builder with `from` intentionally disables Check while the pad still matches its starting scale.
+        if (ex.answer?.ui === "scale-builder" && (await page.getByTestId("check").isDisabled())) continue;
+        await check(page);
+      }
       await expectHonestFeedback(page, answerLeaks(ex, null), `${label} wrong (${wrong.name})`);
       await expectPinned(page, wrong, label);
       break;

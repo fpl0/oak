@@ -116,6 +116,11 @@ test.beforeEach(async ({ page }) => {
 
 test("the hub groups families by stage, with locked, later and open states", async ({ page }) => {
   const problems = watch(page);
+  const seeded = await page.request.post(`${stack.apiURL}/api/dev/seed`, {
+    headers: { "X-Oak": "1", Origin: stack.baseURL },
+    data: { point: "fresh" },
+  });
+  expect(seeded.ok()).toBe(true);
   await completeLessons(page, ["U00.L01", "U00.L02", "U01.L01", "U02.L01"]);
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/practice");
@@ -169,6 +174,7 @@ test("free practice runs a full set from the keyboard alone", async ({ page }) =
     // Answer with a digit (1 higher, 2 lower, 3 same); the pad has focus.
     await page.keyboard.press(String((i % 3) + 1));
     await expect(page.getByTestId("trial-feedback")).toBeVisible();
+    await expect(page.getByTestId("next-trial")).toBeFocused();
     if (!shot) {
       await shoot(page, SHOTS, "trial-feedback", "paper");
       shot = true;

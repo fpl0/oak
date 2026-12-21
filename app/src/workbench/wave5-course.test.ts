@@ -233,7 +233,9 @@ function regionProblems(s: Shown, m: WorkbenchModel): string[] {
   const melodyIds = new Set(h.melody.keys());
   for (const r of h.regions) {
     const at = r.from + 1e-6;
-    const sounding = voices.filter((e) => e.onset <= at && e.end > at && !melodyIds.has(e.id));
+    const sounding = voices.filter(
+      (e) => e.onset <= at && e.end > at && !melodyIds.has(e.id) && e.track !== "fx",
+    );
     if (sounding.length < 3) continue;
     const midis = sounding.map((e) => Math.round(e.midi as number));
     const bass = Math.min(...midis);

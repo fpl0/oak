@@ -2,7 +2,7 @@ import type { WorkbenchEditor } from "../workbench/Workbench.tsx";
 
 /** Select a live outline, or place the caret in an empty one, without changing the learner's code. */
 export function editRegions(editor: WorkbenchEditor) {
-  if (!editor.boxed || editor.readOnly || !editor.boxCount) return null;
+  if (editor.readOnly || !editor.boxCount) return null;
   if (editor.boxCount > 4)
     return (
       <select

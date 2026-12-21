@@ -16,10 +16,15 @@ test("a take with no voice says Oak didn't hear one (never 'Code didn't run.')",
   await noHmr(page);
   const problems = watch(page);
   await openToday(page);
+  // Warm audio before LessonPlayer's cold module graph floods Vite dev's HTTP/1.1 sockets.
+  await page.getByRole("button", { name: /^Audio:/ }).click();
+  await expect(page.getByRole("button", { name: "Audio: Ready" })).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("start-session").click();
   await walkLesson(page, u00l02, { stopAt: "S5" });
   await page.getByRole("button", { name: "Sing", exact: true }).click();
-  await expect(page.getByTestId("sing-phase")).toContainText("Done: 0 of 1 in tune", { timeout: 30_000 });
+  await expect(page.getByTestId("sing-phase")).toContainText("Done. Oak didn't hear a voice.", {
+    timeout: 30_000,
+  });
   await page.getByTestId("check").click();
   const summary = page.getByTestId("step-feedback-summary");
   await expect(summary).toContainText("didn't hear a voice");

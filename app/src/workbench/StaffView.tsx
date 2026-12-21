@@ -14,7 +14,7 @@ import {
   renderStaff,
   tagChordLabels,
 } from "@oak/notation/render";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { beatLocation, staffReading } from "../lib/staff-reading.ts";
 import { type AnnotationKinds, anyAnnotation, NO_ANNOTATIONS } from "./annotate.ts";
 import type { BusState, HighlightBus } from "./highlight-bus.ts";
@@ -206,15 +206,30 @@ export function StaffView({
   annRef.current = ann;
   const annKey = ann ? `${+ann.degree}${+ann.solfege}${+ann.noteName}` : "";
   // The staff's width decides how many bars share a line when texts sit under the notes.
+  // Measure synchronously in useLayoutEffect before the first abcjs engrave, and debounce resizes so dragging
+  // the tutor splitter does not re-engrave on every pointer-move pixel.
   const [hostWidth, setHostWidth] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = hostRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setHostWidth(Math.round(el.clientWidth / 20) * 20);
-    const ro = new ResizeObserver(measure);
+    if (!el) return;
+    const quant = (w: number) => Math.round(w / 20) * 20;
+    const initial = quant(el.clientWidth);
+    if (initial > 0) setHostWidth((prev) => (prev === initial ? prev : initial));
+    if (typeof ResizeObserver === "undefined") return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const ro = new ResizeObserver(() => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        const next = quant(el.clientWidth);
+        setHostWidth((prev) => (prev === next ? prev : next));
+      }, 120);
+    });
     ro.observe(el);
-    measure();
-    return () => ro.disconnect();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      ro.disconnect();
+    };
   }, []);
   // A lead sheet engraves the melody alone on one staff: its busiest bar and its staff count are the melody's,
   // not the full score's (a waltz's chords under its tune paged the lead sheet one bar at a time).
@@ -524,11 +539,13 @@ export function StaffView({
   markGuideRef.current = markGuide;
   const applyRef = useRef(apply);
   applyRef.current = apply;
-  // The page follows the bar that plays; the guide-tone marks follow the lens.
+  // The page follows the bar that plays; the guide-tone marks follow the lens (and re-run after renderStaff).
   useEffect(() => {
     applyRef.current(bus.get());
+  }, [bus, playBar]);
+  useEffect(() => {
     markGuideRef.current();
-  }, [bus, playBar, guide]);
+  }, [guide]);
 
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;

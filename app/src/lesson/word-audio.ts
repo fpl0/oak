@@ -13,7 +13,7 @@ for (const [length, ids] of [
   call-and-response pickup lead-sheet approach-tone relative-minor parallel-minor subtonic dominant-seventh
   major-seventh-chord minor-seventh-chord interval-inversion compound-interval anticipation mode
   characteristic-tone dorian lydian phrygian sus-chord avoid-note quartal-voicing drop-2 close-position
-  displacement laid-back grouping hemiola metric-modulation rotation montuno tumbao saturation vibrato
+  displacement laid-back grouping hemiola rotation montuno tumbao saturation vibrato
   detune register texture density chop clave harmonic-series filter resonance feedback`,
   ],
   [3, "voicing swing-ratio polymeter bitcrusher fm-synthesis"],
@@ -25,7 +25,7 @@ for (const [length, ids] of [
   guide-tones rootless-voicing mixolydian secondary-dominant tonicization borrowed-chord modal-mixture
   picardy-third reharmonization modulation pivot-chord direct-modulation sixth-chord ii-v-i shell-voicing
   minor-ii-v-i altered-dominant extension chord-scale a-voicing b-voicing charleston walking-bass head
-  contrafact backdoor passing-diminished foreground tritone-sub cutoff rhythm-changes lfo`,
+  contrafact backdoor passing-diminished foreground tritone-sub cutoff rhythm-changes lfo metric-modulation`,
   ],
   [6, "secondary-ii-v"],
   [8, "outro unique-event cycle-of-fourths coltrane-changes energy-curve"],

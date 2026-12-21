@@ -65,7 +65,7 @@ describe("CircleOfFifths SVG framing & hub label fit", () => {
 
   test("Workbench A/B shortcuts guard textField, Transcribe caps editor height & rolls back ownDraft, SketchEditor toasts errors", () => {
     const wb = readFileSync(join(import.meta.dir, "Workbench.tsx"), "utf8");
-    expect(wb).toContain("if (!ab || !can.ab || textField) return;");
+    expect(wb).toContain("if (!ab || !can.ab || textField || ev.repeat) return;");
 
     const css = readFileSync(join(import.meta.dir, "workbench.css"), "utf8");
     expect(css).toMatch(

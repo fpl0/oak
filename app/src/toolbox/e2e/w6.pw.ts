@@ -180,8 +180,13 @@ test("Studio after U12.L01: sevenths and guide tones are there; applied and borr
   await expect(d7).toHaveAttribute("data-symbol", /^D7/);
   await expect(d7).not.toHaveAttribute("data-rn", /./);
   await expect(d7).toHaveAttribute("data-reduced", "1");
-  await expect(page.locator("li.oak-chord-region[data-borrowed]")).toHaveCount(0);
   await expect(page.locator(".oak-chord-arrow")).toHaveCount(0);
+  const laterRoll = page.getByRole("button", { name: "Roll: later bars" });
+  const earlierRoll = page.getByRole("button", { name: "Roll: earlier bars" });
+  // Bars 5–8 hold Fm, A♭, B♭: when dense half-bar changes page the roll at 4 bars, step to page 2 to check them.
+  if (await laterRoll.isVisible()) await laterRoll.click();
+  await expect(page.locator("li.oak-chord-region[data-borrowed]")).toHaveCount(0);
+  if (await earlierRoll.isVisible()) await earlierRoll.click();
   // Chromatic solfège is ahead too (U15.L01): the ♯4 of bar 4 has no syllable in the notes table.
   await page.getByRole("button", { name: "Notes table" }).click();
   const sharp4 = page.getByTestId("notes-table").locator("tr", { hasText: "♯4" }).first();
@@ -196,7 +201,9 @@ test("Studio after U12.L01: sevenths and guide tones are there; applied and borr
   await expect(wb).toHaveAttribute("data-depth", "sevenths applied borrowed chromatic");
   await expect(d7).toHaveAttribute("data-target", "V");
   await expect(d7).toHaveAttribute("data-resolves", "1");
+  if (await laterRoll.isVisible()) await laterRoll.click();
   await expect(page.locator("li.oak-chord-region[data-borrowed]")).toHaveCount(3);
+  if (await earlierRoll.isVisible()) await earlierRoll.click();
   await page.getByRole("button", { name: "Notes table" }).click();
   await expect(page.getByTestId("notes-table").locator("tr", { hasText: "♯4" }).first()).toContainText("fi");
   await page.getByRole("button", { name: "Notes table" }).click();

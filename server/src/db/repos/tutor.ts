@@ -503,8 +503,9 @@ export class TutorRepo {
       this.db,
       `SELECT SUM(COALESCE(cost_usd, 0)) AS cost, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
          SUM(cache_read) AS cread, SUM(cache_creation) AS ccreate, MAX(included_in_plan) AS plan, SUM(requests) AS requests
-       FROM tutor_usage WHERE day LIKE ?`,
-      `${month}-%`,
+       FROM tutor_usage WHERE day >= ? AND day <= ?`,
+      `${month}-01`,
+      `${month}-31`,
     );
     return {
       costUsd: Number(r?.cost ?? 0),
@@ -520,8 +521,9 @@ export class TutorRepo {
     return all<{ lane: string; requests: number; input: number; output: number; cost: number }>(
       this.db,
       `SELECT lane, SUM(requests) AS requests, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
-         SUM(COALESCE(cost_usd, 0)) AS cost FROM tutor_usage WHERE day LIKE ? GROUP BY lane ORDER BY lane`,
-      `${month}-%`,
+         SUM(COALESCE(cost_usd, 0)) AS cost FROM tutor_usage WHERE day >= ? AND day <= ? GROUP BY lane ORDER BY lane`,
+      `${month}-01`,
+      `${month}-31`,
     ).map((r) => ({
       lane: r.lane as Lane,
       requests: Number(r.requests),

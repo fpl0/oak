@@ -14,8 +14,21 @@ mock.module("@tanstack/react-router", () => ({
   useNavigate: () => () => Promise.resolve(),
 }));
 
+mock.module("../../lib/content.ts", () => ({
+  useContent: () => ({
+    data: {
+      families: [
+        { id: "fam.chd.quality-7th", title: "Seventh-chord qualities", generator: "chord-quality" },
+        { id: "fam.jzz.ii-v", title: "ii-V ear training", generator: "progression" },
+      ],
+    },
+  }),
+}));
+
 mock.module("../../lib/queries.ts", () => ({
-  usePracticeDiagnostics: () => ({ data: { leeches: [], topConfusions: [], trendDeltas: [] } }),
+  usePracticeDiagnostics: () => ({
+    data: { leeches: [], shelvedLeeches: [], topConfusions: [], trendDeltas: [] },
+  }),
   useLeechAction: () => ({ mutateAsync: async () => ({}), isPending: false }),
   usePracticeRoutines: () => ({
     data: {
@@ -72,12 +85,15 @@ mock.module("../../studio/use-start-sketch.ts", () => ({
 const { TodayGraduate } = await import("./TodayGraduate.tsx");
 
 describe("TodayGraduate", () => {
-  test("renders routine checklist, presets, weekly prompt, no start-session testid, and clean NEVER7 copy", () => {
+  test("renders routine checklist with all pinned family links, presets, weekly prompt, no start-session, and clean NEVER7 copy", () => {
     const html = renderToStaticMarkup(<TodayGraduate />);
     expect(html).toContain('data-testid="today-graduate"');
     expect(html).toContain('data-testid="routine-checklist"');
     expect(html).toContain('data-testid="weekly-prompt-card"');
     expect(html).toContain('data-testid="weekly-prompt-open"');
+    expect(html).toContain('data-testid="routine-block-toggle-0"');
+    expect(html).toContain("Seventh-chord qualities");
+    expect(html).toContain("ii-V ear training");
     expect(html).toContain("Jazz Ear &amp; Voicings");
     expect(html).toContain("Pocket &amp; Odd Meters");
     expect(html).not.toContain('data-testid="start-session"');

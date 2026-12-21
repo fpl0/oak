@@ -51,15 +51,32 @@ import { useFocusHeaderContent } from "../../ui/shell/focus-header.ts";
 export const Route = createFileRoute("/practice/$familyId")({
   validateSearch: (
     q: Record<string, unknown>,
-  ): { skill?: string; level?: number; rehab?: boolean; speed?: boolean; a?: string; b?: string } => {
-    const out: { skill?: string; level?: number; rehab?: boolean; speed?: boolean; a?: string; b?: string } =
-      {};
+  ): {
+    skill?: string;
+    level?: number;
+    rehab?: boolean;
+    speed?: boolean;
+    a?: string;
+    b?: string;
+    drillId?: string;
+  } => {
+    const out: {
+      skill?: string;
+      level?: number;
+      rehab?: boolean;
+      speed?: boolean;
+      a?: string;
+      b?: string;
+      drillId?: string;
+    } = {};
     if (isSkillId(q.skill)) out.skill = q.skill;
     if (typeof q.level === "number" && Number.isSafeInteger(q.level) && q.level > 0) out.level = q.level;
     if (q.rehab === true || q.rehab === "1" || q.rehab === "true") out.rehab = true;
     if (q.speed === true || q.speed === "1" || q.speed === "true") out.speed = true;
     if (typeof q.a === "string" && q.a.length > 0 && q.a.length < 40) out.a = q.a;
     if (typeof q.b === "string" && q.b.length > 0 && q.b.length < 40) out.b = q.b;
+    if (typeof q.drillId === "string" && q.drillId.length > 0 && q.drillId.length < 80)
+      out.drillId = q.drillId;
     return out;
   },
   component: FamilyPractice,
@@ -67,7 +84,7 @@ export const Route = createFileRoute("/practice/$familyId")({
 
 function FamilyPractice() {
   const { familyId } = Route.useParams();
-  const { skill, level, rehab, speed, a, b } = Route.useSearch();
+  const { skill, level, rehab, speed, a, b, drillId } = Route.useSearch();
   const state = useDrillData();
   const def = state.status === "ready" ? state.data.defs.get(familyId) : undefined;
   const title = def?.title ?? "Practice";
@@ -93,13 +110,14 @@ function FamilyPractice() {
         </EmptyState>
       ) : (
         <Family
-          key={`${familyId}|${skill ?? ""}|${level ?? ""}|${rehab ? "r" : ""}|${speed ? "s" : ""}`}
+          key={`${familyId}|${skill ?? ""}|${level ?? ""}|${rehab ? "r" : ""}|${speed ? "s" : ""}|${drillId ?? ""}`}
           def={def}
           data={state.data}
           skillId={skill}
           requestedLevel={level}
           initialMode={rehab ? "rehab" : speed ? "speed" : null}
           initialPair={a && b ? [a, b] : null}
+          initialDrillId={drillId ?? null}
         />
       )}
     </Page>
@@ -113,6 +131,7 @@ function Family({
   requestedLevel,
   initialMode,
   initialPair,
+  initialDrillId,
 }: {
   def: FamilyDef;
   data: DrillData;
@@ -120,6 +139,7 @@ function Family({
   requestedLevel: number | undefined;
   initialMode: "rehab" | "speed" | null;
   initialPair: [string, string] | null;
+  initialDrillId: string | null;
 }) {
   const st = data.states.get(def.id);
   // Dev only (drills/dev.ts): a browser spec may open a family whose lessons are not authored yet.
@@ -272,6 +292,7 @@ function Family({
         data={data}
         level={level}
         pair={adaptivePair}
+        initialSessionId={initialDrillId}
         onBack={() => setAdaptiveMode(null)}
         onDone={() => {
           afterSet();

@@ -159,11 +159,11 @@ test("CF-T session 1 from “CF-T open”: the form map first, wrong then right,
   await expect(rows(page, "bass").first()).not.toHaveAttribute("data-state", "locked");
   await expect(rows(page, "bass").nth(2)).toContainText(`Section 3 (${sections[2]?.label}) · bass`);
 
-  // The first A of Five Foot Two turns around in bar 8. Copying the
-  // second A verbatim is a close pass, with two places to hear again.
+  // The first A of Five Foot Two splits bar 8 between C and G7 ([0 4]). Writing a
+  // full-bar G7 bass ([4 8]) there is a close pass (91%), with two places in bar 8 to hear again.
   const exact = `${tempo(song)}\n\nbass: ${song.answerKey.layers.bass}`;
   expect(song.id).toBe("song.five-foot-two");
-  await setCode(page, "CF-T", exact.replace("[0 4] [4 8] [0 4]", "[0 4] [0 4] [0 4]"));
+  await setCode(page, "CF-T", exact.replace("[4 1] [0 4] [0 4] [0 4]", "[4 1] [0 4] [4 8] [0 4]"));
   await passRows(page, "bass");
   const first = rows(page, "bass").first();
   const verdict = page.getByTestId("x1-feedback");

@@ -18,6 +18,26 @@ describe("rehab-contrast generator", () => {
     expect(cmp.b.audioPlan.events.length).toBeGreaterThan(0);
   });
 
+  test("buildRehabCompare spells dim7 double-flat 7th and augmented sharp 5th accurately", () => {
+    const sevDef = FAMILIES.find((f) => f.id === "fam.chd.quality-7th")!;
+    const sevRt = bindFamily(sevDef);
+    const dimCmp = buildRehabCompare(
+      sevRt,
+      ["dim7", "m7b5"],
+      3,
+      DEFAULT_PROFILE,
+      sevDef.levels[2]!.categories,
+    );
+    expect(dimCmp.distinguishingNote).toContain("𝄫7");
+    expect(dimCmp.distinguishingNote).toContain("♭7");
+
+    const triDef = FAMILIES.find((f) => f.id === "fam.chd.quality-triad")!;
+    const triRt = bindFamily(triDef);
+    const augCmp = buildRehabCompare(triRt, ["aug", "maj"], 2, DEFAULT_PROFILE, triDef.levels[1]!.categories);
+    expect(augCmp.distinguishingNote).toContain("♯5");
+    expect(augCmp.distinguishingNote).toContain("5");
+  });
+
   test("buildRehabCompare highlights the single 6th difference between dorian and minor", () => {
     const famDef = FAMILIES.find((f) => f.id === "fam.key.mode")!;
     const rt = bindFamily(famDef);

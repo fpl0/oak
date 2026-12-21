@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { type CheckpointItemSpec, CheckpointOutcomeSchema } from "@oak/api";
 import { fixtureContent, fixtureLesson, GATE_EXERCISE } from "../content/fixture.ts";
+import { ContentIndex } from "../content/index.ts";
 import { ApiError } from "../errors.ts";
 import { LearnerAdapter } from "../srs-wiring.ts";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
@@ -648,14 +649,20 @@ describe("checkpoint attempts", () => {
       ),
     ).toBe(false);
     const marks = [{ skillId: "R03", mean: 0.3, items: 2, role: "gating", ok: false }] as const;
-    const plan = () => checkpointRepairs(content, repos, "U01.CP", marks, false);
-    const expected: ReturnType<typeof plan> = [{ skillId: "R03", familyId: null, sets: 0 }];
-    const original = family.skills;
-    family.skills = [{ skill: "R06", w: 1 }];
-    expect(plan()).toEqual(expected);
-    family.skills = original;
-    family.generator = "mix.rhythm";
-    expect(plan()).toEqual(expected);
+    const planWith = (patch: Partial<typeof family>) =>
+      checkpointRepairs(
+        new ContentIndex({
+          ...content.source,
+          families: content.source.families.map((f) => (f.id === family.id ? { ...f, ...patch } : f)),
+        }),
+        repos,
+        "U01.CP",
+        marks,
+        false,
+      );
+    const expected: ReturnType<typeof planWith> = [{ skillId: "R03", familyId: null, sets: 0 }];
+    expect(planWith({ skills: [{ skill: "R06", w: 1 }] })).toEqual(expected);
+    expect(planWith({ generator: "mix.rhythm" })).toEqual(expected);
   });
 
   test("Quiet, absent mic and inactive cards suppress a saved set without spending or deleting it", () => {

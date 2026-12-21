@@ -82,14 +82,13 @@ export function VersionsWorkspace({
   const [picked, setPicked] = useState<Vid | null>(null);
   const doneCount = Math.max(views.filter((v) => v.status === "done").length, state.sessionsDone);
   const [prevDone, setPrevDone] = useState(doneCount);
-  const doneIncreased = doneCount > prevDone;
+  const resetPicked = doneCount > prevDone && !allDone;
   if (doneCount !== prevDone) {
     setPrevDone(doneCount);
-    if (doneIncreased && picked !== null) setPicked(null);
+    if (resetPicked && picked !== null) setPicked(null);
   }
   const active: Vid =
-    (doneIncreased ? null : picked) ??
-    versionOfSession(versions, allDone ? null : (current?.id ?? null), null);
+    (resetPicked ? null : picked) ?? versionOfSession(versions, allDone ? null : (current?.id ?? null), null);
   const open = (v: Vid) => versionOpen(versions, v, indexOf, currentIndex);
   const labelOf = (v: Vid) =>
     versions.find((x) => x.id === v)?.label ?? (v === "a" ? "Version one" : "Version two");

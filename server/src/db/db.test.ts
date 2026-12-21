@@ -268,10 +268,10 @@ describe("schema", () => {
       db.close();
     }
   });
-  test("0001 to 0028 create all course, feedback and goal tables and set user_version", () => {
+  test("0001 to 0031 create all course, feedback, goal, adaptive and index tables and set user_version", () => {
     const db = openDb(":memory:");
     expect(schemaVersion(db)).toBe(latestVersion());
-    expect(latestVersion()).toBe(29);
+    expect(latestVersion()).toBe(31);
     const expected = [
       "settings",
       "learner_profile",
@@ -347,6 +347,8 @@ describe("schema", () => {
       "goals",
       "listening_recall",
       "listening_takes",
+      "practice_routines",
+      "srs_leeches",
     ];
     expect(tableNames(db).sort()).toEqual([...expected].sort());
     expect(all<{ foreign_keys: number }>(db, "PRAGMA foreign_keys")[0]?.foreign_keys).toBe(1);

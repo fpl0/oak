@@ -47,8 +47,10 @@ beforeEach(() => {
   usePrefs.setState({ tutorWidth: 360, tutorOpen: true });
 });
 
-afterEach(() => {
-  act(() => root?.unmount());
+afterEach(async () => {
+  await act(async () => {
+    root?.unmount();
+  });
 });
 
 afterAll(async () => {
@@ -56,10 +58,10 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-function mountPanel() {
+async function mountPanel() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   root = createRoot(container);
-  act(() => {
+  await act(async () => {
     root.render(
       <QueryClientProvider client={qc}>
         <KeymapProvider>
@@ -72,8 +74,8 @@ function mountPanel() {
 }
 
 describe("TutorPanel ResizeHandle", () => {
-  test("pointercancel stops resizing and removes window pointermove listener", () => {
-    const handle = mountPanel();
+  test("pointercancel stops resizing and removes window pointermove listener", async () => {
+    const handle = await mountPanel();
     expect(handle).not.toBeNull();
     act(() => {
       handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 500, pointerId: 1 }));
@@ -92,8 +94,8 @@ describe("TutorPanel ResizeHandle", () => {
     expect(usePrefs.getState().tutorWidth).toBe(400);
   });
 
-  test("unmounting mid-drag removes window pointermove listener", () => {
-    const handle = mountPanel();
+  test("unmounting mid-drag removes window pointermove listener", async () => {
+    const handle = await mountPanel();
     expect(handle).not.toBeNull();
     act(() => {
       handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 500, pointerId: 1 }));

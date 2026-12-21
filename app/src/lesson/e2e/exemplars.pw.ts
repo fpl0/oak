@@ -151,11 +151,15 @@ test("U01.L01 Heartbeat: every step, a wrong variant first, keyboard only on S6,
   await page.getByTestId("play-toggle").click();
   await expect(page.locator('[data-rule="every-beat"]')).toHaveAttribute("data-ok", "1", { timeout: 20_000 });
   await expect(page.locator('[data-rule="two-lines"]')).toHaveAttribute("data-ok", "1");
-  // The Make plays inside the unit song (spec 2026-11-24-unit-songs-design.md §5.3): the transport's chips tell today's
-  // code from Oak's parts, where the plain Band's "chords (band)" used to be: one chip per part of the song.
+  // The Make plays inside the unit song (spec 2026-11-24-unit-songs-design.md §5.3): today's parts sit on the
+  // transport bar and Oak's backing parts open from the Song mix toggle.
   await expect(page.getByRole("button", { name: "Mute Drums (today's code)", exact: true })).toBeVisible();
+  const mixToggle = page.getByTestId("song-mix-toggle");
+  await expect(mixToggle).toBeVisible();
+  await mixToggle.click();
   await expect(page.getByRole("button", { name: "Mute Chords (Oak)", exact: true })).toBeVisible();
   await expect(page.getByTestId("mute-part:chords")).toBeVisible();
+  await mixToggle.click();
   await page.getByTestId("play-toggle").click();
   await page.getByTestId("sketch-title").fill("My first heartbeat");
   await page.getByTestId("save-sketch").click();

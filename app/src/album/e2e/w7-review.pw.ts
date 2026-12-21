@@ -131,9 +131,10 @@ test("Export against a real-time take with the Band; Cancel half-way; Export whi
   await twoBarsWithBand(page, () => sourceCode);
 
   await page.goto("/album");
-  const sideB = page.locator("section[data-side='B']");
-  await expect(sideB).toBeVisible({ timeout: 60_000 });
-  await sideB.locator("li[data-track]").first().getByRole("link").first().click();
+  // C0 on Side A is a Band-backed capstone (AC1 writes its own drums/bass/chords, so it has no Band overlay).
+  const sideA = page.locator("section[data-side='A']");
+  await expect(sideA).toBeVisible({ timeout: 60_000 });
+  await sideA.locator("li[data-track]").first().getByRole("link").first().click();
   await expect(page.getByTestId("export")).toBeVisible({ timeout: 60_000 });
   const trackId = /\/album\/([^/?#]+)/.exec(page.url())?.[1] as string;
   const detail = (await api(page, "GET", `/album/tracks/${trackId}`)).body as {

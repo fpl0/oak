@@ -84,7 +84,7 @@ for (const m of SCREENSHOT_MATRIX) {
     await page.getByTestId("keysig-surface").focus();
     for (const k of ["#", "C", "F"]) await page.keyboard.press(k);
     await page.keyboard.press("ControlOrMeta+Shift+Enter");
-    await expect(page.getByTestId("step-feedback")).toContainText("out of order");
+    await expect(page.getByTestId("step-feedback")).toContainText("Check their order");
     await noOverflow(page);
     await shoot(page, SHOTS, "w3-keysig-wrong", m.theme);
   });

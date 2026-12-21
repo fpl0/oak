@@ -110,7 +110,7 @@ test("optional practice in a completed lesson has no new listening gate", async 
   await seed(page, "after U02.L03");
   await page.goto("/learn/U02.L03?step=S4");
   await stepIs(page, "S4");
-  const next = page.getByTestId("ear-next");
+  const next = page.getByTestId("new-series");
   await next.click();
   await choice(page).click();
   await expect(page.getByTestId("check")).toBeEnabled();

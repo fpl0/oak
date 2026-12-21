@@ -119,12 +119,17 @@ describe("a map leaf leads to the skill it names", () => {
   test("the bass concept waits until the family can actually draw a line", () => {
     const f = families.find((f) => f.id === "fam.har.bass");
     if (!f) throw Error("Missing bass drill");
-    const state = { card: "active" as const, skillId: "B03", state: undefined, states: new Map() };
-    const before = at("U09.L07");
-    const after = at("U10.L04");
+    const state = { card: "active" as const, skillId: "B02", state: undefined, states: new Map() };
+    const before = at("U08.L02");
+    const after = at("U08.L03");
     expect(familyStatus(f, { ...state, lessonStatus: before }).kind).toBe("not-yet");
-    expect(practiseTarget(skill("B03"), ctx(before))).toMatchObject({ kind: "lesson" });
+    expect(practiseTarget(skill("B02"), ctx(before))).toMatchObject({ kind: "lesson" });
     expect(familyStatus(f, { ...state, lessonStatus: after }).kind).toBe("active");
+    expect(practiseTarget(skill("B02"), ctx(after))).toMatchObject({
+      kind: "family",
+      familyId: f.id,
+      focus: "B02",
+    });
     expect(practiseTarget(skill("B03"), ctx(after))).toMatchObject({
       kind: "family",
       familyId: f.id,
@@ -199,13 +204,17 @@ describe("unscheduled cards", () => {
     expect(topics("R3.L01")).toEqual(["deck.rhy.euclid"]);
     expect(topics("R3.L02")).toEqual(["deck.rhy.euclid", "deck.rhy.clave"]);
     expect(practiseTarget(skill("N09"), ctx(open))).toMatchObject({
-      kind: "cards",
-      deckId: "deck.rhy.divisions",
+      kind: "family",
+      familyId: "fam.rhy.read",
+      focus: "N09",
     });
+    expect(decksOf(skill("N09"), ctx(open)).map((d) => d.id)).toContain("deck.rhy.divisions");
     expect(practiseTarget(skill("C09"), ctx(open))).toMatchObject({
-      kind: "cards",
-      deckId: "deck.chd.suspensions",
+      kind: "family",
+      familyId: "fam.chd.spell",
+      focus: "C09",
     });
+    expect(decksOf(skill("C09"), ctx(open)).map((d) => d.id)).toContain("deck.chd.suspensions");
   });
   test("each card waits for its own lesson, including later gates inside an open deck", () => {
     for (const d of decks) {

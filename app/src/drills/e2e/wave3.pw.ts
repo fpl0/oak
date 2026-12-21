@@ -155,6 +155,7 @@ test("a degree set: cadence, the degree pad, hear it resolve, and the way home s
     const next = page.getByTestId("next-trial");
     if ((await next.textContent())?.includes("Sing it home")) {
       sung++;
+      await expect(next).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("pitch-lane")).toBeVisible();
       // Ribbons are labelled by degree; the text alternative names the targets.
@@ -174,6 +175,7 @@ test("a degree set: cadence, the degree pad, hear it resolve, and the way home s
       await expect(page.getByRole("button", { name: /Hear it resolve/ })).toBeVisible();
       if (i === 0) await shoot(page, SHOTS, "fet-feedback", "paper");
     }
+    await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
   }
   await expect(page.getByTestId("set-summary")).toHaveCount(1);
@@ -230,6 +232,7 @@ test("the same set in Quiet mode: the way home is heard, imagined with Space, an
     const next = page.getByTestId("next-trial");
     if ((await next.textContent())?.includes("Hear it home")) {
       heard++;
+      await expect(next).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("quiet-resolution")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("stage-text")).toHaveText("Hear it in your head, then press Space.");
@@ -237,6 +240,7 @@ test("the same set in Quiet mode: the way home is heard, imagined with Space, an
       await page.keyboard.press("Space");
       await expect(page.getByTestId("trial-feedback")).toContainText("Heard home, in your head.");
     }
+    await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
   }
   await expect(page.getByTestId("set-summary")).toBeVisible({ timeout: 30_000 });
@@ -290,6 +294,7 @@ test("an interval set opens with a passive-listen block: named pairs, nothing to
     await page.keyboard.press("5");
     await expect(page.getByTestId("trial-feedback")).toBeVisible();
     if (i === 0) await shoot(page, SHOTS, "interval-feedback", "paper");
+    await expect(page.getByTestId("next-trial")).toBeFocused();
     await page.keyboard.press("Enter");
   }
   expect(posts.size).toBe(3);
@@ -327,7 +332,7 @@ test("melodic dictation: degrees by ear with Play mine and A/B by bar, one trial
   await expect(page.getByTestId("replay-budget")).toContainText("Replays 0 of");
   await expect(page.getByTestId("play-mine")).toBeDisabled();
   for (const d of want) await page.keyboard.press(d.replace(/^[b#]/, ""));
-  await expect(page.getByTestId("play-mine")).toBeEnabled();
+  await expect(page.getByTestId("play-mine")).toBeEnabled({ timeout: 20_000 });
   await page.getByTestId("play-mine").click();
   await expect(page.getByTestId("replay-budget")).toContainText("Replays 0 of");
   await tools.getByRole("button", { name: /A\/B bar 1/ }).click();

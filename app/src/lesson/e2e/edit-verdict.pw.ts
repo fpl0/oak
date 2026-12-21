@@ -52,7 +52,7 @@ test("Looking back lets a learner edit and check the new version without changin
   page,
 }) => {
   await seed(page, "after U03.L01");
-  await page.goto("/learn/U03.L01");
+  await page.goto("/learn/U03.L01?step=S8");
   await stepIs(page, "S8");
   for (const id of ["S7", "S6", "S5"]) {
     await back(page).click();

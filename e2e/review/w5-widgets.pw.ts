@@ -145,6 +145,11 @@ test("U11.L07 S6: straight or swung answered wrong five times: never a dead end"
   await useUiPrefs(page, { theme: "paper" });
   const problems = watch(page);
   await openStep(page, "U11.L07", "S6");
+  const play = page.getByTestId("play-stimulus");
+  if ((await play.getAttribute("aria-describedby"))?.endsWith("-check-why")) {
+    await play.click();
+    await expect(play).not.toHaveAttribute("aria-describedby", /-check-why$/, { timeout: 30_000 });
+  }
   const t = await trialOf(page);
   const right = (t?.choice ?? [])[0] as string;
   expect(right).toMatch(/straight|swung/);

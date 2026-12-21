@@ -157,6 +157,7 @@ test("a sung resolution: Try again sings the way home again as practice; the rec
     await waitForDegreeTarget(page);
     await page.keyboard.press("1");
     await expect(feedback).toBeVisible();
+    await expect(next).toBeFocused();
     if ((await next.textContent())?.includes("Sing it home")) idx = i;
     else await page.keyboard.press("Enter");
   }
@@ -246,12 +247,12 @@ async function reloadCard(page: Page, missingReply: boolean) {
   await expect(field).toBeFocused({ timeout: 60_000 });
   await page.keyboard.type("D");
   await page.keyboard.press("Enter");
-  await expect(card.getByRole("status")).toHaveText(/^It is C\./);
+  await expect(card.getByRole("status")).toHaveText(/^Not quite\. It is C\./);
   await expect.poll(() => reviews.length).toBe(1);
   if (missingReply) await expect(card.getByRole("button", { name: "Retry save" })).toBeVisible();
   else await expect(card.getByTestId("result-line")).toHaveText(PRACTICE_LINE);
   await page.reload();
-  await expect(card.getByRole("status")).toHaveText(/^It is C\./, { timeout: 60000 });
+  await expect(card.getByRole("status")).toHaveText(/^Not quite\. It is C\./, { timeout: 60000 });
   if (missingReply) await expect(card.getByRole("button", { name: "Retry save" })).toBeVisible();
   await card.getByTestId("result-retry").click();
   await expect(field).toBeFocused({ timeout: 60_000 });

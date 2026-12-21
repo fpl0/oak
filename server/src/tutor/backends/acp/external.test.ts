@@ -207,6 +207,11 @@ test("antigravity captures bounded redacted stderr and connect awaits dispose be
       env: {},
       timeoutMs: 5_000,
     });
+    // Wait for the subprocess's stdout stream to reach EOF (as connect() sees on exit) before reading stderr.
+    if ("readable" in handle.target) {
+      const reader = handle.target.readable.getReader();
+      while (!(await reader.read()).done) {}
+    }
     const captured = await handle.stderr?.();
     await handle.dispose();
     // Calling dispose() twice (after process already exited) never throws.

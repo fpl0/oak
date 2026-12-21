@@ -118,7 +118,7 @@ mock.module(new URL("../../voice/services.ts", import.meta.url).pathname, () => 
   }),
 }));
 
-const { AudioSettings, OutputCheck, TestPhrase } = await import("./audio.tsx");
+const { AudioSettings, OutputCheck, TestPhrase } = await import("./-audio-view.tsx");
 const { getClickVolume, getMasterVolume, setClickVolume, setMasterVolume } = await import(
   "../../lib/settings.ts"
 );

@@ -46,6 +46,7 @@ type SessionHandle = {
 type LessonStep = {
   id: string;
   kind: string;
+  earTrials?: number;
   exercise?: {
     kind: string;
     answer?: { ui?: string };
@@ -120,7 +121,7 @@ async function minorSetByKeys(page: Page): Promise<void> {
     } else if (await vis(page, "pitch-lane")) {
       // Singing the way home: the take ends by itself (sung, or skipped after its window).
       const fb = page.getByTestId("trial-feedback");
-      if (/Sung home|Sung\. The trace|Singing skipped/.test(await textNow(fb))) {
+      if (/Sung home|Sung\. The trace|Your singing matched|Singing skipped/.test(await textNow(fb))) {
         sung++;
         await expect(page.getByTestId("way-home")).toBeVisible();
         const a = await active(page);
@@ -132,7 +133,7 @@ async function minorSetByKeys(page: Page): Promise<void> {
       const next = await textNow(page.getByTestId("next-trial")).catch(() => "");
       const said = await textNow(page.getByTestId("trial-feedback"));
       console.log(`[trial] ${said.slice(0, 80)} · next: ${next}`);
-      if (/Sung home|Sung\. The trace|Singing skipped/.test(said)) {
+      if (/Sung home|Sung\. The trace|Your singing matched|Singing skipped/.test(said)) {
         sung++;
         sungAndOn = true;
       }
@@ -264,14 +265,31 @@ test("a whole U10 day from the keyboard, with reduced motion", async ({ page, re
       continue;
     }
     if (ex.answer?.ui === "degree-pad") {
-      // The drawn loop's bass by degree keys (♭3, ♭6 and ♭7 are digits too).
-      const trial = (await page.evaluate(() =>
-        (globalThis as unknown as { __oakLesson: { trial(): unknown } }).__oakLesson.trial(),
-      )) as { degrees?: string[] } | null;
-      expect(trial?.degrees?.length, "a drawn bass to answer").toBeGreaterThan(0);
-      await tabTo(page, (a) => a.option === "degree", "the degree pad");
-      for (const d of trial?.degrees ?? []) await page.keyboard.press(d.replace(/^[b#]/, ""));
-      await checkStep(page, /pass/);
+      // The drawn loop's bass by degree keys (♭3, ♭6 and ♭7 are digits too). Listen first on each question.
+      const total = s.earTrials ?? 1;
+      for (let n = 1; n <= total; n++) {
+        if (n > 1) {
+          const nextQ = page.getByTestId("ear-next");
+          await expect(nextQ).toBeEnabled({ timeout: 30_000 });
+          await nextQ.press("Enter");
+          await expect(page.getByTestId("ear-progress")).toHaveAttribute("data-number", String(n), {
+            timeout: 30_000,
+          });
+        }
+        const play = page.getByTestId("play-stimulus");
+        if ((await play.getAttribute("aria-describedby"))?.endsWith("-check-why")) {
+          await tabTo(page, byId("play-stimulus"), "Play");
+          await page.keyboard.press("Enter");
+          await expect(play).not.toHaveAttribute("aria-describedby", /-check-why$/, { timeout: 30_000 });
+        }
+        const trial = (await page.evaluate(() =>
+          (globalThis as unknown as { __oakLesson: { trial(): unknown } }).__oakLesson.trial(),
+        )) as { degrees?: string[] } | null;
+        expect(trial?.degrees?.length, "a drawn bass to answer").toBeGreaterThan(0);
+        await tabTo(page, (a) => a.option === "degree", "the degree pad");
+        for (const d of trial?.degrees ?? []) await page.keyboard.press(d.replace(/^[b#]/, ""));
+        await checkStep(page, /pass/);
+      }
       await continueStep(page);
       continue;
     }
@@ -311,6 +329,7 @@ test("a whole U10 day from the keyboard, with reduced motion", async ({ page, re
     await tabTo(page, byText(/See the rest of today/), "See the rest of today");
     await page.keyboard.press("Enter");
   }
+  await expect(page.getByTestId("done-for-today")).toBeVisible({ timeout: 30_000 });
   await shootAll(page, "w5-kbd-coda");
   await tabTo(page, byId("done-for-today"), "Done for today");
   await page.keyboard.press("Enter");

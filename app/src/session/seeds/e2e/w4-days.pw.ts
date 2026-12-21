@@ -296,9 +296,14 @@ test("C2 session 2: resumed from the top, released, and the release Coda (Quiet 
     await p.goto("/session/coda");
     await expect(p.getByTestId("coda-release")).toBeVisible({ timeout: 30_000 });
   });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/session/coda");
-  await expect(page.getByTestId("done-for-today")).toBeFocused({ timeout: 20_000 });
+  const unlockContinue = page.getByTestId("unlock-continue");
+  const doneForToday = page.getByTestId("done-for-today");
+  await expect(unlockContinue.or(doneForToday).first()).toBeVisible({ timeout: 20_000 });
+  if (await unlockContinue.isVisible()) await unlockContinue.click();
+  await expect(doneForToday).toBeFocused({ timeout: 20_000 });
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === "/");
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "done");

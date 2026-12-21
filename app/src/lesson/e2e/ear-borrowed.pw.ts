@@ -1,4 +1,4 @@
-import { expect, stepIs, test } from "./support.ts";
+import { expect, playEarTarget, stepIs, test } from "./support.ts";
 import { noOverflow, reseedFresh, seed } from "./w3support.ts";
 
 test.afterAll(async ({ request }) => reseedFresh(request));
@@ -29,6 +29,7 @@ test("the borrowed-chord set mixes locating a bar with naming a chord and restor
       await expect(page.getByTestId("count-in-label")).toContainText(/Bar 1/i);
       await page.getByTestId("play-stimulus").click();
     }
+    await playEarTarget(page);
     await options.first().press("Space");
     await page.getByTestId("check").click();
     if (n === 5) break;

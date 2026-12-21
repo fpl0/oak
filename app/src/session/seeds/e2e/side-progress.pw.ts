@@ -35,7 +35,7 @@ test("two optional lessons count in Sound Design and leave the core at the same 
   await expect(unit).toContainText("2 side lessons taken");
   await expect(unit).toContainText("0 of 3 later lessons done");
   await expect(unit.getByRole("listitem")).toHaveCount(7);
-  await expect(unit.locator('a[href^="/learn/"]')).toHaveCount(4);
+  await expect(unit.locator('a[href^="/learn/"]')).toHaveCount(3);
   await expect(unit.getByRole("link", { name: "Waves & Harmonics" })).toBeVisible();
   await expect(unit.getByRole("link", { name: "Envelopes", exact: true })).toBeVisible();
   await expect(unit.getByRole("link", { name: "Grit" })).toHaveCount(0);
@@ -57,7 +57,7 @@ test("the first sound lesson also counts when returning to the track after the c
   const sound = page.locator("#unit-A1");
   await expect(sound.getByRole("heading")).toContainText("1 of 7 done");
   await expect(sound).toContainText("1 side lesson taken");
-  await expect(sound.locator('a[href^="/learn/"]')).toHaveCount(5);
+  await expect(sound.locator('a[href^="/learn/"]')).toHaveCount(3);
 });
 
 test("after the core a completed day still offers the skipped side lesson once and links the other tracks", async ({

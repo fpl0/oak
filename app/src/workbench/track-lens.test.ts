@@ -101,12 +101,12 @@ keys: note("<[f3,a3,c4,e4] [f3,a3,b3,e4] [e3,g3,b3,d4]>").s("piano")
 bass: chord("<Dm7 G7 C^7>").rootNotes(2).s("fingerbass")`,
       3,
     );
-    // The harmony reads no chord band here (five notes with the bass: see the grader note); the roll's labels come
-    // from the changes line's symbols.
+    // The harmony reads the sounding five-note extended chords (hand voicing over bass); the roll's labels carry
+    // those extended symbols in jazz notation alongside the rootless A/B voicing shape.
     expect(m.track?.voicings.map((v) => `${v.chord} ${v.label} ${v.roles}`)).toEqual([
-      "D–7 rootless A ♭3 5 ♭7 9",
-      "G7 rootless B ♭7 9 3 13",
-      "C∆7 rootless A 3 5 7 9",
+      "D–9 rootless A ♭3 5 ♭7 9",
+      "G13 rootless B ♭7 9 3 13",
+      "C∆9 rootless A 3 5 7 9",
     ]);
   });
 

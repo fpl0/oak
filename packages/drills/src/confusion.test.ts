@@ -99,4 +99,26 @@ describe("extractConfusionPairs", () => {
     const trials = [mkTrial({}), mkTrial({})];
     expect(extractConfusionPairs(trials, { minWrong: 3, now })).toEqual([]);
   });
+
+  test("extracts fallback confusion pairs from response.answer.text", () => {
+    const trials = [0, 1, 2].map((i) =>
+      mkTrial({
+        familyId: "fam.not.read",
+        category: "F4",
+        confusion: null,
+        response: { answer: { text: ["G4"] } },
+        at: `2026-12-1${i}T12:00:00Z`,
+      }),
+    );
+    const pairs = extractConfusionPairs(trials, { windowDays: 30, minWrong: 3, now });
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0]).toMatchObject({
+      familyId: "fam.not.read",
+      a: "F4",
+      b: "G4",
+      count: 3,
+      aToB: 3,
+      bToA: 0,
+    });
+  });
 });

@@ -109,12 +109,13 @@ export class MasteryRepo {
   }
   /** One project's prior rubric marks, including pre-attribution version IDs. */
   capstoneMarks(capstoneId: string) {
-    const prefix = `${capstoneId}:`;
+    const lo = `${capstoneId}:`;
+    const hi = `${capstoneId};`;
     return all<{ sourceId: string; skillId: string; score: number }>(
       this.db,
-      "SELECT source_id AS sourceId, skill_id AS skillId, score FROM evidence WHERE source_kind = 'rubric-rule' AND substr(source_id, 1, ?) = ? ORDER BY id",
-      prefix.length,
-      prefix,
+      "SELECT source_id AS sourceId, skill_id AS skillId, score FROM evidence WHERE source_kind = 'rubric-rule' AND source_id >= ? AND source_id < ? ORDER BY id",
+      lo,
+      hi,
     );
   }
   /** docs/design/retry.md §3.6: a source or one of its rule marks gave evidence, on any day. */

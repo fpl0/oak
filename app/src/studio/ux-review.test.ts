@@ -103,7 +103,9 @@ describe("SketchEditor length auto-expansion and Mod+S dialog guard", () => {
     expect(flat).toContain(
       "if (dirty && !alreadySaved()) { return new Promise((resolve) => setPendingBuild(",
     );
-    expect(flat).toContain("beforeTutor.current = null; liveRef.current = code; drafts.clear();");
+    expect(flat).toContain(
+      "beforeTutor.current = null; liveRef.current = code; bpmRef.current = nextBpm; drafts.clear();",
+    );
     expect(flat).toContain("dirty={dirty}");
   });
 });

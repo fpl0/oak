@@ -144,6 +144,7 @@ async function toFamily(page: Page, familyId: string, opts: { hear?: boolean } =
     await startTheSet(page, opts.hear === true);
   }
   await expect(page.getByTestId("trial-counter")).toHaveText(/Trial 1 of \d+/, { timeout: 60_000 });
+  await expect.poll(async () => (await currentTrial(page))?.family, { timeout: 15_000 }).toBe(familyId);
   return item;
 }
 
@@ -170,7 +171,8 @@ async function totalOf(page: Page): Promise<number> {
   return Number((await page.getByTestId("trial-counter").textContent())?.match(/of (\d+)/)?.[1]);
 }
 async function nextTrial(page: Page): Promise<void> {
-  await page.getByTestId("next-trial").focus();
+  const next = page.getByTestId("next-trial");
+  await expect(next).toBeFocused({ timeout: 10_000 });
   await page.keyboard.press("Enter");
 }
 

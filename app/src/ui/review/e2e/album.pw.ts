@@ -25,11 +25,11 @@ test("an album with no recordings yet, and a take abandoned mid-way", async ({ p
 
   await useUiPrefs(page, { theme: "paper", motion: "off" });
   await page.goto("/album");
-  await expect(page.getByTestId("album-meta")).toHaveText("1 track · no recordings yet");
+  await expect(page.getByTestId("album-meta")).toHaveText("1 track · no playback available");
   await expect(page.getByRole("button", { name: "Play all" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Play all" })).toHaveAttribute(
     "title",
-    /No track has a recording yet/,
+    /Open a track to check its recordings/,
   );
 
   await page.goto(`/album/${trackId}`);

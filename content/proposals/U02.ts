@@ -40,14 +40,14 @@ export const U02_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = note("<[c2 ~ c2 c3 ~ c2 c2 ~ ~ c2 c3 c2 ~ ~ c2 ~] [f2 ~ f2 f3 ~ f2 f2 ~ ~ f2 f3 f2 ~ ~ f2 ~]>")',
+        find: 'const bassChorus = note("<[c2 ~ c2 c3 ~ c2 c2 ~ ~ c2 c3 c2 ~ ~ c2 ~] [f2 ~ f2 c2 ~ f2 f2 ~ ~ f2 c2 f2 ~ ~ f2 ~]>")',
         replace:
-          'const bassChorus = note("<[c2 ~ c2 ~ ~ c2 c2 ~ ~ c2 c3 ~ ~ ~ c2 ~] [f2 ~ f2 ~ ~ f2 f2 ~ ~ f2 f3 ~ ~ ~ f2 ~]>")',
+          'const bassChorus = note("<[c2 ~ c2 ~ ~ c2 c2 ~ ~ c2 c3 ~ ~ ~ c2 ~] [f2 ~ f2 ~ ~ f2 f2 ~ ~ f2 c2 ~ ~ ~ f2 ~]>")',
       },
       {
-        find: 'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 c3 ~ c2 c2 ~ ~ c2 c3 c2 ~ ~ c2 ~] [f2 ~ f2 f3 ~ f2 f2 ~ ~ f2 f3 f2 ~ ~ f2 ~]>")',
+        find: 'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 g1 ~ c2 c2 ~ ~ c2 g1 c2 ~ ~ c2 ~] [f2 ~ f2 c2 ~ f2 f2 ~ ~ f2 c2 f2 ~ ~ f2 ~]>")',
         replace:
-          'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 ~ ~ c2 c2 ~ ~ c2 c3 ~ ~ ~ c2 ~] [f2 ~ f2 ~ ~ f2 f2 ~ ~ f2 f3 ~ ~ ~ f2 ~]>")',
+          'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 ~ ~ c2 c2 ~ ~ c2 g1 ~ ~ ~ c2 ~] [f2 ~ f2 ~ ~ f2 f2 ~ ~ f2 c2 ~ ~ ~ f2 ~]>")',
       },
     ],
     loop: {

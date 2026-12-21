@@ -261,8 +261,10 @@ test("pattern player realism: R0 on the grid, R1–R4 bounded and deterministic,
   expect(Math.abs((hats[1] as number) - 1 / 6)).toBeLessThanOrEqual(max);
   expect(of(r.r2, "ref_mel").every((h) => Math.abs(h.begin - Math.round(h.begin * 8) / 8) <= max)).toBe(true);
   expect([...of(r.r2, "ref_mel"), ...of(r.r2, "ref_drums")].every((h) => h.value.room === 0.3)).toBe(true);
-  // R3: the target 6 dB down
-  expect(of(r.r3, "ref_mel").every((h) => Math.abs((h.value.gain as number) - 0.5012) < 0.001)).toBe(true);
+  // R3: the target 6 dB down from superdough's 0.8 default gain (0.8 * 10^(-6/20) ≈ 0.4010)
+  expect(
+    of(r.r3, "ref_mel").every((h) => Math.abs((h.value.gain as number) - 0.8 * 10 ** (-6 / 20)) < 0.001),
+  ).toBe(true);
   // R4: the target on the tenor with a drift of at most ±30 cents in 10-cent steps; drums untouched in sound
   for (const h of of(r.r4, "ref_mel")) {
     expect(h.value.s).toBe("tenor");

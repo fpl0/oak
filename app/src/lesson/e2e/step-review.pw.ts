@@ -14,7 +14,10 @@ test.afterAll(async ({ request }) => reseedFresh(request));
 test("review by mouse and keyboard preserves a completed lesson's Make and focus", async ({ page }) => {
   await seed(page, "after U01.L01");
   await page.setViewportSize({ width: 1280, height: 720 });
+  // Reopening a completed lesson starts at step 1 while keeping every step (and the Make) reachable.
   await page.goto("/learn/U01.L01");
+  await stepIs(page, "S1");
+  await page.goto("/learn/U01.L01?step=S8");
   await stepIs(page, "S8");
   const editor = page.getByTestId("editor-root").locator(".cm-content");
   await expect(editor).toBeVisible();

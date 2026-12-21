@@ -13,10 +13,11 @@
 // `destinationGain` on `resetGlobalEffects()` and connects it straight to the destination, so the bus
 // hooks `initializeAudio` of the controller's output and re-attaches.
 import * as webaudio from "@strudel/webaudio";
+import { LIMITER } from "./limits.ts";
 import { listenStage } from "./listen-through.ts";
 import type { MasterBus } from "./types.ts";
 
-export const LIMITER = { threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.1 } as const;
+export { LIMITER };
 
 /** Makeup gain the compressor applies, in dB: `−(threshold − threshold / ratio) × 0.6`. */
 export function limiterMakeupDb(
@@ -74,6 +75,7 @@ export function createMasterBus(ctx: AudioContext): MasterBusInternals {
   fade.connect(trim);
   trim.connect(volume);
   monitorInput.connect(volume);
+  monitorInput.connect(analyser);
   volume.connect(listen.input);
   listen.output.connect(ctx.destination);
   trim.connect(analyser);

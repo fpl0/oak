@@ -402,7 +402,7 @@ async function deepChecks(h: Harness, point: string, plan: SessionPlan): Promise
     case "C7 released": {
       const draft = await draftCode("C7");
       expect((await capstone("C7")).status).toBe("released");
-      expect(draft.code).toContain('.scale("<C4:major!32 D4:major!8>")');
+      expect(draft.code).toContain('.scale("<C5:major!32 D5:major!8>")');
       expect((await capstone("CF-A")).status).toBe("open");
       break;
     }

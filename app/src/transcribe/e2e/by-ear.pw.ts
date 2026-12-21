@@ -328,7 +328,7 @@ test("hear the lower and upper lines independently, then return to the whole cho
   await open(page, "band");
   const check = page.getByTestId("by-ear");
   const click = async (name: string) => check.getByRole("button", { name, exact: true }).click();
-  const code = 'keys: note("<g3 b3 f#3 [g3 g3] g3 g3 a3 g3>")';
+  const code = 'keys: note("<g3 b3 f#3 [a3 g3] g3 g3 a3 g3>")';
   await editor(page).click();
   await page.keyboard.insertText(code);
   await click("Check by ear");

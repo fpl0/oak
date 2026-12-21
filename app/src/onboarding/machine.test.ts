@@ -240,6 +240,7 @@ describe("transitions", () => {
       skipped: [],
       firstEdit: 3,
       sketchId: null,
+      replace: true,
     });
     expect(patchOf({ ...c, finishedAt: "x" }).finished).toBe(true);
   });
@@ -306,5 +307,20 @@ describe("the machine", () => {
     const a = createActor(onboardingMachine).start();
     a.send({ type: "LOADED", state: { ...saved, finishedAt: "2026-11-11T10:00:00.000Z" }, quiet: false });
     expect(a.getSnapshot().status).toBe("done");
+  });
+  test("LOADED in Quiet mode skips off-route mic-only steps like range", () => {
+    const a = createActor(onboardingMachine).start();
+    a.send({
+      type: "LOADED",
+      state: {
+        ...freshState(),
+        step: "range",
+        completed: ["welcome", "loop", "edit", "react", "prefs", "tutor", "headphones", "mic"],
+        skipped: [],
+      },
+      quiet: true,
+    });
+    expect(a.getSnapshot().context.step).toBe("latency");
+    expect(a.getSnapshot().context.quiet).toBe(true);
   });
 });

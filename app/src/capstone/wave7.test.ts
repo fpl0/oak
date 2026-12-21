@@ -267,7 +267,7 @@ describe("AC2: extensions, voicings, the top voice, the groove's feel", () => {
     expect(r.result.status).toBe("pass");
     expect(texts(r.extras.extensions)).toEqual(["A 9th, 11th or 13th in 6 of 8 bars."]);
     expect(texts(r.extras["voice-leading"])).toEqual([
-      "Top voice E4 D4 E4 D4 E4 D4 …: 8 of 8 moves are 2 half steps or less.",
+      "Top voice E4 D4 E4 D4 E4 D4 …: 7 of 7 moves are 2 half steps or less.",
     ]);
     expect(texts(r.extras.swing)).toEqual(["`hats`: swung 16ths, 1.5 : 1."]);
     expect(texts(r.extras.lean)).toEqual(["`snare` sits 20 ms behind the grid (a lean you feel)."]);

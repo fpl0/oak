@@ -58,6 +58,9 @@ test("a fresh transcription goal can start with an Oak melody, keep the answer a
   await expect(linked).toContainText(title, { timeout: 30000 });
   const guide = page.getByRole("region", { name: "Call and answer" });
   await expect(guide).toBeVisible();
+  await expect(page.locator('[data-testid="workbench"][data-analysis=ready]')).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(page.getByText("Song form", { exact: true })).toBeHidden();
   await expectNoOverflow(page);
   await page.screenshot({ path: info.outputPath("reply-in-studio.png") });
@@ -133,9 +136,12 @@ test("a fresh transcription goal can start with an Oak melody, keep the answer a
   await expect(room).not.toContainText("This take is guided");
   await expect(editor).toContainText('note("~")');
   await button("Show opening cue").click();
-  await expect(room).toContainText(
-    `Start at ${silverKeys[take % silverKeys.length]?.match(/[a-g]#?4/)?.[0]}`,
+  const startRaw = silverKeys[take % silverKeys.length]?.match(/[a-g]#?4/)?.[0] ?? "";
+  const startLabel = startRaw.replace(
+    /^([a-g])(#?)(\d)$/,
+    (_, l, a, o) => `${l.toUpperCase()}${a === "#" ? "♯" : ""}${o}`,
   );
+  await expect(room).toContainText(`Start at ${startLabel}`);
   await expectNoOverflow(page);
   await page.screenshot({ path: info.outputPath("reference-keys.png") });
   await button("Return to last take").click();
