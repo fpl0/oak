@@ -86,7 +86,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U16.L01",
-  version: 8,
+  version: 9,
   title: "The Sad IV",
   objective: "I can turn IV into the minor iv in a major key, name it, and hear the note that falls.",
   key: C,

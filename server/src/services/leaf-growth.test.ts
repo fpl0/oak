@@ -26,7 +26,7 @@ test("a mixed deck does not assign every card to the leaf that opened the deck",
     ["fact.jzz.form.rhythm-bars", "J12", "J10"],
     ["fact.rhy.meter.polymeter-3-4", "R17", "R16"],
     ["fact.keysig.order-sharps", "N03", "S04"],
-    ["fact.int.semis-6", "I03", "I02"],
+    ["fact.int.spelled-F4-B4", "I03", "I02"],
   ] as const) {
     expect(catalog.fact(cardId)?.skills, cardId).toEqual([skill]);
     expect(content.practiceIds(skill)).toContain(cardId);

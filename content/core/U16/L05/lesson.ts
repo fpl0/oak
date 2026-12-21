@@ -83,7 +83,7 @@ const LEAD_SHEET = { melody: "mel", chords: "chords", title: "Aura Lee" } as con
 
 export default defineLesson({
   id: "U16.L05",
-  version: 7,
+  version: 8,
   title: "Mixture Lab",
   objective:
     "I can put new chords under a tune without changing it, and tell a borrowed chord from a secondary dominant by ear.",

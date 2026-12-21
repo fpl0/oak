@@ -19,10 +19,10 @@
 // - bass-into-the-changes is graded by the `bass-line` rule the spec names (now implemented), split into four
 //   required rules so the learner reads which part is missing: roots on every change (B01); only roots, 5ths,
 //   octaves and approach notes (B02); a 5th or an octave in a fifth of the notes or more, which covers up to
-//   five notes a bar with one 5th or octave per bar (B02); approach notes into three of the four changes (B03). The spec asks for
-//   two, but over I vi IV V a bass on roots alone already scores two: the rule counts C before A (a 3rd that
-//   is a step in the key) and F before G. The spec's fallback (a fixed bass read from the staff) is not
-//   needed.
+//   five notes a bar with one 5th or octave per bar (B02); approach notes into two of the changes (B03). An
+//   approach is the next root's neighbour in the key, a step above or below, or a half step from outside the
+//   key; a 3rd never counts. A bass on roots alone scores one (F before G), so `min: 2` asks for at least
+//   one approach the learner writes.
 // - lock-it uses a rhythm the learner has not met in U08.L04 (1, the "and" of 2, the "and" of 3).
 //
 // Checked at its place in the default order, after U10.L01: every U08–U09 tool and word is the learner's.
@@ -75,11 +75,11 @@ const BASS_RULES: RubricRule[] = [
   },
   {
     id: "approach",
-    label: "An approach tone just before three of the four chord changes or more",
+    label: "An approach tone just before two of the chord changes or more",
     required: true,
     skills: ["B03"],
     ...BASS_RULE,
-    approach: { min: 3 },
+    approach: { min: 2 },
   },
 ];
 
@@ -201,15 +201,15 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U08", "U09"],
   gated: ["B01", "B02", "B03", "B04", "F02", "F03", "F05", "F06"],
   levelSetting: [],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "code-modify",
       id: "bass-into-the-changes",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "The bass sits on C under C Am F G, one chord a bar. Rewrite the highlighted bass using only roots, 5ths, octaves and approach tones: each chord's root on beat 1, a 5th or an octave in most bars, and an approach tone just before at least three of the four chord changes.",
+        "The bass sits on C under C Am F G, one chord a bar. Rewrite the highlighted bass using only roots, 5ths, octaves and approach tones: each chord's root on beat 1, a 5th or an octave in most bars, and an approach tone just before at least two of the chord changes.",
       skills: [
         { skill: "B01", w: 0.35 },
         { skill: "B02", w: 0.35 },
@@ -236,6 +236,16 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           expect: "pass",
         },
         {
+          name: "two approaches, into F and into G, the rest roots, 5ths and octaves",
+          response: { code: changes("<[c2@2 c3 c2] [a1@2 a2 e2] [f1@2 c2 f#1] [g1@2 d2 b1]>") },
+          expect: "pass",
+        },
+        {
+          name: "every change from the step above",
+          response: { code: changes("<[c2 ~ g2 b1] [a1 ~ a2 g1] [f1 ~ c2 a1] [g1 ~ g2 g1]>") },
+          expect: "pass",
+        },
+        {
           name: "unchanged",
           response: { code: changes(ON_C) },
           expect: "fail",
@@ -250,6 +260,18 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         {
           name: "roots and octaves, beat 4 back on the root",
           response: { code: changes("<[c2@2 c3 c2] [a1@2 a2 a1] [f1@2 f2 f1] [g1@2 g2 g1]>") },
+          expect: "fail",
+          feedback: ["rubric.unmet"],
+        },
+        {
+          name: "3rds on beat 4 into Am, F and G, not steps",
+          response: { code: changes("<[c2@2 g2 c2] [a1@2 e2 d2] [f1@2 c2 e1] [g1@2 d2 g1]>") },
+          expect: "fail",
+          feedback: ["rubric.unmet"],
+        },
+        {
+          name: "one approach only, into Am",
+          response: { code: changes("<[c2@2 g2 b1] [a1@2 e2 a1] [f1@2 c2 c2] [g1@2 d2 g1]>") },
           expect: "fail",
           feedback: ["rubric.unmet"],
         },

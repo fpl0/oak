@@ -176,9 +176,12 @@ describe("answer keys about keys", () => {
     expect(signatureOf(keyOf("D major") as never).sharps).toEqual(["F#", "C#"]);
   });
 
-  test("U03.L06 S5: the page in G plays D5 F#5 G5 D5 | E5 D5 B4", async () => {
+  test("U03.L06 S5: the page in G plays D5 F#5 F5 E5 F5 | E5 F#5 G5: the natural lasts to the bar line", async () => {
     const r = refOf(exOf(U03L06, "page-in-g"));
-    expect(await midis(r.code, r.bars)).toEqual([74, 78, 79, 74, 76, 74, 71]);
+    expect(await midis(r.code, r.bars)).toEqual([74, 78, 77, 76, 77, 76, 78, 79]);
+    // F♯ is in G major, F natural is not: the natural is a sign the page writes, not the key's.
+    expect(scaleNotes({ tonic: "G", mode: "major" })).toContain("F#");
+    expect(MIDI.F4 + 12).toBe(77);
   });
 
   test("U03.L07: F major's flat is B♭ (S2), E♭ major is spelled with three flats (S5)", async () => {
@@ -217,6 +220,17 @@ describe("degree = n + 1, everywhere it is claimed", () => {
     expect(nMidi(60, 7)).toBe(72);
     const r = refOf(exOf(U03L03, "an-octave-down"));
     expect(await midis(r.code, r.bars)).toEqual([5, 3, 2, 1].map((d) => degMidi(60, d, -1)));
+  });
+
+  test("U03.L03 S3: the span is 5 7 1 3 in quarters, then 5 and the high 1 in halves, over two bars", async () => {
+    const span = U03L03.steps.find((s) => s.id === "S3")?.example;
+    if (!span) throw new Error("U03.L03 S3: no example");
+    expect(span.bars).toBe(2);
+    const r = await evalHeadless(span.code, span.bars);
+    const notes = r.events.filter((e) => e.midi !== null).sort((a, b) => rat(a.begin) - rat(b.begin));
+    expect(notes.map((e) => e.midi)).toEqual([-3, -1, 0, 2, 4, 7].map((k) => nMidi(60, k)));
+    // Familiar lengths only: four quarters, then two halves (no triplets before U13.L05).
+    expect(notes.map((e) => rat(e.end) - rat(e.begin))).toEqual([1 / 4, 1 / 4, 1 / 4, 1 / 4, 1 / 2, 1 / 2]);
   });
 
   test("U03.L04: `0 .. 7` then `7 .. 0` is home to home and back, 16 notes", async () => {
@@ -415,12 +429,40 @@ describe("intervals (U04)", () => {
     expect(intervalOf("C4", "E4").semitones).toBeLessThan(intervalOf("B3", "F4").semitones);
   });
 
-  test("U04.CP: C–E M3, D–A P5, F–B A4 (a tritone); degree 2 up to 6 is a 5th", () => {
+  test("U04.CP: C–E M3, D–A P5, F–B A4 (a tritone)", () => {
     expect(intervalOf("C4", "E4").name).toBe("M3");
     expect(intervalOf("D4", "A4").name).toBe("P5");
     expect(intervalOf("F4", "B4").name).toBe("A4");
-    const c = cpEx(U04CP, "count-the-distance") as Extract<Exercise, { kind: "fact" }>;
-    expect(c.correct.number).toBe(6 - 2 + 1);
+  });
+
+  test("U04.CP hear-the-pull: in C and in F one phrase blends, the other has the tritone closing in to a 3rd", async () => {
+    const all = cpEx(U04CP, "hear-the-pull") as Extract<Exercise, { kind: "all" }>;
+    // Each phrase card: its four pairs, lower note first, as half steps apart.
+    const pairsOf = async (code: string) => {
+      const m = await midis(code, 1);
+      return [0, 2, 4, 6].map((i): [number, number] => [m[i] as number, m[i + 1] as number]);
+    };
+    const checked: string[] = [];
+    for (const part of all.parts) {
+      if (part.kind !== "identify" || part.answer.ui !== "choice") continue;
+      const right = part.correct.choice?.[0];
+      for (const o of part.answer.options) {
+        const p = await pairsOf(o.audio as string);
+        const sizes = p.map(([lo, hi]) => hi - lo);
+        if (o.id === right) {
+          // A 5th, a 3rd, the tritone, a 3rd: the tritone's lower note steps up a half step and its upper note
+          // down a half step, into the 3rd.
+          expect([part.id, sizes]).toEqual([part.id, [7, 3, 6, 4]]);
+          const [[lo, hi], [nlo, nhi]] = [p[2] as [number, number], p[3] as [number, number]];
+          expect([nlo - lo, nhi - hi]).toEqual([1, -1]);
+        } else expect([part.id, sizes]).toEqual([part.id, [7, 3, 3, 4]]);
+      }
+      checked.push(part.id);
+    }
+    expect(checked).toEqual(["pull-in-c", "pull-in-f"]);
+    // The tritone of each key is degrees 7 and 4: B–F in C, E–B♭ in F.
+    expect(intervalOf("B3", "F4").semitones).toBe(6);
+    expect(intervalOf("E4", "Bb4").semitones).toBe(6);
   });
 
   test("U04.L04: a 4th above C E G E is F A C A, and a 3rd by degrees changes the shape", async () => {

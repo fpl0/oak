@@ -5,6 +5,7 @@
 // "Listen to both" on a staff item. The checks hold the words to what the learner knows at that step.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CheckpointDef, Exercise, LessonDef, SessionId, TestResponse } from "@oak/content-kit";
+import { flattenExercise } from "@oak/content-kit";
 import { checkpoint as U03CP } from "../core/U03/CP/checkpoint.ts";
 import U03L01 from "../core/U03/L01/lesson.ts";
 import U03L02 from "../core/U03/L02/lesson.ts";
@@ -32,7 +33,12 @@ const cp = (c: CheckpointDef): Host => {
     meter: "4/4",
     bpm: make.bpm ?? 96,
   };
-  return { id: c.id, lesson: host as unknown as LessonDef, exercises: [...c.authored, c.make] };
+  // The parts of a multi-part item too (U04.CP hear-the-pull), each graded on its own.
+  return {
+    id: c.id,
+    lesson: host as unknown as LessonDef,
+    exercises: [...c.authored.flatMap((e) => flattenExercise(e)), c.make],
+  };
 };
 
 /** A chromatic degree or syllable as the catalog prints it: "#4", "b3", "(me)", "(fi)". */
@@ -76,7 +82,7 @@ const CASES: { host: Host; ex: string; name: string; response: TestResponse; cod
     host: lesson(U03L06),
     ex: "page-in-g",
     name: "the held note played twice",
-    response: { code: n(T88, "<[4 6 7 4] [5 4 2 2]>", "G4:major") },
+    response: { code: `${T88}mel: note("<[d5 f#5 f5 [e5 f5]] [e5 f#5 g5 g5]>").s("piano")` },
     code: "melody.extra-note",
   },
   {
@@ -121,6 +127,20 @@ const CASES: { host: Host; ex: string; name: string; response: TestResponse; cod
     ex: "name-the-quality",
     name: "numbers without qualities",
     response: { answer: { text: ["3", "5", "4"] } },
+    code: "id.wrong",
+  },
+  {
+    host: cp(U04CP),
+    ex: "pull-in-f",
+    name: "the phrase that blends all the way",
+    response: { answer: { choice: ["phrase-2"] } },
+    code: "id.wrong",
+  },
+  {
+    host: cp(U04CP),
+    ex: "pair-in-c",
+    name: "B and D, the other phrase's 3rd",
+    response: { answer: { choice: ["b-d"] } },
     code: "id.wrong",
   },
   {

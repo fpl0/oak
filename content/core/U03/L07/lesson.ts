@@ -47,7 +47,7 @@ const ROLL_STAFF = { roll: true, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U03.L07",
-  version: 7,
+  version: 8,
   title: "Flat Keys & the Circle",
   objective:
     "I can write the flats of F, B♭ and E♭ major in order, and find any major key's sharps or flats on the circle of fifths.",

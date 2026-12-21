@@ -296,24 +296,18 @@ test("the learner's snare edit accents three pairs at exactly the same six-eight
 });
 
 test("a new kick in bar two of 6/8 survives the rewrite to 12/8 at the same clock time", async () => {
-  const six = step("U13.L04", "S5").exercise;
   const twelve = step("U13.L04", "S6").exercise;
-  if (six.kind !== "code-modify" || twelve.kind !== "code-modify") throw Error("missing rewrite");
+  if (twelve.kind !== "code-modify") throw Error("missing rewrite");
   expect(lessons.find((l) => l.def.id === "U13.L04")?.def.meter).toBe("6/8");
   expect(twelve.meter).toBe("12/8");
-  for (const [ex, count, cps] of [
-    [six, 2, 0.5],
-    [twelve, 1, 0.25],
-  ] as const) {
-    const code = ex.reference.solutions[0];
-    if (!code) throw Error(ex.id);
-    const played = await evalHeadless(code, count);
-    expect(played.cps).toBe(cps);
-    const slots = (t: string) => starts(played.events, t).map((x) => (x / played.cps) * 3);
-    expect(slots("kick")).toEqual([0, 5, 6, 8]);
-    expect(slots("snare")).toEqual([3, 9]);
-    expect(slots("hats")).toEqual(Array.from({ length: 12 }, (_, i) => i));
-  }
+  const code = twelve.reference.solutions[0];
+  if (!code) throw Error(twelve.id);
+  const played = await evalHeadless(code, 1);
+  expect(played.cps).toBe(0.25);
+  const slots = (t: string) => starts(played.events, t).map((x) => (x / played.cps) * 3);
+  expect(slots("kick")).toEqual([0, 5, 6, 8]);
+  expect(slots("snare")).toEqual([3, 9]);
+  expect(slots("hats")).toEqual(Array.from({ length: 12 }, (_, i) => i));
 });
 
 test("both 12/8 passes line up with the answer grid and the short Strudel pattern taught after it", async () => {

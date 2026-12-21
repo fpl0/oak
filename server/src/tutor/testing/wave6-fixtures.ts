@@ -1044,9 +1044,9 @@ export const C7_FACTS: ReviewFacts = {
     },
     rootOnChange: 1,
     approaches: {
-      "diatonic-above": 5,
+      "diatonic-above": 1,
       dominant: 7,
-      "diatonic-below": 5,
+      "diatonic-below": 3,
     },
     grooveLock: {
       lock: 1,
@@ -1829,7 +1829,7 @@ export const CFA_FACTS: ReviewFacts = {
     },
     rootOnChange: 1,
     approaches: {
-      "diatonic-above": 11,
+      "diatonic-above": 3,
       "diatonic-below": 12,
       dominant: 11,
     },
@@ -2470,7 +2470,6 @@ export const CFT_ANALYSED: ReviewFacts = {
     rootOnChange: 0.92,
     approaches: {
       dominant: 17,
-      "diatonic-above": 1,
     },
     grooveLock: null,
   },

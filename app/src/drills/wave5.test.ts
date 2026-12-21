@@ -414,11 +414,11 @@ describe("a seventh against its triad", () => {
     expect(withoutSeventhPlan(trialAt("fam.chd.quality-triad", 1, 31, "maj"))).toBeNull();
   });
 
-  test("L5–L6 rootless sevenths hide withoutSeventhPlan; non-rootless L5–L6 prepend the reference root cue", () => {
+  test("L6–L7 rootless sevenths hide withoutSeventhPlan; non-rootless L6–L7 prepend the reference root cue", () => {
     let sawRootless = false;
     let sawRooted = false;
     for (let seed = 1; seed <= 40; seed++) {
-      const t = trialAt("fam.chd.quality-7th", 6, seed, "7");
+      const t = trialAt("fam.chd.quality-7th", 7, seed, "7");
       const plan = withoutSeventhPlan(t);
       if (t.params.rootless === true) {
         sawRootless = true;

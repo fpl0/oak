@@ -130,7 +130,7 @@ test("four drum hits still share the waltz bar while the hats mark the original 
 });
 
 test("degrees, code indexes, octaves and ranges agree before the first independent dictation", async () => {
-  const span = await hear(starter(U0303, 3).code, "mel");
+  const span = await hear(starter(U0303, 3).code, "mel", 2);
   expect(notes(span)).toEqual([55, 59, 60, 64, 67, 72]);
   const source = await hear(starter(U0303, 4).code, "mel");
   expect(notes(await hear(solution(U0303, 4), "mel"))).toEqual(source.map((e) => Number(e.midi) - 12));

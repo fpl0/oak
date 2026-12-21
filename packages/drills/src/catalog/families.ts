@@ -204,6 +204,11 @@ const rhythm: FamilyDef[] = [
       ["quarters", "U01.L05", [], "N01"],
       ["rests", "U01.L05", [], "N01"],
       ["sixteenths", "U01.L06", [], "N01"],
+      // The first tie and dot, where U07 meets them (gen/written.ts): two equal notes tied over the bar line, on
+      // the beat (U07.L05), and the dotted half filling a bar of 3/4 (U07.L09). In level 3, so the level numbers
+      // stay; the dotted quarter, ties across the beat and pushes stay U13.L03's.
+      ["tied-bar", "U07.L05", [], "N08"],
+      ["dotted-half", "U07.L09", [], "N08"],
       // U13.L03 "Ties Across the Beat": dotted values and ties, written with their lengths (gen/written.ts),
       // so the staff shows the dot and the tie the learner reads.
       ["dotted", "U13.L03", [], "N08", ["R09"]],
@@ -215,7 +220,7 @@ const rhythm: FamilyDef[] = [
     levels: [
       { categories: ["quarters"] },
       { categories: ["rests"] },
-      { categories: ["sixteenths"] },
+      { categories: ["sixteenths", "tied-bar", "dotted-half"] },
       { categories: ["dotted", "tied"], bars: 2 },
       { categories: ["compound", "triplets"], bars: 2 },
     ],
@@ -781,6 +786,15 @@ const pitch: FamilyDef[] = [
       ["minor", "U10.L01", ["major", "harmonic minor"]],
       ["harmonic minor", "U10.L06", ["minor", "melodic minor"]],
       ["melodic minor", "U10.L08", ["harmonic minor"]],
+      // U11's scale colours by ear, beside the forms of minor in level 2 (a riff over home: gen/key.ts
+      // `scaleColour`): the major pentatonic against the major scale it comes from (U11.L01, five notes or
+      // seven), the minor pentatonic (U11.L02), the blues scale (U11.L03). Not in levels 3–6, whose answers are
+      // the modes (and whose "one scale holds all the notes" would not hold: a minor-pentatonic riff fits the
+      // blues scale too, and is told by the ♭5 it lacks).
+      ["major scale", "U11.L01", ["major pentatonic"]],
+      ["major pentatonic", "U11.L01", ["major scale", "minor pentatonic"]],
+      ["minor pentatonic", "U11.L02", ["major pentatonic", "blues"]],
+      ["blues", "U11.L03", ["minor pentatonic"]],
       // The colours of U14 (MODE_OPTIONS' ids and labels), each the near miss of the scale it changes by one
       // note: Mixolydian of major (U14.L01), Dorian of natural minor (U14.L03), Lydian of major (U14.L04),
       // Phrygian of natural minor (U14.L05).
@@ -792,7 +806,17 @@ const pitch: FamilyDef[] = [
     base: base(2, KEYS2, "≤4acc", [84, 110], "none"),
     levels: [
       { categories: ["major", "minor"] },
-      { categories: ["harmonic minor", "melodic minor"], melodyOnly: true },
+      {
+        categories: [
+          "harmonic minor",
+          "melodic minor",
+          "major scale",
+          "major pentatonic",
+          "minor pentatonic",
+          "blues",
+        ],
+        melodyOnly: true,
+      },
       { categories: ["dorian", "minor"], only: true },
       { categories: ["mixolydian", "major"], only: true },
       { categories: ["dorian", "minor", "mixolydian", "major", "lydian", "phrygian"], only: true },
@@ -1403,11 +1427,15 @@ const melody: FamilyDef[] = [
       ["chord-tone", "U07.L04", [], "M03"],
       ["appoggiatura", "U07.L05", ["suspension"], "M05/appoggiatura"],
       ["suspension", "U07.L05", ["appoggiatura"], "M05/suspension"],
+      // The bass's approach note into the next chord (U08.L03 S5 "Which side?"): from the step above, the step
+      // below in the key (a half step too: E into F), or the half step below from outside the key (gen/nct.ts
+      // `approachTrial`). In level 2 so it is reviewed from U08.L03 on; level 3 then waits for U08.L03.
+      ["approach", "U08.L03", [], "B03/approach"],
     ],
     base: base(2, KEYS2, "≤2acc", [72, 92], "none"),
     levels: [
       { categories: ["passing", "neighbour", "chord-tone"] },
-      { categories: ["appoggiatura", "suspension"] },
+      { categories: ["appoggiatura", "suspension", "approach"] },
       { categories: [], keys: "≤4acc", tempo: [84, 104] },
       { categories: [], keys: "≤4acc", tempo: [84, 104], earOnly: true },
     ],
@@ -1638,8 +1666,11 @@ const chords: FamilyDef[] = [
     domain: "chord",
     skills: "E11",
     lesson: "U12.L02",
-    // Level 5 opens with 6 and m6 (J1.L02) and gets the minor-major seventh at J2.L02 (contracts §7.3).
-    gates: { 3: "U12.L03", 5: "J1.L02" },
+    // Level 5 (U12.L06, the left-hand voicings): the five qualities of U12 as a band plays them, the root low in the
+    // bass and the chord above it in any order and spacing, on any of the course's keyboards and guitars, before
+    // any jazz quality. Level 6 opens with 6 and m6 (J1.L02) and gets the minor-major seventh at J2.L02 (contracts
+    // §7.3: its "L5 J1.L02" is this level 6 since level 5 was put in front of it; no lesson draws on levels 5–7).
+    gates: { 3: "U12.L03", 5: "U12.L06", 6: "J1.L02" },
     cats: [
       ["maj7", "U12.L02", ["7"]],
       ["7", "U12.L02", ["maj7"]],
@@ -1656,6 +1687,7 @@ const chords: FamilyDef[] = [
       { categories: ["m7"] },
       { categories: ["m7b5"] },
       { categories: ["dim7"] },
+      { categories: [], rootBass: true, voicings: ["close", "open", "drop2"], instruments: KEYS3 },
       { categories: ["mMaj7", "6", "m6"], voicings: ["close", "drop2"] },
       { categories: [], inversions: true, rootless: true, voicings: ["close", "drop2"], instruments: KEYS3 },
     ],

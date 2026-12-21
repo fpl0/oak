@@ -172,10 +172,11 @@ export const isolated: Generator = {
     const iv = name === "TT" ? ctx.rng.pick(["A4", "d5"]) : name;
     let root = spellMidi(rootMidi, null);
     let other = spellInterval(root, iv, down);
-    if (/[#b]{2}/.test(other.pc) && ENHARMONIC_PC[root.pc]) {
+    // A double accidental is never taught in the core: try the root's enharmonic spelling.
+    if (Math.abs(other.alt) > 1 && ENHARMONIC_PC[root.pc]) {
       const altRoot = spellAs(rootMidi, ENHARMONIC_PC[root.pc] as string);
       const altOther = spellInterval(altRoot, iv, down);
-      if (!/[#b]{2}/.test(altOther.pc)) {
+      if (Math.abs(altOther.alt) <= 1) {
         root = altRoot;
         other = altOther;
       }
@@ -242,31 +243,35 @@ export const spellIv: Generator = {
     const cat = ctx.category;
     const accidentalRoots = cat === "accidental-roots";
     const pool = spellPool(cat);
-    for (let attempt = 0; attempt < 64; attempt++) {
-      const rootPc = accidentalRoots
-        ? ctx.rng.pick(PRACTICAL_ACCIDENTAL_ROOTS)
-        : pcName(ctx.rng.pick(LETTERS as unknown as string[]), 0);
-      const iv = ctx.rng.pick(pool);
-      const down = cat === "below" || (cat === "tritone" && ctx.rng.next() < 0.5);
-      const root = spellAs(tonicMidi(rootPc, 4), rootPc);
-      const answer = spellInterval(root, iv, down);
-      if (accidentalRoots && /[#b]{2}/.test(answer.pc) && attempt < 63) continue;
-      const words = INTERVAL_WORDS[iv] ?? iv;
-      return silentTrial(
-        { text: [answer.pc] },
-        cue,
-        {
-          ui: "text",
-          textKind: "note",
-          root: root.pc,
-          interval: iv,
-          direction: down ? "below" : "above",
-          prompt: `Which note is ${/^[aeiou]/.test(words) ? "an" : "a"} ${words} ${down ? "below" : "above"} ${display(root.pc)}? Write the letter, then # or b if it has a sharp or a flat.`,
-        },
-        `note("${root.code} ${answer.code}")`,
-      );
+    const roots = accidentalRoots
+      ? PRACTICAL_ACCIDENTAL_ROOTS
+      : (LETTERS as unknown as string[]).map((l) => pcName(l, 0));
+    const rootOf = (pc: string): Spelled => spellAs(tonicMidi(pc, 4), pc);
+    const iv = ctx.rng.pick(pool);
+    const down = cat === "below" || (cat === "tritone" && ctx.rng.next() < 0.5);
+    // Double and triple accidentals are never taught in the core: keep the drawn interval and pick a root
+    // that spells the answer with at most one accidental (so every quality keeps its share).
+    const readable = (r: Spelled): boolean => Math.abs(spellInterval(r, iv, down).alt) <= 1;
+    let root = rootOf(ctx.rng.pick(roots));
+    if (!readable(root)) {
+      const ok = roots.map(rootOf).filter(readable);
+      if (ok.length > 0) root = ctx.rng.pick(ok);
     }
-    throw new Error("unreachable");
+    const answer = spellInterval(root, iv, down);
+    const words = INTERVAL_WORDS[iv] ?? iv;
+    return silentTrial(
+      { text: [answer.pc] },
+      cue,
+      {
+        ui: "text",
+        textKind: "note",
+        root: root.pc,
+        interval: iv,
+        direction: down ? "below" : "above",
+        prompt: `Which note is ${/^[aeiou]/.test(words) ? "an" : "a"} ${words} ${down ? "below" : "above"} ${display(root.pc)}? Write the letter, then # or b if it has a sharp or a flat.`,
+      },
+      `note("${root.code} ${answer.code}")`,
+    );
   },
 };
 const display = (pc: string): string =>

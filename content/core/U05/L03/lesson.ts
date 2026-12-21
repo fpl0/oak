@@ -61,7 +61,7 @@ const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L03",
-  version: 11,
+  version: 12,
   title: "Diminished & Augmented",
   objective:
     "I can build and hear the two restless triads: two minor 3rds (diminished) and two major 3rds (augmented).",
@@ -304,7 +304,7 @@ export default defineLesson({
         skills: [{ skill: "E08", w: 1 }],
         hints: [
           {
-            text: "Find the lowest note and hum it. The highest note repeats it an octave up. The note just below that repeat is the 5th.",
+            text: "First decide settled or restless: major and minor rarely feel tense; diminished and augmented do. Hum the lowest note, then find the 5th just under its octave repeat.",
           },
           {
             text: "Count from the root to the 5th. Six half steps give diminished, eight give augmented. Major and minor share a perfect 5th of seven half steps.",

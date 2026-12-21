@@ -1479,6 +1479,7 @@ export function levelChangeText(
 /** Level knobs worth naming to the learner, in plain words. */
 const LEVEL_KNOBS: readonly [string, string][] = [
   ["inversions", "chords in any inversion"],
+  ["rootBass", "the root low in the bass, the chord above it in any order and spacing"],
   ["arpeggiate", "some chords broken into single notes"],
   ["full", "a full band with drums"],
   ["heard", "the chords heard in a loop"],

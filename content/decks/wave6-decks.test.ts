@@ -10,6 +10,7 @@ import * as theory from "@oak/theory";
 import { defaultOrder, units } from "../syllabus.ts";
 import {
   APPLIED_DEGREE_ROWS,
+  APPLIED_DIM7_ROWS,
   APPLIED_DOMINANTS_DECK,
   APPLIED_ROWS,
   BORROWED_CHORDS_DECK,
@@ -55,7 +56,7 @@ describe("the U12–U17 decks: shape, gates and formats", () => {
       ["deck.har.sevenths", "U12.L04", 14],
       ["deck.rhy.divisions", "U13.L05", 8],
       ["deck.scl.modes", "U14.L01", 16],
-      ["deck.har.applied", "U15.L02", 12],
+      ["deck.har.applied", "U15.L02", 16],
       ["deck.har.borrowed", "U16.L01", 12],
       ["deck.har.pivots", "U17.L01", 10],
     ]);
@@ -300,6 +301,33 @@ describe("the U12–U17 decks: every answer as @oak/theory gives it", () => {
     expect(credit(APPLIED_DOMINANTS_DECK, "fact.applied.degree-of-IV", ["♭7"])).toBe(1);
     expect(credit(APPLIED_DOMINANTS_DECK, "fact.applied.root-above-target", ["perfect 5th"])).toBe(1);
     expect(credit(APPLIED_DOMINANTS_DECK, "fact.applied.root-above-target", ["P4"])).toBe(0);
+  });
+  test("applied diminished sevenths (U15.L04): @oak/theory's vii°7 of each target, spelled from its leading tone", () => {
+    expect(APPLIED_DIM7_ROWS.length).toBeGreaterThanOrEqual(3);
+    const degreeOf: Record<string, number> = { ii: 2, iii: 3, IV: 4, V: 5, vi: 6 };
+    for (const [tonic, target, root, quality, notes] of APPLIED_DIM7_ROWS) {
+      const key: KeySpec = { tonic, mode: "major" };
+      const applied = theory.appliedChord("viio7", degreeOf[target] as number, key) as theory.AppliedChord;
+      expect([tonic, target, applied.rn]).toEqual([tonic, target, `viio7/${target}`]);
+      // The spelling, letter for letter, is the theory package's (C♯ E G B♭, not C♯ E G A♯).
+      expect([tonic, target, notes]).toEqual([tonic, target, theory.chordNotes(applied.chord)]);
+      expect([tonic, target, applied.chord.quality]).toEqual([tonic, target, "dim7"]);
+      // The prompt names the target the theory package points at, and its root is the target's leading tone.
+      expect([tonic, target, applied.target.chord.root, applied.target.chord.quality]).toEqual([
+        tonic,
+        target,
+        root,
+        quality === "major" ? "maj" : "min",
+      ]);
+      expect((theory.pcOf(applied.target.chord.root) - theory.pcOf(notes[0] as string) + 12) % 12).toBe(1);
+      const id = `fact.applied.${tonic.replace("#", "s")}-viio7-of-${target}`;
+      expect(gateOf(APPLIED_DOMINANTS_DECK, id)).toBe("U15.L04");
+      expect(credit(APPLIED_DOMINANTS_DECK, id, notes)).toBe(1);
+    }
+    const id = "fact.applied.C-viio7-of-ii";
+    expect(credit(APPLIED_DOMINANTS_DECK, id, ["C♯ E G B♭"])).toBe(1);
+    expect(credit(APPLIED_DOMINANTS_DECK, id, ["c#, e, g, bb"])).toBe(1);
+    expect(credit(APPLIED_DOMINANTS_DECK, id, ["C# E G A#"])).toBeLessThan(1);
   });
   test("borrowed chords: each as @oak/theory's borrowedChords gives it in C and in G, in its lesson; iv lowers 6", () => {
     for (const [numeral, inC, inG, gate] of BORROWED_ROWS) {

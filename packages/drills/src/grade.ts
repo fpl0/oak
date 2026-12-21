@@ -546,6 +546,12 @@ export function gradeSungTrial(
  * A code answer: use the events played by Strudel (the mini reader for generated staff text) and compare onsets
  * (and pitches, when the trial has them) are compared with the expected events of `params.answerTrack`.
  * `answer.midi` is accepted too: the app may evaluate the code with the grader and send the pitches.
+ *
+ * With `params.gradeDurations` (reading from the staff, "Read it") the length of every note that is right in time
+ * and pitch counts too, as the grader's `melody` matcher with `durations` does: the credit becomes
+ * `onsets × (0.5 + 0.5 × lengths right)` and each wrong length reads `rhythm.duration`. A held note (`c4@2`,
+ * `c4 _`) and the same note followed by a rest (`c4 ~`) are then different answers (U01.L05). Lengths are compared
+ * on the onsets' grid (1/960 of a bar).
  */
 export function gradeCodeTrial(trial: Trial<Answer>, response: TrialResponse): DrillTrialResult {
   const base = { rtMs: response.rtMs, replays: response.replays };
@@ -553,13 +559,15 @@ export function gradeCodeTrial(trial: Trial<Answer>, response: TrialResponse): D
   const track = (trial.params.answerTrack as string | undefined) ?? null;
   const fromBar = typeof trial.params.answerFromBar === "number" ? trial.params.answerFromBar : 0;
   const bars = typeof trial.params.answerBars === "number" ? trial.params.answerBars : 1;
+  const durations = trial.params.gradeDurations === true;
   const target = trial.events
     .filter((e) => (track === null || e.track === track) && e.onset[0] / e.onset[1] >= fromBar)
-    .map((e) => ({ t: e.onset[0] / e.onset[1] - fromBar, midi: e.midi }));
+    .map((e) => ({ t: e.onset[0] / e.onset[1] - fromBar, d: e.dur[0] / e.dur[1], midi: e.midi }));
   const text = response.answer?.text?.[0];
-  let got: { t: number; midi: number | null }[] | null = null;
+  // `d` is null when the answer carries no lengths (pitches sent as `answer.midi` or `performed`).
+  let got: { t: number; d: number | null; midi: number | null }[] | null = null;
   if (response.performed !== undefined) {
-    got = response.performed;
+    got = response.performed.map((e) => ({ ...e, d: null }));
   } else if (text !== undefined) {
     const parsed = parseMiniCode(text, bars, trial.params.answerKey as never);
     if (!parsed.ok) {
@@ -577,28 +585,48 @@ export function gradeCodeTrial(trial: Trial<Answer>, response: TrialResponse): D
     const midis = response.answer.midi;
     const lastT = target.length > 0 ? Math.max(...target.map((t) => t.t)) : 0;
     got = [
-      ...target.map((t, i) => ({ t: t.t, midi: midis[i] ?? null })),
-      ...midis.slice(target.length).map((midi, i) => ({ t: lastT + (i + 1) / 4, midi })),
+      ...target.map((t, i) => ({ t: t.t, d: null, midi: midis[i] ?? null })),
+      ...midis.slice(target.length).map((midi, i) => ({ t: lastT + (i + 1) / 4, d: null, midi })),
     ];
   }
   if (!got) return { ...base, credit: 0, correct: false, diagnostics: [wrong("code", "—")] };
   const pitched = target.some((t) => t.midi !== null);
+  const ticks = (x: number): number => Math.round(x * 960);
   const key = (e: { t: number; midi: number | null }): string =>
-    `${Math.round(e.t * 960)}${pitched ? `|${e.midi}` : ""}`;
-  const want = new Map<string, number>();
-  for (const e of target) want.set(key(e), (want.get(key(e)) ?? 0) + 1);
+    `${ticks(e.t)}${pitched ? `|${e.midi}` : ""}`;
+  // The target lengths still unmatched at each onset (and pitch).
+  const want = new Map<string, number[]>();
+  for (const e of target) want.set(key(e), [...(want.get(key(e)) ?? []), e.d]);
   let hits = 0;
+  let lengthsRight = 0;
   const diagnostics: Diagnostic[] = [];
   let extra: (typeof got)[number] | undefined;
   for (const e of got) {
-    const k = key(e);
-    const n = want.get(k) ?? 0;
-    if (n > 0) {
-      hits++;
-      want.set(k, n - 1);
-    } else if (!extra || e.t < extra.t) extra = e;
+    const left = want.get(key(e)) ?? [];
+    if (left.length === 0) {
+      if (!extra || e.t < extra.t) extra = e;
+      continue;
+    }
+    hits++;
+    // The same length when one is left at this onset, else the first.
+    const same = e.d === null ? 0 : left.findIndex((d) => ticks(d) === ticks(e.d as number));
+    const d = left.splice(Math.max(0, same), 1)[0] as number;
+    if (!durations || e.d === null || same >= 0) {
+      lengthsRight++;
+      continue;
+    }
+    const bar = Math.floor(e.t + 1e-9);
+    const beat = Math.round((e.t - bar) * 4 * 100) / 100 + 1;
+    diagnostics.push({
+      id: "rhythm.duration",
+      severity: "warn",
+      dim: "duration",
+      where: { bar: bar + 1, beat, beatLabel: String(beat) },
+      params: { got: lengthLabel(e.d), expected: lengthLabel(d) },
+    });
   }
   const f1 = target.length + got.length === 0 ? 1 : (2 * hits) / (target.length + got.length);
+  const credit = durations && hits > 0 ? f1 * (0.5 + (0.5 * lengthsRight) / hits) : f1;
   // Keep the score over the whole passage, but give a learner somewhere concrete to begin.
   // Sort by onset, even when the mini-notation parser returned events in track order.
   const meterId = trial.params.meter as MeterId;
@@ -626,11 +654,27 @@ export function gradeCodeTrial(trial: Trial<Answer>, response: TrialResponse): D
       },
     });
   };
-  const missing = target.filter((e) => (want.get(key(e)) ?? 0) > 0).sort((a, b) => a.t - b.t)[0];
+  const missing = target.filter((e) => (want.get(key(e))?.length ?? 0) > 0).sort((a, b) => a.t - b.t)[0];
   if (missing && (!extra || missing.t <= extra.t)) mark(missing, true);
   if (extra) mark(extra, false);
   if (missing && extra && missing.t > extra.t) mark(missing, true);
-  return { ...base, credit: f1, correct: f1 >= 0.999, diagnostics };
+  return { ...base, credit, correct: credit >= 0.999, diagnostics };
+}
+
+/** A length in bars of 4/4 as a note value: 1/2 → "a half note", 3/8 → "a dotted quarter". */
+function lengthLabel(bars: number): string {
+  const names: Record<number, string> = {
+    960: "a whole note",
+    720: "a dotted half",
+    480: "a half note",
+    360: "a dotted quarter",
+    240: "a quarter note",
+    180: "a dotted 8th",
+    120: "an 8th",
+    60: "a 16th",
+  };
+  const t = Math.round(bars * 960);
+  return names[t] ?? `${Math.round(bars * 4 * 100) / 100} beats`;
 }
 
 /** Dispatch on the trial's answer mode (`params.mode`): tap, sing, code, or an identification answer. */

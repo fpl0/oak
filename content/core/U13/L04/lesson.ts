@@ -8,8 +8,10 @@
 // 4/4 and `.ply()` (U13.L05: the word "triplet" waits for it), 9/8 and odd meters (rhythm track). Spec:
 // content/specs/U13.md.
 //
-// How it is graded: the drums are compared with the `rhythm` matcher on the named tracks (per role, onsets
-// only). The 12/8 step adds a `tempo` constraint, because twelve steps under the 6/8 tempo line play the same
+// How it is graded: the read-it step (S5) is a staff-read answered in code, two bars of 6/8 on the staff (eighths
+// beamed in threes, a dotted quarter, quarter-eighth pairs, an eighth rest), compared note for note in absolute
+// pitch with lengths. The 12/8 step compares the drums with the `rhythm` matcher on the named tracks (per role,
+// onsets only) and adds a `tempo` constraint, because twelve steps under the 6/8 tempo line play the same
 // positions in the bar twice as fast. The ear step is `fam.rhy.meter` at level 3, where 6/8 joins 4/4, 3/4 and
 // 2/4. The Make's one required rule is `onsets`: a snare on the fourth eighth of every bar, beat 2 of 6/8.
 //
@@ -60,13 +62,23 @@ const sixHats = (snarePattern: string) =>
   piece(TEMPO, kick("bd ~ ~ ~ ~ ~"), snare(snarePattern), HATS, bass("x ~ ~ ~ ~ ~"), HELD);
 const PREDICT = sixHats(SNARE_68);
 
-/** S5: hear one pair of bars. The hook's late kick moves earlier in the second bar. */
-const s5 = (k: string, sn: string) => piece(TEMPO, kick(k), snare(sn), HATS, bass("x ~ ~ x ~ ~"), HELD);
-const REPLY_68 = "bd ~ bd ~ ~ ~";
-const TWO_KICKS = `<[${KICK_68}] [${REPLY_68}]>`;
-const KICK_FIRSTS = "<[bd ~ ~ ~ ~ ~] [bd ~ ~ ~ ~ ~]>";
-const S5_STARTER = s5(`⟪${KICK_FIRSTS}⟫`, "⟪~ ~ ~ ~ ~ ~⟫");
-const S5_SOLUTION = s5(TWO_KICKS, SNARE_68);
+/**
+ * S5, read it: two bars of 6/8 on the treble staff, no sound. Engraved: E G B beamed as one beat, then C a dotted
+ * quarter | A a quarter and G an eighth, then E a quarter and an eighth rest. Every beat is a dotted quarter, three
+ * eighths; in code an eighth is one step of six, a quarter `@2`, a dotted quarter `@3`.
+ */
+const mel = (pattern: string) => `${TEMPO}mel: n("${pattern}").scale("C4:major").s("piano")`;
+const READ_BARS = "<[2 4 6 7@3] [5@2 4 2@2 ~]>";
+const READ_SOURCE = mel(READ_BARS);
+/** The starter: the right notes in order, four even ones a bar; the rest is in place. */
+const READ_STARTER_BARS = "<[2 4 6 7] [5 4 2 ~]>";
+const READ_MATCH: Matcher = {
+  m: "events",
+  pitch: "absolute",
+  rhythm: "onsets+durations",
+  durations: true,
+  tracks: ["mel"],
+};
 const DRUMS_RHYTHM: Matcher = {
   m: "rhythm",
   tol: [1, 32],
@@ -77,13 +89,13 @@ const DRUMS_RHYTHM: Matcher = {
 };
 
 /**
- * S6: the S5 groove, to be written as one bar of 12/8 (two bars of 6/8 joined). The tempo line is given in its
- * 12/8 form. The starter stretches one six-step pattern over four beats. The learner restores the
- * subdivision and joins the two different kick patterns under the new bar line.
- */
+ * S6: the hook's groove, to be written as one bar of 12/8 (two bars of 6/8 joined). The tempo line is given in its
+ * 12/8 form: a 6/8 tempo line under `meter: "12/8"` is a lint error in authored code, and with it the starter's
+ * six-step bars play at half speed, which is what the learner hears and fixes. */
 const s6 = (tempo: string, k: string, sn: string, h: string) =>
   piece(tempo, kick(k), snare(sn), `hats: s("${h}").gain(.5)`, bass("x ~ ~ x ~ ~ x ~ ~ x ~ ~"), HELD);
 const S6_STARTER = s6(TEMPO_12, `⟪${KICK_68}⟫`, `⟪${SNARE_68}⟫`, "⟪hh*6⟫");
+const REPLY_68 = "bd ~ bd ~ ~ ~";
 const KICK_128 = `${KICK_68} ${REPLY_68}`;
 const SNARE_128 = "~ ~ ~ sd ~ ~ ~ ~ ~ sd ~ ~";
 const S6_SOLUTION = s6(TEMPO_12, KICK_128, SNARE_128, "hh*12");
@@ -103,7 +115,7 @@ const eighths = (bars: number, every: number) =>
 
 export default defineLesson({
   id: "U13.L04",
-  version: 7,
+  version: 4,
   title: "Compound Meter",
   objective:
     "I can write a groove in 6/8 or 12/8, two or four beats a bar with each beat split in three, and set its tempo by the dotted quarter.",
@@ -276,64 +288,79 @@ export default defineLesson({
     },
     {
       id: "S5",
-      kind: "modify",
-      title: "Give it a second beat",
+      kind: "quiz",
+      title: "Read the sway",
       minutes: 1.25,
       graded: true,
-      ui: { panels: ROLL, rollLabels: "none", band: false },
+      ui: { panels: { roll: false, staff: "treble", keyboard: false }, staffLabels: "none", band: false },
       exercise: {
-        kind: "code-modify",
-        id: "give-it-a-second-beat",
-        version: 2,
+        kind: "staff-read",
+        id: "read-the-sway",
+        version: 1,
         role: "check",
         prompt:
-          "Listen to the target. Find one snare hit that repeats every bar and write it in the six slots on `snare`. Each bracket in `kick` is one bar. The first kick is in place. Find the other kick in each bar by ear.",
-        skills: [{ skill: "R11", w: 1 }],
-        code: { starter: S5_STARTER },
-        reference: { solutions: [S5_SOLUTION], bars: 2 },
-        matcher: DRUMS_RHYTHM,
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
-        target: { audible: true, showRoll: false, revealRollAfter: 1 },
+          "No sound here. Read the two bars of 6/8 on the staff, C major from middle C (`0` is C). The starter has the notes in order, all one length. Give each note and the rest the length the page shows, counting eighths, six to a bar. Done when every note starts and ends where the page has it.",
+        skills: [
+          { skill: "R11", w: 0.7 },
+          { skill: "N08", w: 0.3 },
+        ],
+        source: READ_SOURCE,
+        bars: 2,
+        answer: { ui: "code", starter: mel(`⟪${READ_STARTER_BARS}⟫`) },
+        reference: { solutions: [READ_SOURCE], bars: 2 },
+        matcher: READ_MATCH,
         feedbackText: {
-          "rhythm.displaced":
-            "Count 1 la li 2 la li over the target. In each bar, does the second kick arrive before the snare or after it?",
+          "melody.extra-note":
+            "Bar {bar}, {beatLabel}: no note starts here on the page. Count the eighths: a dotted quarter lasts three, a quarter two.",
+          "melody.missing-note":
+            "Bar {bar}, {beatLabel}: the page has a note starting here. Count the eighths before it, three to each beat.",
         },
         hints: ladder(
-          "Listen for the snare first. Can you tap its place in both bars?",
-          "Each beat starts a group of three. The second kick lands on a “li” each time, in a different group.",
-          'Try `s("~ ~ ~ sd ~ ~")` for the snare. The extra kick comes just before the bar line in bar 1 and just before the snare in bar 2.',
+          "Read each bar as two beats of three eighths. Which beat holds three notes, and which notes last longer than an eighth?",
+          "In code an eighth is one step of six. A quarter lasts two eighths, `@2`; a dotted quarter, a whole beat, lasts three. An eighth rest is one `~`.",
+          "Bar 1 is three eighths under one beam, then one note for the whole second beat. Bar 2 is a quarter and an eighth, twice; the last eighth is the rest.",
         ),
         srs: [{ family: "fam.rhy.count", mode: "review-if-due" }],
         tests: [
-          { name: "reference", response: { code: S5_SOLUTION }, expect: "pass" },
+          { name: "reference", response: { code: READ_SOURCE }, expect: "pass" },
           {
-            name: "written in two groups of three",
-            response: { code: s5("<[[bd ~ ~] [~ ~ bd]] [[bd ~ bd] [~ ~ ~]]>", "[~ ~ ~] [sd ~ ~]") },
+            name: "the lengths written with _",
+            response: { code: mel("<[2 4 6 7 _ _] [5 _ 4 2 _ ~]>") },
             expect: "pass",
           },
           {
-            name: "unchanged",
-            response: { code: s5(KICK_FIRSTS, "~ ~ ~ ~ ~ ~") },
-            expect: "fail",
-            feedback: ["code.unchanged"],
+            name: "each beat its own group of three",
+            response: { code: mel("<[[2 4 6] 7] [[5@2 4] [2@2 ~]]>") },
+            expect: "pass",
           },
           {
-            name: "a waltz: the snare on the third and fifth eighths",
-            response: { code: s5(TWO_KICKS, "~ ~ sd ~ sd ~") },
-            expect: "fail",
-            feedback: ["rhythm.extra", "rhythm.missing"],
+            name: "the same notes on the Rhodes",
+            response: { code: mel(READ_BARS).replace('s("piano")', 's("rhodes")') },
+            expect: "pass",
           },
           {
-            name: "a 4/4 habit: the snare on the fourth of eight steps",
-            response: { code: s5(TWO_KICKS, "~ ~ ~ sd ~ ~ ~ ~") },
+            name: "the starter as given: four even notes a bar",
+            response: { code: mel(READ_STARTER_BARS) },
             expect: "fail",
-            feedback: ["rhythm.displaced"],
+            feedback: ["melody.extra-note", "melody.missing-note", "rhythm.duration"],
           },
           {
-            name: "the hook's late kick copied into both bars",
-            response: { code: s5(KICK_68, SNARE_68) },
+            name: "the dot left off: C a quarter, five eighths in bar 1",
+            response: { code: mel("<[2 4 6 7@2] [5@2 4 2@2 ~]>") },
             expect: "fail",
-            feedback: ["rhythm.extra", "rhythm.missing"],
+            feedback: ["melody.extra-note", "melody.missing-note"],
+          },
+          {
+            name: "the rest left out: E held to the end of the bar",
+            response: { code: mel("<[2 4 6 7@3] [5@2 4 2@3]>") },
+            expect: "fail",
+            feedback: ["rhythm.duration"],
+          },
+          {
+            name: "long and short swapped: A an eighth, G a quarter",
+            response: { code: mel("<[2 4 6 7@3] [5 4@2 2@2 ~]>") },
+            expect: "fail",
+            feedback: ["melody.extra-note", "melody.missing-note"],
           },
         ],
       },
@@ -352,7 +379,7 @@ export default defineLesson({
         role: "check",
         meter: "12/8",
         prompt:
-          "Join the two bars you heard into one bar of 12/8. Keep the two different kick patterns, the repeating snare and all twelve hats. The tempo line `setcpm(60/4)` already counts four slow beats. Make the drums sound as they did in 6/8.",
+          "The ballad's groove from the start, now one bar of 12/8, four beats; the tempo line already counts them: `setcpm(60/4)`. Give each drum string twelve steps: twelve hats, and the kick and snare patterns each written twice. Leave the tempo line as it is. Done when the drums sound as they did in 6/8.",
         skills: [{ skill: "R11", w: 1 }],
         code: { starter: S6_STARTER },
         reference: { solutions: [S6_SOLUTION], bars: 2 },

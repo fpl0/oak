@@ -539,7 +539,8 @@ function checkFamily(id: string, t: Trial<Answer>, level: number, lesson: string
     for (const m of mel) expect([...where, m >= 55 && m <= 81]).toEqual([...where, true]);
     const key = t.params.key as KeySpec;
     const t0 = parsePc(key.tonic).pc;
-    const third = key.mode === "major" ? 4 : 3;
+    // Major (and, from U11, the major pentatonic and the major scale of "which scale?") has its major 3rd.
+    const third = /^major/.test(key.mode) ? 4 : 3;
     expect([...where, mel.slice(0, 4).some((m) => mod(m - t0, 12) === third)]).toEqual([...where, true]);
   }
   if (id === "fam.har.schema") {

@@ -192,7 +192,7 @@ const RIGHT = { bass: ["1", "6", "2", "5"], rn: ["I", "V7/ii", "ii", "V7"] };
 
 export default defineLesson({
   id: "U15.L06",
-  version: 6,
+  version: 7,
   title: "Hearing Secondaries",
   objective: "I can find a secondary dominant by ear and name the chord it points at.",
   key: C_MAJOR,

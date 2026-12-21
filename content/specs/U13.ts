@@ -427,7 +427,6 @@ export const U13: UnitSpec = {
           answer: ["choice", "number"],
           minutes: 1,
           what: "Bars 15–16 on the roll and the treble staff: the long first note of bar 16 is a quarter note with a dot. What does the dot add (choice: half of the note's own length); how many eighth notes does a dotted quarter last (number: 3).",
-          term: "term.dotted-note",
         },
         {
           kind: "quiz",
@@ -436,7 +435,6 @@ export const U13: UnitSpec = {
           minutes: 0.75,
           graded: true,
           what: "Follow the tie across the bar line. E begins on beat 4, carries over the next beat 1 and sounds again on beat 2. How many beats did the single tied E last (number 2)?",
-          term: "term.tie",
         },
         {
           kind: "modify",

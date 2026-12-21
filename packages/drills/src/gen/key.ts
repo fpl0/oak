@@ -1,5 +1,12 @@
 // Key families: mode identification (vamps and melodies), scale spelling and the circle of fifths.
-import { type Degree, type KeySpec, MINOR_OPTIONS, MODE_OPTIONS, type ScaleMode } from "@oak/content-kit";
+import {
+  type Degree,
+  type KeySpec,
+  MINOR_OPTIONS,
+  MODE_OPTIONS,
+  SCALE_COLOUR_OPTIONS,
+  type ScaleMode,
+} from "@oak/content-kit";
 import { spelledPitchClass } from "@oak/theory";
 import { buildPiece } from "../build.ts";
 import { gradeAnswer, normalizeAnswerText, splitTyped } from "../grade.ts";
@@ -14,9 +21,11 @@ import {
   type RnChord,
   rnRootPc,
   scaleNames,
+  spellMidi,
+  tonicMidi,
 } from "../kernel.ts";
 import { rn, voiceProgression } from "../music.ts";
-import { line } from "../pat.ts";
+import { atom, line, seq } from "../pat.ts";
 import {
   cueOf,
   type GenCtx,
@@ -119,9 +128,160 @@ export const CLIMBS: Readonly<Record<string, ScaleMode>> = {
 };
 const WHICH_MINOR = ["major", "minor", "harmonic minor", "melodic minor"];
 
+/**
+ * U11's scale colours by ear (`fam.key.mode` level 2, from U11.L01): the scale each category's riff is written
+ * in. "major scale" is U11.L01's contrast (five notes or seven, the major pentatonic against the major scale it
+ * comes from); the major pentatonic opens at U11.L01, the minor pentatonic at U11.L02, the blues scale at U11.L03.
+ */
+export const SCALE_COLOURS: Readonly<Record<string, ScaleMode>> = {
+  "major scale": "major",
+  "major pentatonic": "major pentatonic",
+  "minor pentatonic": "minor pentatonic",
+  blues: "blues",
+};
+const COLOUR_ORDER = ["major scale", "major pentatonic", "minor pentatonic", "blues"];
+const COLOUR_LABELS: Readonly<Record<string, string>> = {
+  "major scale": "Major scale (1 2 3 4 5 6 7)",
+  ...Object.fromEntries(SCALE_COLOUR_OPTIONS.map((o) => [o.id, o.label])),
+};
+/** Keys a band plays a riff in, sharp and flat: every one is a comfortable home for all four scales. */
+export const COLOUR_TONICS: readonly string[] = ["C", "G", "D", "A", "E", "F", "Bb"];
+/**
+ * The rhythms of a riff (in eighths, bar by bar), chosen before the scale: every scale is heard in the same
+ * rhythms, so only the notes tell them apart. The last note is home, held.
+ */
+export const COLOUR_RHYTHMS: readonly (readonly (readonly number[])[])[] = [
+  [
+    [1, 1, 1, 1, 2, 2],
+    [2, 2, 4],
+  ],
+  [
+    [2, 1, 1, 2, 1, 1],
+    [1, 1, 2, 4],
+  ],
+  [
+    [1, 1, 2, 1, 1, 2],
+    [2, 1, 1, 4],
+  ],
+  [
+    [2, 2, 1, 1, 1, 1],
+    [1, 1, 2, 4],
+  ],
+];
+/** Whether two neighbouring notes of a riff (semitones above home) are `a` and `b`, in either order. */
+const moves = (semis: readonly number[], a: number, b: number): boolean =>
+  semis.some((s, i) => i > 0 && ((semis[i - 1] === a && s === b) || (semis[i - 1] === b && s === a)));
+/**
+ * What a riff of each colour must let the ear hear (semitones above home, home to the octave): the 3rd or ♭3
+ * within its first four notes; the major scale its 4 and 7; the major pentatonic its 3 and 6 and a jump over a gap
+ * the major scale would fill (3 to 5, 6 to 1); the minor pentatonic its ♭3 and a move straight between 4 and 5,
+ * where the blues scale would squeeze ♭5 in; the blues scale its ♭3 and its ♭5, next to 4 or 5.
+ */
+export function colourHeard(colour: string, semis: readonly number[]): boolean {
+  const major = colour === "major scale" || colour === "major pentatonic";
+  if (!semis.slice(0, 4).includes(major ? 4 : 3)) return false;
+  const has = (s: number) => semis.includes(s);
+  switch (colour) {
+    case "major scale":
+      return has(5) && has(11);
+    case "major pentatonic":
+      return has(9) && (moves(semis, 4, 7) || moves(semis, 9, 12));
+    case "minor pentatonic":
+      return moves(semis, 5, 7);
+    case "blues":
+      return moves(semis, 5, 6) || moves(semis, 6, 7);
+    default:
+      return false;
+  }
+}
+/** A riff of `n` notes in a colour's scale (semitones above home, 0 to 12), stepping or skipping one note. */
+function colourRiff(ctx: GenCtx, colour: string, n: number, end: number): number[] {
+  const scale = [...MODE_STEPS[SCALE_COLOURS[colour] as ScaleMode], 12];
+  const top = scale.length - 1;
+  for (let attempt = 0; attempt < 2000; attempt++) {
+    let at = ctx.rng.int(0, top);
+    const idx = [at];
+    while (idx.length < n - 1) {
+      at = Math.max(0, Math.min(top, at + ctx.rng.pick([-2, -1, -1, 1, 1, 2])));
+      if (at !== idx[idx.length - 1]) idx.push(at);
+    }
+    // The last move into home is a step or a skip, like every other.
+    const last = Math.abs((idx[idx.length - 1] as number) - (end === 0 ? 0 : top));
+    if (last === 0 || last > 2) continue;
+    const semis = [...idx.map((i) => scale[i] as number), end];
+    if (colourHeard(colour, semis)) return semis;
+  }
+  // Never reached in the tests' thousands of trials; a written riff of the colour, home at the end.
+  const written: Record<string, number[]> = {
+    "major scale": [0, 4, 5, 7, 9, 11, 12, 11, 9, 7],
+    "major pentatonic": [0, 2, 4, 7, 9, 12, 9, 7, 4, 2],
+    "minor pentatonic": [0, 3, 5, 7, 10, 12, 10, 7, 5, 3],
+    blues: [0, 3, 5, 6, 7, 10, 7, 6, 5, 3],
+  };
+  return [...(written[colour] as number[]).slice(0, n - 1), end];
+}
+
+/**
+ * "Which scale?" by ear (U11.L01–L03): a two-bar riff over home held low on the bass, in the major scale, the major
+ * pentatonic, the minor pentatonic or the blues scale. Key, register, tempo, instrument and rhythm are drawn first
+ * and the same way for every colour, so only the notes tell the colours apart; the riff always sounds the note
+ * that does (`colourHeard`). The answers are the colours the learner has met.
+ */
+function scaleColour(ctx: GenCtx) {
+  const prev = (ctx.previous?.params.key as KeySpec | undefined)?.tonic;
+  const tonics = COLOUR_TONICS.filter((t) => prev === undefined || parsePc(t).pc !== parsePc(prev).pc);
+  const tonic = ctx.rng.pick(tonics);
+  const octave = pickOctave(ctx.rng, { tonic, mode: "major" }, 57, 67);
+  const bpm = pickTempo(ctx);
+  const sound = pickSound(ctx);
+  const rhythm = ctx.rng.pick(COLOUR_RHYTHMS);
+  const end = ctx.rng.next() < 0.5 ? 0 : 12;
+  const n = rhythm.reduce((s, bar) => s + bar.length, 0);
+  // Everything above is the same for every colour; only the notes below depend on it.
+  const colour = ctx.category;
+  const mode = SCALE_COLOURS[colour] as ScaleMode;
+  const key: KeySpec = { tonic, mode };
+  const semis = colourRiff(ctx, colour, n, end);
+  const scale = [...MODE_STEPS[mode], 12];
+  const steps = semis.map((s) => scale.indexOf(s));
+  let i = 0;
+  const bars = rhythm.map((w) => {
+    const node = seq(
+      w.map(() => atom(steps[i++] as number)),
+      [...w],
+    );
+    return node;
+  });
+  const home = spellMidi(tonicMidi(tonic, 2), { tonic, mode: "major" }).code;
+  const piece = buildPiece({
+    bpm,
+    bars: 2,
+    tracks: [
+      { label: "bass", src: "note", pat: atom(home), s: "ebass", gain: 0.5 },
+      stepTrack(key, octave, bars, sound),
+    ],
+  });
+  const open = COLOUR_ORDER.filter(
+    (c) => c === colour || (ctx.level.categories.includes(c) && ctx.openCategories.includes(c)),
+  );
+  return trialOf(piece, { choice: [colour] }, cueOf(ctx), {
+    mode: "choice",
+    key,
+    steps,
+    semis,
+    options: open,
+    optionLabels: Object.fromEntries(open.map((o) => [o, COLOUR_LABELS[o] as string])),
+    prompt:
+      open.length === 2 && open.includes("major scale")
+        ? "Five notes or seven? The low note is home: listen for the half steps of the major scale, 3 to 4 and 7 to 1."
+        : "Which scale is the riff in? The low note is home: hear 3 or ♭3 above it, then listen between 4 and 5.",
+  });
+}
+
 export const modeId: Generator = {
   name: "key-mode",
   generate(ctx) {
+    if (SCALE_COLOURS[ctx.category]) return scaleColour(ctx);
     const minorForms = ctx.level.categories.some((c) => c === "harmonic minor" || c === "melodic minor");
     if (minorForms && CLIMBS[ctx.category]) return whichMinor(ctx);
     const m = MODE_VAMPS[ctx.category] ?? (MODE_VAMPS.major as ModeColour);

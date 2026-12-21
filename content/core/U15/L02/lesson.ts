@@ -40,12 +40,13 @@ const mel = (pattern: string) => `mel: n("${pattern}").scale("C5:major").s("pian
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
- * The turn of the hook, first with the key's own chord on degree 2 (bar 3: Dm, the tune on F), then with that
- * chord's F raised to F♯ (D7, the tune on F♯: `3#`, ♯4). The tune is otherwise the same: G E G | E C | F A F
+ * The turn of the hook, first with the key's own chord on degree 2 (bar 3: Dm7, the tune on F), then with that
+ * chord's F raised to F♯ (D7, the tune on F♯: `3#`, ♯4). Dm7 and D7 share D, A and C, and their voicings
+ * differ only in F → F♯ (F3 C4 D4 F4 C5 against F♯3 C4 D4 F♯4 C5), so one note changes. The tune is otherwise the same: G E G | E C | F A F
  * (F♯ A F♯) | G F D, a chord note on every strong beat.
  */
 const tune = (bar3: string) => mel(`<[4 ~ 2 4] [2 ~ 0 ~] ${bar3} [4 ~ 3 1]>`);
-const HOOK_IN_KEY = loop("<C Am Dm G7>", tune("[3 ~ 5 3]"));
+const HOOK_IN_KEY = loop("<C Am Dm7 G7>", tune("[3 ~ 5 3]"));
 const HOOK = loop("<C Am D7 G7>", tune("[3# ~ 5 3#]"));
 
 /** S2: the key's own triad on degree 2, then the same triad with its 3rd raised. */
@@ -147,7 +148,7 @@ const earPart = (
 
 export default defineLesson({
   id: "U15.L02",
-  version: 7,
+  version: 8,
   title: "Five of Five",
   objective: "I can build the V7 of V, hear the bar where it leans, and name it V7/V.",
   key: C_MAJOR,
@@ -179,8 +180,8 @@ export default defineLesson({
         recallCue:
           "Sing the approach to G in each version. Write the two approaches in your head, one note per beat.",
         items: [
-          { code: HOOK_IN_KEY, caption: "Follow the tune from bar 3 into bar 4.", bars: 4 },
-          { code: HOOK, caption: "Compare the third chord and the tune above it.", bars: 4 },
+          { code: HOOK_IN_KEY, caption: "C, Am, Dm7, G7: follow the tune from bar 3 into bar 4.", bars: 4 },
+          { code: HOOK, caption: "C, Am, D7, G7: compare the third chord and the tune above it.", bars: 4 },
         ],
       },
     },

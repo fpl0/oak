@@ -31,7 +31,15 @@ const Z = (len: number): Value => ({ len, hit: false });
 const T: Value = { len: 4, hit: true, split: 3 };
 
 /** The figure a written-rhythm category is about, and the plain cells around it. Lengths are sixteenths in 4/4. */
-export type WrittenCategory = "dotted" | "tied" | "syncopation" | "triplets" | "three-four" | "compound";
+export type WrittenCategory =
+  | "dotted"
+  | "tied"
+  | "syncopation"
+  | "triplets"
+  | "three-four"
+  | "compound"
+  | "tied-bar"
+  | "dotted-half";
 
 /** Two-beat cells of plain quarters, eighths and a half note (met since U01). */
 const PLAIN: readonly Cell[] = [
@@ -83,8 +91,26 @@ const THREE_BARS: readonly Cell[] = [
 ];
 /** Compound beats (6/8, units are eighths, three to the beat): U13.L04's "1 la li". */
 const COMPOUND: readonly Cell[] = [[N(3)], [N(1), N(1), N(1)], [N(2), N(1)], [N(1), N(2)], [N(3)]];
+/**
+ * The early tie and dot (`fam.rhy.read` level 3): a tie of two equal notes across the bar line from U07.L05 (the
+ * note starts on beat 3 or 4 and holds into beat 1 or 2 of the next bar, so no note crosses a beat inside a bar),
+ * and the dotted half note that fills a bar of 3/4 from U07.L09. The dotted quarter and its eighth, ties across
+ * the beat and pushes stay U13.L03's ("dotted", "tied").
+ */
+const TIED_INTO: readonly number[] = [4, 8];
+/** One-beat cells of 3/4 for the bar beside the dotted half: quarters, two eighths, a quarter rest, a half note. */
+const PLAIN_THREE_BARS: readonly Cell[] = [
+  [N(8), N(4)],
+  [N(4), N(8)],
+  [N(4), N(4), N(4)],
+  [N(4), N(2), N(2), N(4)],
+  [N(2), N(2), N(4), N(4)],
+  [N(4), N(4), Z(4)],
+];
 /** The cells that make a category's own figure (at least one is in every phrase). */
 const OWN: Readonly<Record<WrittenCategory, readonly Cell[]>> = {
+  "tied-bar": [],
+  "dotted-half": [[N(12)]],
   dotted: DOTTED,
   tied: TIED.slice(0, 2),
   syncopation: TIED.slice(0, 2),
@@ -100,13 +126,17 @@ export const WRITTEN_CATEGORIES: readonly WrittenCategory[] = [
   "triplets",
   "three-four",
   "compound",
+  "tied-bar",
+  "dotted-half",
 ];
 export const isWritten = (category: string): category is WrittenCategory =>
   (WRITTEN_CATEGORIES as readonly string[]).includes(category);
 /** The meter a written category is in. */
 export const writtenMeter = (category: WrittenCategory): MeterId =>
-  category === "compound" ? "6/8" : category === "three-four" ? "3/4" : "4/4";
+  category === "compound" ? "6/8" : category === "three-four" || category === "dotted-half" ? "3/4" : "4/4";
 
+/** Units in a bar of each written meter (sixteenths in 4/4 and 3/4, eighths in 6/8). */
+const METER_UNITS: Readonly<Record<string, number>> = { "4/4": 16, "3/4": 12, "6/8": 6 };
 const sum = (vs: readonly Value[]): number => vs.reduce((s, v) => s + v.len, 0);
 const startsWithNote = (c: Cell): boolean => c[0]?.hit === true;
 
@@ -165,6 +195,16 @@ export function writtenPhrase(
     }
     return out;
   }
+  if (category === "dotted-half") {
+    // One bar is a dotted half note (the whole bar of 3/4); the others are plain quarters, eighths and halves.
+    const ownBar = rng.int(0, bars - 1);
+    return Array.from({ length: bars }, (_, b) => ({
+      bars: 1 as const,
+      values:
+        b === ownBar ? [N(12)] : [...rng.pick(PLAIN_THREE_BARS.filter((c) => b > 0 || startsWithNote(c)))],
+    }));
+  }
+  if (category === "tied-bar") return tiedOverBar(rng, bars);
   const own = OWN[category];
   const tied = category === "tied" || category === "syncopation";
   if (tied && opts.acrossBar && bars >= 2) {
@@ -212,6 +252,26 @@ export function writtenPhrase(
   return out;
 }
 
+/**
+ * A note tied over the bar line, on the beat (`"tied-bar"`): bar 1 is a plain two-beat cell, then (sometimes) a
+ * quarter, then the note on beat 3 or 4 that holds into bar 2 for one or two beats; bar 2 ends in plain cells.
+ * The two bars are one span; any further bars are plain.
+ */
+function tiedOverBar(rng: Rng, bars: number): Span[] {
+  const plain = PLAIN.filter((c) => c.every((v) => v.len >= 2));
+  const head = [...rng.pick(plain.filter(startsWithNote))];
+  const fromBeat4 = rng.next() < 0.5;
+  if (fromBeat4) head.push(N(4));
+  const into = rng.pick(TIED_INTO);
+  const held = N(16 - sum(head) + into);
+  const tail: Value[] = into === 4 ? [N(4), ...rng.pick(plain)] : [...rng.pick(plain)];
+  const rest2 = Array.from({ length: Math.max(0, bars - 2) }, () => ({
+    bars: 1 as const,
+    values: bar44(rng, [], false, false),
+  }));
+  return [{ bars: 2, values: [...head, held, ...tail] }, ...rest2];
+}
+
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /** The node of one span: notes and rests with `@` weights in the largest unit that holds them all. */
@@ -250,6 +310,7 @@ export function writtenNeeds(
   category: WrittenCategory,
 ): { dots: boolean; ties: boolean; triplets: boolean } {
   const beat = category === "compound" ? 3 : 4;
+  const bar = METER_UNITS[writtenMeter(category)] ?? 16;
   let at = 0;
   let dots = false;
   let ties = false;
@@ -257,7 +318,9 @@ export function writtenNeeds(
   for (const s of spans)
     for (const v of s.values) {
       if (v.hit) {
-        if (v.split === 3) triplets = true;
+        // A note over the bar line is two notes tied, whatever its length.
+        if (Math.floor(at / bar) !== Math.floor((at + v.len - 1) / bar)) ties = true;
+        else if (v.split === 3) triplets = true;
         else if ([3, 6, 12].includes(v.len) && at % (v.len === 3 && beat === 4 ? 4 : beat) === 0) dots = true;
         // A note that starts off the beat and sounds past the next beat, or one of five or seven units.
         const off = at % beat;

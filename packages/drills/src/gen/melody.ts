@@ -403,6 +403,10 @@ export const melDictation: Generator = {
             ).line,
           }
         : {}),
+      // Written on the staff (levels 7–9), every length is one value the staff writes (a quarter, an eighth of a
+      // pair, a half; the end of the line is a rest), so the lengths are graded as "Read it" grades them: a half
+      // note and a quarter followed by a rest are different answers. The code levels (4–6) keep onsets and pitches.
+      ...(ui === "staff-input" ? { gradeDurations: true } : {}),
     });
   },
 };
@@ -590,6 +594,8 @@ export const notRead: Generator = {
       answerBars: 2,
       starter: 'mel: note("<[~ ~ ~ ~] [~ ~ ~ ~]>").s("piano")',
       answerCode: trackLine(melody).line,
+      // A half note is not a quarter and a rest (U01.L05): the lengths on the staff are graded too.
+      gradeDurations: true,
       prompt: plain
         ? "Read the treble staff. Put one note name and octave on each sounding beat in the two bars. Keep the rests you see."
         : `Read the ${bass ? "bass" : "treble"} staff. Write two bars of note names and octaves. Check the key signature. Two notes on one beat go in brackets.`,

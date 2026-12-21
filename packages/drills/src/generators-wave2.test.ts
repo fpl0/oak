@@ -181,9 +181,10 @@ describe("golden: non-chord tones", () => {
           );
           if (category === "suspension") expect(t.params.markedBeat).toBe(3);
           const prompt = String(t.params.prompt);
-          expect(prompt).not.toMatch(/beat\s+\d/i);
+          // Approach-note trials explicitly name beat 4 of bar 2 so the learner knows which bass note is asked about.
+          if (category !== "approach") expect(prompt).not.toMatch(/beat\s+\d/i);
           expect(prompt).not.toContain("held from");
-          if (!def.levels[level - 1]?.earOnly) {
+          if (!def.levels[level - 1]?.earOnly && category !== "approach" && category !== "chord-tone") {
             expect(prompt).toBe("One melody note is not in the chord. What kind of non-chord tone is it?");
           }
         }

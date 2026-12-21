@@ -1,47 +1,47 @@
 {/* U13.L04 Compound Meter: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-This slow ballad has six hats per bar. Can you find a slower pulse underneath them?
+You know that a bar can hold three beats or four. This slow soul ballad, the last dance of the night, ticks six hats in every bar, yet it does not walk in six, or in three.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The bass and the loudest hats mark two slow beats. The snare joins the second one. The extra kick near the end points into the next bar.</OnPass>
+<OnPass>The music rocks rather than walks. The kick and the snare mark slow beats, and each beat rolls through a small group of hats, the first one loudest. That rocking is the sway of soul ballads, slow blues and doo-wop.</OnPass>
 </Step>
 
 <Step id="S2">
-Tap the slow pulse under the hats. Each tap is a second apart.
+Feel it with your hand first. The hats are the small steps; the beat is the slow swing underneath them, a second apart.
 
 <OnPass>Two taps a bar, a second apart, while six hats went by: each of your taps held three of them. That slow two is what the body sways to.</OnPass>
 </Step>
 
 <Step id="S3">
-Read one slot for each hat. Count from the kick up to the snare, then from the snare up to the start of the next bar.
+In code a bar is still one cycle and six steps share it equally. The question is how the ear groups them.
 
 <Predict exercise="six-hats-how-many-beats" />
 </Step>
 
 <Step id="S4">
-Can you hear three groups in the same time as two? Change just the accents.
+Six eighth notes can be grouped two ways, and the snare decides which.
 
 <Example id="two-threes" views="code,roll" />
 
-<OnPass>The kick and snare first group the hats 3 + 3. In **compound meter** each beat divides into three equal parts. Here three eighths fill a dotted-quarter beat. In 6/8 you get two such beats, in 12/8 four. The new accents suggest 2 + 2 + 2, like 3/4 in **simple meter**, where each beat divides into two. The bar still lasts two seconds. Tap two beats and you get 60 a minute. Tap three and you get 90.</OnPass>
+<OnPass>With the snare on the fourth eighth the bar falls into two groups of three: two beats, each a dotted quarter long. With the snare on the third and fifth it is a waltz, three beats of two. A meter whose beats each split into three is a **compound meter**: 6/8 has two such beats, 12/8 four. 4/4 and 3/4, whose beats split in two, are **simple meter**. In compound meter the tempo line counts the dotted-quarter beat, so `setcpm(60/2)` is 60 beats and 180 eighth notes a minute.</OnPass>
 </Step>
 
 <Step id="S5">
-Count **1 la li 2 la li**. Keep the two slow beats with your hand. Where does the extra kick move in the second bar?
+On the staff, 6/8 shows its two beats. Eighths are beamed in threes, one beam to a beat, and a note that fills a whole beat is a dotted quarter. In code each eighth is one step of six.
 
-<Editor exercise="give-it-a-second-beat" />
+<Editor exercise="read-the-sway" />
 
-<OnPass>The snare stays on 2. In bar 1 the extra kick comes just before the next downbeat. In bar 2 it comes just before the snare. Each falls on a “li”.</OnPass>
+<OnPass>Three eighths under one beam, then a dotted quarter; then a quarter and an eighth, twice, the last eighth a rest. Every beat on the page is one group of three eighths. In a bar of 2/4, whose beats are quarter notes, three even notes in one beat sound the same but need a bracket with a 3 over them. In 6/8 they need nothing: the beat is already three eighths long.</OnPass>
 </Step>
 
 <Step id="S6">
-In 12/8 a bar holds four slow beats. Try fitting both six-slot groups into one cycle. In `<[...] [...]>` the groups take a bar each. Without the angle brackets they take half a bar each.
+Slow blues and many soul ballads are written in 12/8: four beats a bar, each split in three. It is two bars of 6/8 joined into one, and in code each eighth note is now a twelfth of the bar.
 
 <Editor exercise="from-six-to-twelve" />
 
-<OnPass>The drums keep their timing. Count to four at the same speed. The chords now change every four beats because a bar of 12/8 lasts twice as long here.</OnPass>
+<OnPass>Twelve steps in one cycle and `setcpm(60/4)`: the drums sound exactly as before, because the beat did not change, only how many of them a bar holds. The chords now change every four beats, since a bar of 12/8 is twice as long. The tempo line always divides by the beats in the bar.</OnPass>
 </Step>
 
 <Step id="S7">
@@ -53,13 +53,13 @@ By ear now. Find the beat first, then listen inside one beat: does it split in t
 </Step>
 
 <Step id="S8">
-Sing a tune over the two slow beats. Try your snare first, then shape the six hats to support the tune. Which accents help you keep that slower pulse?
+Four held chords, a bass, six even hats and a kick on 1: it ticks, but it does not sway yet. Give it its second beat, then make it the end of the night. Two earlier tools suit 6/8: `.velocity()` to lean on the first hat of each three, and a tune whose long notes last a dotted quarter, one whole beat here.
 
 <Make exercise="your-six-eight-ballad" />
 
 <CanDo id="cd.code.compound-meter" />
 
-You can now write a groove in 6/8 and in 12/8. Next: three to a beat inside a bar of four.
+You can now write a groove in 6/8 and in 12/8, and read a bar of 6/8 on the staff. Next: three to a beat inside a bar of four.
 
 <Recap />
 </Step>

@@ -105,7 +105,7 @@ const earPart = (id: string, prompt: string, stimulus: string, answer: "triad" |
 
 export default defineLesson({
   id: "U11.L04",
-  version: 8,
+  version: 9,
   title: "The Dominant Seventh",
   objective: "I can build, name and hear a dominant seventh: a major triad with a ♭7 on top, written C7.",
   key: { tonic: "C", mode: "blues" },

@@ -12,6 +12,8 @@
 // Grading: S4 compares the bass with `events` at `pitch: "absolute"`; S5 is four fixed two-bar examples. The
 // Make counts last-beat approaches in one pass through the chart. The target is the actual bass
 // note in the next bar, including the return to bar 1, so a leap to another octave is audible.
+// (An approach is the next root's neighbour in the key — a scale step above or below — or a half step
+// from outside the key; a 3rd never counts.)
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 92;
@@ -79,7 +81,7 @@ const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U08.L03",
-  version: 8,
+  version: 9,
   title: "Walking Up to It",
   objective:
     "I can lead a bass line into a chord change with an approach note a step or a half step from the next root.",
@@ -493,6 +495,12 @@ export default defineLesson({
             name: "the F sharp spelled as G flat",
             response: { code: MAKE_WITH("[c2 ~ c2 e1]", "[f1 ~ f1 ~]", "[c2 ~ c2 gb1]", "[g1 ~ g1 ~]") },
             expect: "pass",
+          },
+          {
+            name: "3rds below F and G on beat 4, not steps",
+            response: { code: MAKE_WITH("[c2 ~ c2 d1]", "[f1 ~ f1 ~]", "[c2 ~ c2 e1]", "[g1 ~ g1 ~]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "one approach only",

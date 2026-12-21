@@ -126,7 +126,7 @@ const earPart = (n: number): IdentifyEx => ({
 
 export default defineLesson({
   id: "U15.L01",
-  version: 7,
+  version: 8,
   title: "Chromatic Degrees",
   objective:
     "I can hear a note from outside the key, name it by the degree it bends (♯4 fi, ♭7 te), and write it in code.",
@@ -348,9 +348,9 @@ export default defineLesson({
           "Name six notes by degree. Each time, a few chords set home, then one note sounds. Pick its degree on the pad: 4, ♯4, 5, 6, ♭7, 7 or 1.",
         skills: [{ skill: "E12a", w: 1 }],
         hints: ladder(
-          "Sing the note back, then let it go where it wants. If it slides a half step to a neighbour, it is a bent note. Does it want to move at all?",
+          "Sing the note back, then let it go where it wants. A half-step slide alone does not make it bent: fa falls to mi and ti climbs to do inside the scale. Find where it sits.",
           "A note that climbs a half step to sol was fi. A note that falls a half step to la was te.",
-          "Sing do re mi fa sol la ti do from home and stop where the note sits, or between two of them.",
+          "Sing do re mi fa sol la ti do from home and stop where the note sits. Fi sits between fa and sol; te sits between la and ti.",
         ),
         srs: [{ family: "fam.deg.fet-chromatic", mode: "seed" }],
         tests: [],

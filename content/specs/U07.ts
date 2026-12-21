@@ -620,7 +620,8 @@ export const U07: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: 'Make the lean: a tune over I IV V I whose V bar plays B at once. Hold the C from bar 2 over into bar 3 and let it fall to B on beat 3 (`events`, absolute, `onsets+durations`; the line is written as one slowed sequence, `n("[…]").scale(…).slow(4)`).',
+          what: 'Make the lean: a tune over I IV V I whose V bar plays B at once. Hold the C from bar 2 over into bar 3 and let it fall to B on beat 3 (`events`, absolute, `onsets+durations`; the line is written as one slowed sequence, `n("[…]").scale(…).slow(4)`). The pass text names the tie the investigate step showed on the staff (moved from U13.L03).',
+          term: "term.tie",
         },
         {
           kind: "investigate",
@@ -973,7 +974,7 @@ export const U07: UnitSpec = {
       idea: "A lead sheet is a song on one page: the tune on a staff and the chord symbols above it. You can play the tune from it, sing it, and write its chords from the symbols, pickup and all.",
       hook: {
         hear: "Amazing Grace (New Britain) in 3/4: a one-beat pickup, then the first phrase over F, Bb and C chords, shown as a lead sheet.",
-        code: `${T3(80)}chords: n("<~ [0,2,4] [0,2,4] [3,5,7] [0,2,4] [0,2,4] [0,2,4] [4,6,8]>").scale("F3:major").s("piano").gain(.6)\nmel: n("<[~ ~ -3] [0@2 [2 0]] [2@2 1] [0@2 -2] [-3@2 -3] [0@2 [2 0]] [2@2 1] [4@2 ~]>").scale("F4:major").s("piano")`,
+        code: `${T3(80)}chords: n("<~ [0,2,4] [0,2,4] [3,5,7] [0,2,4] [0,2,4] [0,2,4] [4,6,8]>").scale("F3:major").s("piano").gain(.6)\nmel: n("<[~ ~ -3] [0@2 [2 0]] [2@2 1] [0@2 -2] [-3@2 -3] [0@2 [2 0]] [2@2 1] [4@3]>").scale("F4:major").s("piano")`,
       },
       key: F,
       meter: "3/4",
@@ -986,7 +987,8 @@ export const U07: UnitSpec = {
           exercise: "listen",
           minutes: 0.5,
           features: ["lead-sheet"],
-          what: "The hook with the staff panel as a lead sheet (`ui.leadSheet`, chords from the `chords` track): the pickup bar, bars 1–7, symbols F, Bb, C above.",
+          what: "The hook with the staff panel as a lead sheet (`ui.leadSheet`, chords from the `chords` track): the pickup bar, bars 1–7, symbols F, Bb, C above. The last note fills its bar: a dotted half.",
+          term: "term.dotted-note",
         },
         {
           kind: "investigate",
@@ -1074,7 +1076,7 @@ export const U07: UnitSpec = {
         forward: "U07.L10 writes a hook; C3 (U09) ends with a lead sheet that must render exactly.",
       },
       notes: [
-        "Amazing Grace (song.amazing-grace; U07.L09 reading only, never X1) in F, 3/4, one-beat pickup. The hook is phrase 1 as Oak sets it: 5 | 1 . 3 1 | 3 . 2 | 1 . 6 | 5 . 5 | 1 . 3 1 | 3 . 2 | 5' (the last a half note and a rest: no dotted half before U13), chords I I IV I I I V. author:songs writes the verified answer key; the lesson takes its notes and chart from there and the spec's hook is replaced if the source differs.",
+        "Amazing Grace (song.amazing-grace; U07.L09 reading only, never X1) in F, 3/4, one-beat pickup. The hook is phrase 1 as Oak sets it: 5 | 1 . 3 1 | 3 . 2 | 1 . 6 | 5 . 5 | 1 . 3 1 | 3 . 2 | 5' (the last a dotted half, `[4@3]`: S1's pass text names the dotted note, moved from U13.L03), chords I I IV I I I V. author:songs writes the verified answer key; the lesson takes its notes and chart from there and the spec's hook is replaced if the source differs.",
         "Its repertoire entry's `pickup` is written `{ units: [1, 3] }`; one beat in 3/4 is `{ units: [1, 1] }` (the grader divides by 3).",
         '`tb.feature.leadsheet` unlocks on completing this lesson; the lead-sheet steps use the planned `lead-sheet` feature (`ui.panels.staff: "lead"`, `ui.leadSheet`). The chart may be fixed (`chart` of `{ bar, beat, symbol }`, bar 0 the pickup bar) where the code has no chords track (S3).',
         'Sight-singing waits on the pitch tracker as in U03; singing never gates (contracts §8). Quiet mode: the sing step becomes "hear it in your head".',

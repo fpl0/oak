@@ -39,7 +39,7 @@ export const U03: UnitSpec = {
     'Functional ear training (`fam.deg.fet-major`): a few chords set the key (`cue.context: "cadence"`), then one note; the learner answers on the degree pad. Level 1 (U03.L02) is 1, 3 and 5; level 2 (U03.L03) adds 2 and 4; level 3 (U03.L04) 6 and 7. Lessons play the level the spec names from the generator (`stimulus: { src: "generator", family, level }`, no tests) and seed or review the family; the engine runs the blocked introductions in tomorrow\'s warm-up.',
     "Repertoire (contracts §2.8): Ode to Joy and When the Saints (U03.L09), Auld Lang Syne, Swing Low and Michael, Row the Boat Ashore (U03.L10), each as the fragment the spec prints: no pickup (start at the first full bar, or with a rest on beat 1), no dot or tie (a plain-rhythm version: say so). The spec gives each fragment as degrees and as letters in the cited edition's key; use the degrees. The answer keys are still unverified against the cited editions (`verified: false` in content/repertoire): the human verifier checks them before release.",
     'Feedback the grader emits on U03 code steps: `code.unchanged`, `code.edit-outside` (with `edit-only-regions`), `code.must-use`, `melody.index-shift` (the `melody` matcher, when every note is one scale step off; with `events`, or when the alignment pairs repeated notes differently, it is `melody.wrong-degree` per note), `melody.wrong-degree`, `melody.octave`, `melody.missing-note`, `melody.extra-note`, `keysig.order` (right accidentals, wrong order, with `order: "sequence"`), `keysig.count` (one missing or extra), `keysig.type`, `keysig.wrong` (a wrong accidental), `spell.enharmonic`, `spell.wrong`, `id.wrong`, `rubric.unmet`. Run `bun run content:check <id> --verbose` and pin what it prints.',
-    'Every unit from U02 has one "Play from the page" step: in U03 it is U03.L06 S5 (a G-major tune shown on the staff with its key signature, no code, no roll, answered in `n()`).',
+    'Every unit from U02 has one "Play from the page" step: in U03 it is U03.L06 S5 (a G-major tune shown on the staff with its key signature and a natural, no code, no roll, answered in note names).',
   ],
   lessons: [
     {
@@ -620,7 +620,7 @@ export const U03: UnitSpec = {
         {
           kind: "concept",
           minutes: 0.75,
-          what: "The order of sharps F C G D A E B; each sharp key adds the next one. Written once at the start of every staff line, it holds for the whole piece.",
+          what: "The order of sharps F C G D A E B; each sharp key adds the next one. Written once at the start of every staff line, it holds for the whole piece, unless a sign beside a note overrides it: ♮ cancels the sharp for that letter and octave until the bar line; the next bar starts from the key signature again.",
         },
         {
           kind: "notate",
@@ -639,7 +639,8 @@ export const U03: UnitSpec = {
           wave3: ["staff-labels"],
           minutes: 1.5,
           graded: true,
-          what: 'Play from the page: a two-bar G-major tune shown on the staff only (with its key signature; no code, no roll), written in `n()` with `.scale("G4:major")`.',
+          what: "Play from the page: a two-bar G-major tune shown on the staff only (with its key signature; no code, no roll), written in note names: F♯ from the signature, then F♮ and a second F in the same bar (still natural), then F♯ again after the bar line.",
+          term: "term.natural",
         },
         {
           kind: "quiz",
@@ -677,7 +678,8 @@ export const U03: UnitSpec = {
       mistakes: [
         "key signature C♯ before F♯: `keysig.order`",
         "only F♯: `keysig.count`",
-        "page tune with `F` natural (`C4:major`): `melody.wrong-degree`",
+        "page tune with the natural ignored (every F sharp): `melody.wrong-degree`",
+        "page tune with the natural carried past the bar line: `melody.wrong-degree`",
         "A major answered `2#`: `id.wrong`",
         "the Make starter (`f4`): `rubric.unmet`",
       ],

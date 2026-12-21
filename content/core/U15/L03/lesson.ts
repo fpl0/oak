@@ -10,7 +10,8 @@
 //
 // How it is graded (AUTHORING §17, §19.6): a chord built on the keyboard is its pitch classes and its lowest
 // note (`kb.*`); the Play from the page step writes `changes` by name and is graded as chords, pitch classes and
-// lowest note per onset (`pcset`, `bass: true`), so `Bm7` for `B7` misses on a note; "which chord is it aimed
+// lowest note per onset (`pcset`, `bass: true`), so `Bm7` for `B7` misses on a note, and the tune's bars 2 and
+// 3, left out of the starter and read off the staff with their D♯, note for note (`events`); "which chord is it aimed
 // at" is three fixed `choice` items (the drill opens in U15.L06). The Make checks that a visiting chord lands
 // on its own target and that its outside note is heard in the tune at the same time.
 import { defineLesson, type HintLadder, type IdentifyEx, type LeadSheetSpec } from "@oak/content-kit";
@@ -55,14 +56,15 @@ const PREDICT = loop("<C E7 Am Am>");
  * S5, Play from the page: a tune in G major whose outside notes are each the last note of their bar and step
  * straight into the next bar (D♯ to E, F♮ to E, G♯ to A), so the staff spells them by the half step they
  * resolve through. Engraved: D B | F♯ D♯ | E B | D F♮ | E C | D G♯ | A C A | A F♯. The page shows the tune only;
- * the prompt gives the numerals I V7/vi vi V7/IV IV V7/ii ii V7.
+ * the prompt gives the numerals I V7/vi vi V7/IV IV V7/ii ii V7. The starter leaves bars 2 and 3 of the tune out
+ * (two rest bars): F♯ D♯ | E B, the visitor's own note (si, B7's 3rd) and where it goes, is read off the staff.
  */
-const PAGE_TUNE = mel(
-  "<[4 ~ 2 ~] [6 ~ 4# ~] [5 ~ 2 ~] [4 ~ 6b ~] [5 ~ 3 ~] [4 ~ 0# ~] [1 ~ 3 1] [1 ~ -1 ~]>",
-  "G4:major",
-);
-const page = (form: string) => loop(form, PAGE_TUNE);
-const PAGE_STARTER = page("<⟪G G G G G G G G⟫>");
+const TUNE_BARS_2_3 = "[6 ~ 4# ~] [5 ~ 2 ~]";
+const tune = (bars23: string) =>
+  mel(`<[4 ~ 2 ~] ${bars23} [4 ~ 6b ~] [5 ~ 3 ~] [4 ~ 0# ~] [1 ~ 3 1] [1 ~ -1 ~]>`, "G4:major");
+const PAGE_TUNE = tune(TUNE_BARS_2_3);
+const page = (form: string, bars23 = TUNE_BARS_2_3) => loop(form, tune(bars23));
+const PAGE_STARTER = page("<⟪G G G G G G G G⟫>", "⟪~ ~⟫");
 const PAGE_SOLUTION = page("<G B7 Em G7 C E7 Am D7>");
 /**
  * The lead sheet: the tune, and only the first bar's symbol (the starter already holds it); the other seven would
@@ -151,7 +153,7 @@ const earPart = (n: number, form: string, target: Target, other: Target): Identi
 
 export default defineLesson({
   id: "U15.L03",
-  version: 7,
+  version: 8,
   title: "Visiting Other Chords",
   objective:
     "I can aim a secondary dominant at vi, ii or IV (V7/vi, V7/ii, V7/IV), hear where it lands, and name it.",
@@ -343,37 +345,54 @@ export default defineLesson({
       id: "S5",
       kind: "modify",
       title: "Play from the page",
-      minutes: 1.5,
+      minutes: 1.75,
       graded: true,
       // U15's "Play from the page" (AUTHORING §4): the tune is shown only as a lead sheet, with no chord
-      // symbols; the numerals are in the prompt and the key signature says the key.
+      // symbols; the numerals are in the prompt and the key signature says the key. Bars 2 and 3 of the tune are
+      // not in the starter: they are read off the staff, D♯ included, and the tune is graded with the chords.
       ui: { panels: LEAD, leadSheet: LEAD_SHEET, band: DRUMS },
       example: { id: "the-page", code: code(PAGE_TUNE), bars: 8 },
       exercise: {
         kind: "code-modify",
         id: "play-from-the-page",
-        version: 1,
+        version: 2,
         role: "check",
         key: G_MAJOR,
         prompt:
-          "Write the eight chords of this G major tune by name in `changes`, replacing the eight `G`s, one chord a bar. Their numerals are I, V7/vi, vi, V7/IV, IV, V7/ii, ii, V7. Bar 1 is G. Done when each bar plays the chord its numeral names.",
-        skills: [{ skill: "H12", w: 1 }],
+          "Write the eight chords by name in `changes`, one a bar: their numerals are I, V7/vi, vi, V7/IV, IV, V7/ii, ii, V7, and bar 1 is G. Then read bars 2 and 3 of the tune off the staff, accidental included, and write them in `mel` in place of the two `~`. Done when chords and tune match the page.",
+        skills: [
+          { skill: "H12", w: 0.8 },
+          { skill: "N07", w: 0.2 },
+        ],
         code: { starter: PAGE_STARTER },
         reference: { solutions: [PAGE_SOLUTION], bars: 8 },
         // A chord is its notes: the pitch classes at each onset and the lowest one (contracts §6.7); `durations`:
-        // and it lasts as the target's does, so a chord cut to a click is not the page's.
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"], durations: true },
+        // and it lasts as the target's does, so a chord cut to a click is not the page's. The tune is its notes and
+        // their lengths, so bars 2 and 3 read off the staff count note for note, the sharp with them.
+        matcher: {
+          m: "all",
+          of: [
+            { m: "pcset", perOnset: true, bass: true, tracks: ["chords"], durations: true },
+            { m: "events", pitch: "absolute", rhythm: "onsets+durations", durations: true, tracks: ["mel"] },
+          ],
+        },
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
             "Bar {bar}: your chord has {got}, which does not match the page. A visitor is a dominant seventh, a major triad with a ♭7, built a 5th above the root of the chord it leads to.",
+          "melody.wrong-degree":
+            "Bar {bar}, {beatLabel}: the page has another note here. Find its line or space and count from G, `0`. A sharp in front of a note raises it a half step, and the note in `mel` must be raised with it.",
+          "melody.missing-note":
+            "Bar {bar}, {beatLabel}: the page has a note starting here. Read it off the staff and write it in `mel`.",
+          "melody.extra-note":
+            "Bar {bar}, {beatLabel}: no note starts here on the page. Check where the staff has its rests.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
-          "Each visitor is named by where it goes, so find the targets first. In G major, which chords are vi, IV and ii?",
-          "vi is Em, IV is C, ii is Am, and V7 is D7. A V7 aimed at a chord is the dominant seventh built a 5th above that chord's root.",
-          "Bars 1 to 3 are `G B7 Em`: B is a 5th above E. Bars 4 to 8 follow the same rule.",
+          "Two jobs: the chords from the numerals, and bars 2 and 3 of the tune from the staff. Each visitor is named by where it goes, so find the targets first: in G major, which chords are vi, IV and ii?",
+          "vi is Em, IV is C, ii is Am, and V7 is D7. A V7 aimed at a chord is the dominant seventh built a 5th above that chord's root. In the tune, bar 2's second note carries a sharp the key does not have.",
+          "Bars 1 to 3 are `G B7 Em`: B is a 5th above E. Bars 4 to 8 follow the same rule. In bar 2 of the tune, the sharp note is a half step under E, the note bar 3 opens on.",
         ),
         tests: [
           { name: "reference", response: { code: PAGE_SOLUTION }, expect: "pass" },
@@ -383,10 +402,38 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "unchanged: G in every bar",
-            response: { code: page("<G G G G G G G G>") },
+            name: "each tune bar in two halves",
+            response: { code: page("<G B7 Em G7 C E7 Am D7>", "[[6 ~] [4# ~]] [[5 ~] [2 ~]]") },
+            expect: "pass",
+          },
+          {
+            name: "D♯ written as the step under E: 5b",
+            response: { code: page("<[G] [B7] [Em] [G7] [C] [E7] [Am] [D7]>", "[6 ~ 5b ~] [5 ~ 2 ~]") },
+            expect: "pass",
+          },
+          {
+            name: "unchanged: G in every bar, no bars 2 and 3",
+            response: { code: page("<G G G G G G G G>", "~ ~") },
             expect: "fail",
             feedback: ["code.unchanged"],
+          },
+          {
+            name: "the chords right, bars 2 and 3 of the tune left out",
+            response: { code: page("<G B7 Em G7 C E7 Am D7>", "~ ~") },
+            expect: "fail",
+            feedback: ["melody.missing-note"],
+          },
+          {
+            name: "the sharp ignored: D for D♯",
+            response: { code: page("<G B7 Em G7 C E7 Am D7>", "[6 ~ 4 ~] [5 ~ 2 ~]") },
+            expect: "fail",
+            feedback: ["melody.wrong-degree"],
+          },
+          {
+            name: "bars 2 and 3 read a step high: G E | F♯ C",
+            response: { code: page("<G B7 Em G7 C E7 Am D7>", "[7 ~ 5 ~] [6 ~ 3 ~]") },
+            expect: "fail",
+            feedback: ["melody.wrong-degree"],
           },
           {
             name: "Bm7 for B7: the key's own iii7, D for D♯",

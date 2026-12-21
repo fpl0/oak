@@ -1813,7 +1813,7 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 |---|---|---|---|---|
 | `fam.rhy.pulse` | Pr | U01.L01 | R01, E01 | rhythm |
 | `fam.rhy.echo` | Pr | U01.L04 (L5 U13.L01; L6 U11.L07, its triplet items from U13.L05; L7 U13.L04) | E01 | rhythm |
-| `fam.rhy.read` | Pr | U01.L05 (dotted and tied figures from U13.L03) | category N01 for basic figures, N08 and R09 for dotted and tied figures | rhythm |
+| `fam.rhy.read` | Pr | U01.L05 (a tie over the bar line from U07.L05, a dotted half in 3/4 from U07.L09; dotted quarters and ties across the beat from U13.L03) | category N01 for basic figures, N08 and R09 for dotted and tied figures | rhythm |
 | `fam.rhy.count` | C | U01.L04 (L2 U01.L06; L3 U13.L05; L4 U13.L04) | R05, R07 | — |
 | `fam.rhy.meter` | P | U01.L08 (L3 U13.L04; L5 R2.L01) | R08, R11, R16 | rhythm |
 | `fam.rhy.dictation` | P | U01.L09 (L5+ U13.L06) | category R03, R06 and R07 for basic figures, E14 for advanced figures and N08 for dotted and syncopated staff input | rhythm |
@@ -1861,9 +1861,9 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 | `fam.har.schema` | P | U06.L06. Ladder re-cut to the lesson order: L1 axis vs three-chord · L2 + axis-vi, doo-wop (U06.L07) · ★L3 + aeolian, andalusian (U10.L07) · L4 + blues12 (U11.L05) · L5 + mixolydian, dorian vamp (U14.L06) · L6 + ii–V–I (J1.L03) | H04, H05 | harmony |
 | `fam.har.progression` | P | U06.L09 (L4 U10.L04; L5 U12.L04; L6 U16.L05) | E09 | harmony |
 | `fam.har.motion` | P | U06.L13: L1 parallel by a step or voice-led · L2 + parallel by a leap | H01, C05 | harmony |
-| `fam.mel.nct` | P/C | U07.L04 (L2 U07.L05) | M04, M05 | pitch |
+| `fam.mel.nct` | P/C | U07.L04 (L2 U07.L05; bass approach notes U08.L03, which L3 waits for) | M04, M05 | pitch |
 | `fam.frm.sections` | P | U07.L06 (L2–L3 U09.L03; L4 U09.L04) | F02, F03 | harmony |
-| `fam.key.mode` | P | U10.L01 (L3 and L4 U14.L03; L5 U14.L05) | E10 | pitch |
+| `fam.key.mode` | P | U10.L01 (L2 adds major scale and pentatonic U11.L01, minor pentatonic U11.L02, blues U11.L03; L3 and L4 U14.L03; L5 U14.L05) | E10 | pitch |
 | `fam.key.modal-note` | C | U14.L01. L1 Mixolydian · L2 + Dorian (U14.L03) · ★L3 spell both notes of the change in either direction (U14.L06) | S12 | — |
 | `fam.har.modal-chord` | C | U14.L02. Spell the chord in bar 2. L1 ♭VII · L2 + IV (U14.L03) · L3 + II (U14.L04) · ★L4 + ♭II (U14.L05) | H11 | — |
 | `fam.key.modal-colour` | C | U14.L04. L1 Lydian · L2 + Phrygian (U14.L05) · ★L3 spell both notes of the change in either direction (U14.L06) | S13 | — |
@@ -1875,7 +1875,7 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 | `deck.chd.dom7` | F | U11.L04 | C06 | — |
 | `fam.frm.blues` | P/C | U11.L05 (L4 J4.L02) | F04 | harmony |
 | `deck.frm.twelve-bar` | F | U11.L05 (quick change and turnaround U11.L06) | F04, H10 | — |
-| `fam.chd.quality-7th` | P | U12.L02 (L3 U12.L03; L5 J1.L02 for 6 and m6, J2.L02 for the minor-major seventh) | E11 | harmony |
+| `fam.chd.quality-7th` | P | U12.L02 (L3 U12.L03; L5 U12.L06, the five qualities over a root bass in any inversion and spacing; L6 J1.L02 for 6 and m6, J2.L02 for the minor-major seventh) | E11 | harmony |
 | `deck.chd.sevenths` | F | U12.L01 (half-diminished and diminished U12.L03) | C07 | — |
 | `deck.har.sevenths` | F | U12.L04 (minor keys U12.L05) | C08 | — |
 | `deck.rhy.divisions` | F | U13.L05 read triplets in 4/4 and dotted-quarter beats in 6/8 and 12/8 | N09 | — |

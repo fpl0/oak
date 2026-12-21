@@ -123,7 +123,7 @@ describe("seventh-chord quality: the two notes that tell it, and the near miss",
   test("jazz qualities share a separate root cue and keep that root in the revealed symbol", () => {
     const d = def("fam.chd.quality-7th");
     const heard = new Set<boolean>();
-    for (const level of [5, 6]) {
+    for (const level of [6, 7]) {
       for (const q of d.levels[level - 1]?.categories ?? []) {
         for (const seed of SEEDS) {
           const t = trialAt(d.id, level, seed, q);

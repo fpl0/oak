@@ -110,7 +110,7 @@ const ROLL_GRAND_KEYS = { roll: true, staff: "grand", keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L07",
-  version: 8,
+  version: 9,
   title: "Voice Leading by Hand",
   objective:
     "I can voice a progression by hand so each note moves as little as possible: shared notes stay, the rest move a short way, and every chord keeps all its notes.",

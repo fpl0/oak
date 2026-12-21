@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { KeySpec } from "@oak/content-kit";
-import { chordOf, toLeadSheet } from "./chords.ts";
+import { chordOf, parseChordSymbol, toLeadSheet } from "./chords.ts";
 import { chordOfRoman, romanText } from "./harmony.ts";
 import { keySignature, spellMidi } from "./scales.ts";
+import type { ChordId } from "./types.ts";
 import {
   approachKind,
   approachTones,
@@ -227,5 +228,79 @@ describe("bass lines", () => {
     expect(a["diatonic-below"].name).toBe("F2");
     expect(a["diatonic-above"].name).toBe("A2");
     expect(a.dominant.name).toBe("D2");
+  });
+  const kinds = (target: string, key: KeySpec | null, notes: Record<string, number>) => {
+    const chord = parseChordSymbol(target) as ChordId;
+    return Object.fromEntries(Object.entries(notes).map(([n, m]) => [n, approachKind(m, chord, key)]));
+  };
+  test("a step is the next scale degree; chromatic is a half step from outside the key (C major)", () => {
+    // Into C: B and D are its neighbours in the key; C♯ is outside it; B♭ is a whole step outside the key.
+    expect(kinds("C", C, { B: 47, D: 50, "C#": 49, Bb: 46, G: 43 })).toEqual({
+      B: "diatonic-below",
+      D: "diatonic-above",
+      "C#": "chromatic-above",
+      Bb: null,
+      G: "dominant",
+    });
+    // Into F: E is a half step below, but in the key.
+    expect(kinds("F", C, { E: 40, G: 43, "F#": 42, C: 36 })).toEqual({
+      E: "diatonic-below",
+      G: "diatonic-above",
+      "F#": "chromatic-above",
+      C: "dominant",
+    });
+    // Into A: C is a 3rd above, skipping B.
+    expect(kinds("Am", C, { C: 36, B: 47, G: 43, "G#": 44 })).toEqual({
+      C: null,
+      B: "diatonic-above",
+      G: "diatonic-below",
+      "G#": "chromatic-below",
+    });
+  });
+  test("a blues key: the blue note neither blocks a step nor counts as one", () => {
+    const CB = bluesKey("C");
+    // Into F: G walks down a whole step past the ♭5; G♭ slides in as a chromatic approach; E is outside the key.
+    expect(kinds("F7", CB, { G: 43, Gb: 42, E: 40 })).toEqual({
+      G: "diatonic-above",
+      Gb: "chromatic-above",
+      E: "chromatic-below",
+    });
+    // Into C: B♭ is the step below; D is not in the blues scale, so it is no approach.
+    expect(kinds("C7", CB, { Bb: 46, D: 50 })).toEqual({ Bb: "diatonic-below", D: null });
+  });
+  test("minor keys: the raised 7 is a step in harmonic minor and chromatic in natural minor", () => {
+    const harmonic = minorKey("A", "harmonic");
+    expect(kinds("Am", harmonic, { "G#": 44, G: 43, B: 47 })).toEqual({
+      "G#": "diatonic-below",
+      G: null,
+      B: "diatonic-above",
+    });
+    // F up to G♯ is the augmented 2nd of harmonic minor: no scale note between them.
+    expect(kinds("G#dim", harmonic, { F: 41, A: 45 })).toEqual({ F: "diatonic-below", A: "diatonic-above" });
+    expect(kinds("Am", Am, { G: 43, "G#": 44 })).toEqual({ G: "diatonic-below", "G#": "chromatic-below" });
+    expect(approachTones(45, harmonic)["diatonic-below"].name).toBe("G#2");
+    expect(approachTones(45, Am)["diatonic-below"].name).toBe("G2");
+  });
+  test("a gap of a 3rd in a pentatonic scale is no step; without a key, nothing wider than a whole step", () => {
+    const penta = pentatonicKey("A", "minor");
+    // A minor pentatonic is A C D E G: C is the next degree above A, but a minor 3rd away.
+    expect(kinds("Am", penta, { C: 48, G: 43 })).toEqual({ C: null, G: "diatonic-below" });
+    expect(approachTones(45, penta)["diatonic-above"].midi).toBe(47);
+    expect(approachKind(47, parseChordSymbol("Am") as ChordId, penta)).toBeNull();
+    expect(kinds("Am", null, { C: 48, F: 41, B: 47, G: 43, Bb: 46 })).toEqual({
+      C: null,
+      F: null,
+      B: "diatonic-above",
+      G: "diatonic-below",
+      Bb: "chromatic-above",
+    });
+  });
+  test("a target root outside the key: its steps are read in the key's scale", () => {
+    // F♯° (vii° of V) has its root outside C major: F below and G above F♯ are its neighbours in the key.
+    expect(kinds("F#dim", C, { F: 41, G: 43, E: 40 })).toEqual({
+      F: "diatonic-below",
+      G: "diatonic-above",
+      E: null,
+    });
   });
 });

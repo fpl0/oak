@@ -35,6 +35,8 @@ function randomVoiced(
   const [lo, hi] = register(ctx, [43, 60]);
   const kinds = list<VoicingKind>(ctx.level, "voicings", ["close"]);
   const members = CHORD_TONES[quality].semis.length;
+  if (ctx.level.rootBass === true && opts.inversion === undefined && !opts.rootless)
+    return rootBassVoiced(ctx, quality, kinds);
   const randomInv = ctx.level.inversions === true;
   // With the root supplied separately, omit it wherever the inversion puts it.
   const omitRoot = (v: Voiced): Voiced => {
@@ -62,6 +64,33 @@ function randomVoiced(
     if (lowIntervalOk(out.midis) && Math.max(...out.midis) <= 84) return out;
   }
   return omitRoot(voiceChord(0, quality, { inversion: opts.inversion ?? 0, bass: [48, 59] }));
+}
+
+/** A voiced chord over its root in the bass, with what the upper structure does (`rootBassVoiced`). */
+type OverRoot = Voiced & { upperInversion: number; voicing: VoicingKind };
+/**
+ * The chord as a band plays it over its root (`rootBass`, `fam.chd.quality-7th` level 5, U12.L06): the root low in
+ * the bass (C2–B2), and above it every note of the chord in any order (any of them lowest: the upper structure's
+ * inversion), close, open or drop 2 as the level allows. The root stays audible because the quality is the root's:
+ * an upper structure alone can name another chord (E G B D is Em7, and Cmaj9 without its root).
+ */
+function rootBassVoiced(
+  ctx: Parameters<Generator["generate"]>[0],
+  quality: ChordQuality,
+  kinds: VoicingKind[],
+): OverRoot {
+  const members = CHORD_TONES[quality].semis.length;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const rootPc = ctx.rng.int(0, 11);
+    const upperInversion = ctx.rng.int(0, members - 1);
+    const voicing = ctx.rng.pick(kinds);
+    const upper = voiceChord(rootPc, quality, { inversion: upperInversion, kind: voicing, bass: [52, 63] });
+    const midis = [36 + rootPc, ...upper.midis];
+    if (lowIntervalOk(midis) && Math.max(...midis) <= 84)
+      return { midis, rootPc, quality, inversion: 0, upperInversion, voicing };
+  }
+  const v = voiceChord(0, quality, { bass: [52, 63] });
+  return { ...v, midis: [36, ...v.midis], upperInversion: 0, voicing: "close" };
 }
 
 /** Root names a pitch class can take, the usual one first (it wins a tie): D♭ before C♯, F♯ before G♭. */
@@ -149,6 +178,9 @@ export const qualityId: Generator = {
       inversion: v.inversion,
       rootless,
       midis: v.midis,
+      ...("upperInversion" in v
+        ? { upperInversion: v.upperInversion, voicing: (v as OverRoot).voicing }
+        : {}),
     });
   },
 };

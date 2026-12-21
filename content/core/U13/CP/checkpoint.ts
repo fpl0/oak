@@ -7,8 +7,11 @@
 // levels and never gate. The rest is measured by three authored items, each a shape graded and drawn today:
 // - sevenths-by-number: a four-bar loop in F read from its chord names, written in numerals with their sevenths
 //   (C08, C07);
-// - read-the-push: two bars read off the treble staff, no sound, written in code with `@`: a dotted quarter, and
-//   a note tied over the bar line (R09, N08);
+// - read-the-six-eight: two bars of 6/8 read off the treble staff, no sound, written in code with `@`: eighths
+//   beamed in threes, a dotted quarter tied over the bar line, a quarter-eighth pair, an eighth rest (R09, N08,
+//   and the compound half of N09 with R11). It replaced read-the-push in version 3 of the checkpoint; that item's
+//   dotted quarter and tie in 4/4 stay in U13.L03 and in `fam.rhy.read` level 4; the checkpoint's three authored
+//   items are its limit, and an `all` cannot hold a 4/4 part and a 6/8 part (the player draws an item in one meter);
 // - three-to-the-beat: one bar of a guitar chop read off the staff, eighths and triplets, written in code
 //   (N09, R12).
 // The Make is a groove of the learner's own with seventh chords: something pushed ahead of the beat is the one
@@ -18,7 +21,7 @@
 // Departures from the spec, each forced by what the checkpoint player draws:
 // - sevenths-by-number is a `fact` with the loop as its stimulus, code shown, as U15.L02 S6 asks for numerals of
 //   named chords; the chord names are the point, so nothing is hidden.
-// - read-the-push and three-to-the-beat are `staff-read` items answered in code (U13.L05 S6's shape): the
+// - read-the-six-eight and three-to-the-beat are `staff-read` items answered in code (U13.L05 S6's shape): the
 //   checkpoint player opens the staff panel for a staff item and plays nothing, which is what "from the page"
 //   means. The player draws a checkpoint staff item on the treble staff (it takes the clef from the answer, and a
 //   code answer has none), so three-to-the-beat is a pitched guitar chop rather than hats on the percussion
@@ -48,18 +51,22 @@ const F_LOOP = code(
 );
 const F_RN = ["ii7", "V7", "Imaj7", "IVmaj7"];
 
-// --- read-the-push -------------------------------------------------------------------------------------------
+// --- read-the-six-eight ---------------------------------------------------------------------------------------
 
-/** A tune in C from middle C, on the piano. */
-const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("piano")`;
+/** 6/8: the tempo line divides by the two dotted-quarter beats of the bar (U13.L04). */
+const TEMPO_68 = "setcpm(60/2)\n\n";
+/** A tune in C from middle C, on the piano, in 6/8. */
+const mel = (pattern: string) => `${TEMPO_68}mel: n("${pattern}").scale("C4:major").s("piano")`;
 /**
- * Two bars cut into sixteen eighths: G for three (a dotted quarter), A for one, G for two, then E on beat 4 for
- * six, a quarter tied over the bar line to a half note; D and C as quarters. Evaluated: G 0–3/8, A 3/8–1/2,
- * G 1/2–3/4, E 3/4–3/2, D 3/2–7/4, C 7/4–2.
+ * Two bars of 6/8 cut into twelve eighths: E F G, one beat beamed in three; C from the second beat, a dotted
+ * quarter tied over the bar line to a quarter; B an eighth; G a quarter and an eighth rest. Evaluated: E 0–1/12,
+ * F 1/12–1/6, G 1/6–1/4, C 1/4–2/3, B 2/3–3/4, G 3/4–11/12 (of the two bars). Engraved: E2F2G2 c6- | c4 B2 G4 z2.
  */
-const PUSH = "<[4@3 5 4@2 2@6 1@2 0@2]@2>";
-const PUSH_PAGE = code(mel(PUSH));
-const PUSH_MATCH: Matcher = {
+const SWAY = "<[2 3 4 7@5 6 4@2 ~]@2>";
+const SWAY_PAGE = mel(SWAY);
+/** The starter: the notes in order, four even ones a bar, the tied C struck twice. */
+const SWAY_STARTER = "<[2 3 4 7] [7 6 4 ~]>";
+const SWAY_MATCH: Matcher = {
   m: "events",
   pitch: "absolute",
   rhythm: "onsets+durations",
@@ -106,7 +113,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U12", "U13"],
   gated: ["C07", "C08", "I04", "R09", "R10", "R11", "R12", "N08", "N09"],
   levelSetting: ["E11", "E14"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "fact",
@@ -150,52 +157,71 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     },
     {
       kind: "staff-read",
-      id: "read-the-push",
+      id: "read-the-six-eight",
       version: 1,
       role: "checkpoint",
+      meter: "6/8",
       prompt:
-        "No sound this time. Read the two bars on the staff, C major from middle C. The starter has even lengths and writes the tied E twice. Give each note its length using `@`, combining both bars into `<[…]@2>` for the tie across the bar line. Done when every note matches the page.",
+        "No sound this time. Read the two bars of 6/8 on the staff, C major from middle C. The starter has the notes in even lengths, with the tied C written twice. Give each note and the rest the length the page shows, using `@`, combining both bars into `<[…]@2>` for the tie across the bar line. Done when every note starts and ends where the page has it.",
       skills: [
-        { skill: "R09", w: 0.5 },
-        { skill: "N08", w: 0.5 },
+        { skill: "R09", w: 0.3 },
+        { skill: "N08", w: 0.3 },
+        { skill: "N09", w: 0.2 },
+        { skill: "R11", w: 0.2 },
       ],
       hints: null,
-      source: PUSH_PAGE,
+      source: SWAY_PAGE,
       bars: 2,
-      answer: { ui: "code", starter: code(mel("⟪<[4 5 4 2] [2 1 0 ~]>⟫")) },
-      reference: { solutions: [PUSH_PAGE], bars: 2 },
-      matcher: PUSH_MATCH,
+      answer: { ui: "code", starter: mel(`⟪${SWAY_STARTER}⟫`) },
+      reference: { solutions: [SWAY_PAGE], bars: 2 },
+      matcher: SWAY_MATCH,
       feedbackText: {
         "melody.extra-note":
           "Bar {bar}, {beatLabel}: no note starts here on the page. Two notes joined by a tie across the bar line are one sound inside one two-bar bracket (`<[…]@2>`): one number with one weight.",
         "melody.missing-note":
-          "Bar {bar}, {beatLabel}: the page has a note starting here. Check the note before it: a dot makes a note half as long again.",
+          "Bar {bar}, {beatLabel}: the page has a note starting here. Count the eighths before it, three to each beat: a dotted quarter lasts three.",
       },
       tests: [
-        { name: "reference", response: { code: PUSH_PAGE }, expect: "pass" },
+        { name: "reference", response: { code: SWAY_PAGE }, expect: "pass" },
         {
           name: "the lengths written with _",
-          response: { code: code(mel("<[4 _ _ 5 4 _ 2 _ _ _ _ _ 1 _ 0 _]@2>")) },
+          response: { code: mel("<[2 3 4 7 _ _ _ _ 6 4 _ ~]@2>") },
+          expect: "pass",
+        },
+        {
+          name: "one bar's worth slowed to two",
+          response: { code: mel("[2 3 4 7@5 6 4@2 ~]").replace(".scale(", ".slow(2).scale(") },
+          expect: "pass",
+        },
+        {
+          name: "the same notes on the Rhodes",
+          response: { code: mel(SWAY).replace('s("piano")', 's("rhodes")') },
           expect: "pass",
         },
         {
           // A staff item is graded against the page alone (no starter), so the starter fails on its notes.
-          name: "the starter as given: even values, the tied E struck twice",
-          response: { code: code(mel("<[4 5 4 2] [2 1 0 ~]>")) },
+          name: "the starter as given: even values, the tied C struck twice",
+          response: { code: mel(SWAY_STARTER) },
           expect: "fail",
           feedback: ["melody.extra-note", "melody.missing-note", "rhythm.duration"],
         },
         {
-          name: "the tied E played twice, once in each bar",
-          response: { code: code(mel("<[4@3 5 4@2 2@2] [2@4 1@2 0@2]>")) },
+          name: "the tied C played twice, once in each bar",
+          response: { code: mel("<[2 3 4 7@3] [7@2 6 4@2 ~]>") },
           expect: "fail",
           feedback: ["melody.extra-note"],
         },
         {
-          name: "the dot left off: G a plain quarter, A a quarter",
-          response: { code: code(mel("<[4@2 5@2 4@2 2@6 1@2 0@2]@2>")) },
+          name: "the dot left off: C a quarter in bar 1",
+          response: { code: mel("<[2 3 4 7@4 6 4@2 ~]@2>") },
           expect: "fail",
           feedback: ["melody.missing-note"],
+        },
+        {
+          name: "the rest left out: G held to the end of the bar",
+          response: { code: mel("<[2 3 4 7@5 6 4@3]@2>") },
+          expect: "fail",
+          feedback: ["rhythm.duration"],
         },
       ],
     },

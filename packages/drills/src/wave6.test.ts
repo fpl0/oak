@@ -100,7 +100,10 @@ describe("golden: seventh chords (U12)", () => {
     ]);
     expect(stateAt(def, "U12.L02").maxLevel).toBe(2);
     expect(stateAt(def, "U12.L03").maxLevel).toBe(4);
-    expect(stateAt(def, "U17.L04").maxLevel).toBe(4);
+    // Level 5 (U12.L06) is the core's own: the five qualities over the root, voiced any way (foundation review
+    // C-02: the core used to stop at level 4, close root position only).
+    expect(stateAt(def, "U12.L05").maxLevel).toBe(4);
+    expect(stateAt(def, "U17.L04").maxLevel).toBe(5);
     // Each quality's near miss is the chord one note away.
     const contrast = Object.fromEntries(def.categories.map((c) => [c.id, c.contrastOf]));
     expect(contrast.maj7).toEqual(["7"]);
@@ -1143,9 +1146,10 @@ describe("regression: rootless inversion, functional frames, NCT register and bl
     const def = fam("fam.chd.quality-7th");
     const open = def.categories.map((c) => c.id);
     let sawRootlessSecondInv = false;
+    // Level 7 holds rootless drop-2 chords (level 5 was inserted at U12.L06 for rootBass voicings).
     for (const q of ["maj7", "7", "m7", "m7b5", "dim7"] as const) {
       for (let i = 0; i < 40; i++) {
-        const t = trial(def, 6, q, open, i);
+        const t = trial(def, 7, q, open, i);
         const midis = t.params.midis as number[];
         const rootPc = t.params.rootPc as number;
         const bassPc = mod(midis[0] as number, 12);
