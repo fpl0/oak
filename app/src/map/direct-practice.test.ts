@@ -130,9 +130,10 @@ describe("a map leaf leads to the skill it names", () => {
       familyId: f.id,
       focus: "B02",
     });
+    // Foundation added `approach` (skill `B03/approach`, U08.L03) directly to `fam.mel.nct`.
     expect(practiseTarget(skill("B03"), ctx(after))).toMatchObject({
       kind: "family",
-      familyId: f.id,
+      familyId: "fam.mel.nct",
       focus: "B03",
     });
     expect(practiseTarget(skill("N08"), ctx(open))).toMatchObject({ familyId: "fam.rhy.read", focus: "N08" });

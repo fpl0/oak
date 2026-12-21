@@ -1,6 +1,8 @@
 // The audibility harness (contracts §3.1 rule 7), a browser test utility promoted from
 // spikes/s3-sounds/src/audibility.ts. Each render runs in a throw-away iframe (one OfflineAudioContext per
 // realm); `audible()` compares `base` with `base.control(value)`, `soundAudible()` a sound against silence.
+
+import type { WalkthroughScopeSpec } from "../walkthrough-scope.ts";
 import {
   AUDIBLE_DB,
   balance,
@@ -60,6 +62,8 @@ export interface HarnessOptions {
   seconds?: number;
   /** A render that takes longer fails (default 30 s; a 90-second piece needs more). */
   timeoutMs?: number;
+  /** A walkthrough's scope: every render of this harness enters it after Oak's pack (render-frame.ts). */
+  extra?: WalkthroughScopeSpec;
 }
 
 export const DEFAULT_BASE = 'note("c3 e3 g3 c4").s("sawtooth")';
@@ -71,6 +75,7 @@ export function createHarness(options: HarnessOptions = {}) {
   const sampleRate = options.sampleRate ?? 44100;
   const seconds = options.seconds ?? 2.5;
   const timeoutMs = options.timeoutMs ?? 30_000;
+  const extra = options.extra;
 
   function renderInFrame(
     code: string,
@@ -102,6 +107,7 @@ export function createHarness(options: HarnessOptions = {}) {
             cps,
             sampleRate,
             ...(events ? { events } : {}),
+            ...(extra ? { extra } : {}),
           };
           frame.contentWindow?.postMessage(req, location.origin);
         } else if (event.data?.type === "rendered" && event.data.id === id) {
@@ -198,11 +204,19 @@ export function createHarness(options: HarnessOptions = {}) {
     return row;
   }
 
-  /** A sound is audible when its phrase renders above −60 dBFS RMS. */
-  async function soundAudible(sound: string, code: string, id?: string): Promise<AudibleRow> {
+  /**
+   * A sound is audible when its phrase renders above −60 dBFS RMS. `at` renders `cycles` cycles at `cps` (default
+   * one cycle at cps 1); the harness's `seconds` must hold them.
+   */
+  async function soundAudible(
+    sound: string,
+    code: string,
+    id?: string,
+    at: { cycles?: number; cps?: number } = {},
+  ): Promise<AudibleRow> {
     const row = emptyRow("s", sound, "silence", code, id);
     try {
-      const r = await renderInFrame(code);
+      const r = await renderInFrame(code, at.cycles ?? 1, at.cps ?? 1);
       const level = rms(r);
       row.diffDb = round(db(level));
       row.levelDb = row.diffDb;

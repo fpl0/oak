@@ -30,7 +30,7 @@ const MIME_OF: Readonly<Record<string, string>> = {
   opus: "audio/ogg",
   webm: "audio/webm",
   m4a: "audio/mp4",
-  mp4: "audio/mp4",
+  mp4: "video/mp4",
   aac: "audio/aac",
   aif: "audio/aiff",
   aiff: "audio/aiff",
@@ -163,15 +163,18 @@ export class AudioStore {
 }
 
 /**
- * The type a media GET is served with: an `audio/…` type, else the one its extension names, else opaque bytes.
+ * The type a media GET is served with: audio, or MP4/WebM video only with explicit video opt-in,
+ * else an allowed type from its extension, else opaque bytes.
  * A stored type comes from the database, which an imported backup writes: `text/html` or `text/javascript` there
  * must never turn a same-origin media URL into a page or a script.
  */
-export function mediaType(stored: string, abs: string): string {
+export function mediaType(stored: string, abs: string, opts: { video?: boolean } = {}): string {
   const t = stored.split(";")[0]?.trim().toLowerCase() ?? "";
   if (/^audio\/[a-z0-9][a-z0-9.+-]*$/.test(t)) return t;
+  if (opts.video && (t === "video/mp4" || t === "video/webm")) return t;
   const ext = /\.([a-z0-9]{2,5})$/i.exec(abs)?.[1] ?? "";
-  return mimeFor(ext);
+  const mime = mimeFor(ext);
+  return mime.startsWith("video/") && !opts.video ? "application/octet-stream" : mime;
 }
 
 /**
@@ -181,13 +184,13 @@ export function mediaType(stored: string, abs: string): string {
 export function serveFile(
   abs: string,
   req: Request,
-  opts: { mime: string; cacheControl?: string; media?: boolean },
+  opts: { mime: string; cacheControl?: string; media?: boolean; video?: boolean },
 ): Response {
   const file = Bun.file(abs);
   const size = file.size;
   const headers = new Headers({
     "content-type":
-      opts.media && opts.mime !== "application/octet-stream" ? mediaType(opts.mime, abs) : opts.mime,
+      opts.media && opts.mime !== "application/octet-stream" ? mediaType(opts.mime, abs, opts) : opts.mime,
     "accept-ranges": "bytes",
     "cache-control": opts.cacheControl ?? "no-store",
     "x-content-type-options": "nosniff",

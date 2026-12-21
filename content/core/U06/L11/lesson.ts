@@ -10,7 +10,7 @@
 // are symbols, and the `bass:` track decides the inversion. S4 grades the written bass walk directly by
 // absolute pitch and onset (`events` on `bass`, accepting the written octave or one octave lower); S5 uses
 // `rn-palette` with `allow: ["inversions"]` (V⁶ against V is graded by the bass), and the Make's
-// `bass-against-chords` rule checks the bass steps under the first three chords. `.mode("root:a3")` unlocks
+// `bass-against-chords` rule checks the bass steps under the first three chords. `.mode("root:c3")` unlocks
 // here and is heard once, in S3, as the contrast: every root at the bottom, the bass leaping.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
@@ -42,10 +42,11 @@ const FOUR = "<C G Am Am>";
 const WALK = "<c3 b2 a2 g2>";
 const FOUR_BARS = code(chordLine(FOUR), bassLine(WALK));
 /**
- * The contrast of S3: the same chords in root position (`.mode("root:a3")`), no bass track: C3, G3, A3, A3.
- * (`root:g3` put Am at A2 C3 E3, a minor 3rd below the low interval limit.)
+ * The contrast of S3: the same chords in root position (`.mode("root:c3")`), no bass track: C3, G3, A3, A3.
+ * (Strudel main takes the lowest root at or above the anchor; 1.2.6 took the highest at or below, where this
+ * was `root:a3` for the same notes, avoiding `Am` at A2 C3 E3 below the low interval limit.)
  */
-const ROOTS_LOW = code(`chords: chord("${FOUR}").mode("root:a3").voicing().s("piano")`);
+const ROOTS_LOW = code(`chords: chord("${FOUR}").mode("root:c3").voicing().s("piano")`);
 
 /** S2: two bars, C then G over B. */
 const PREDICT = code(chordLine("<C G>"), bassLine("<c3 b2>"));
@@ -84,7 +85,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L11",
-  version: 7,
+  version: 8,
   title: "Slash Chords & Walking Down",
   objective:
     "I can walk a bass down by step under a chord loop, so that some chords stand on their 3rd or 5th (C G/B Am).",

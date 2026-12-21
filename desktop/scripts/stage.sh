@@ -27,6 +27,9 @@ EXCLUDES=(--exclude node_modules --exclude .DS_Store --exclude '.env*' --exclude
   --exclude /server/src/content/fixture.ts --exclude /content/validate --exclude /packages/notation/corpus
   --exclude /packages/grader/src/testing.ts)
 rsync -a "${EXCLUDES[@]}" "$ROOT/server" "$ROOT/packages" "$ROOT/patches" "$ROOT/content" "$ROOT/dist" "$OAK/"
+if [ -d "$ROOT/vendor" ]; then
+  rsync -a "${EXCLUDES[@]}" "$ROOT/vendor" "$OAK/"
+fi
 # Only the pack version the lock names: the server serves no other, and older versions (and the mirror's source
 # cache, sounds/pack/.sources) would only make the download bigger.
 V="$(bun -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).packVersion)' "$ROOT/sounds/pack.lock.json")"

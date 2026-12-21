@@ -120,13 +120,30 @@ describe("checkApiRequest (contracts §11.1)", () => {
     expect(checkApiRequest(at("127.0.0.1:8801"), prod)).toBeNull();
   });
 
-  test("exactly three media GETs", () => {
+  test("audio and walkthrough file media GETs", () => {
     expect(isMediaGet("GET", "/api/audio/abc")).toBe(true);
     expect(isMediaGet("GET", "/api/audio/abc/peaks")).toBe(true);
     expect(isMediaGet("GET", "/api/album/tracks/t1/versions/2/audio")).toBe(true);
     expect(isMediaGet("PUT", "/api/audio/abc/peaks")).toBe(false);
     expect(isMediaGet("GET", "/api/audio")).toBe(false);
     expect(isMediaGet("GET", "/api/backup/export")).toBe(false);
+  });
+
+  test("walkthrough files have only the same-origin media exemption", () => {
+    const path = "/api/walkthroughs/wt.sample/files/steps%2F01.strudel";
+    const media = { host: "127.0.0.1:8787", "sec-fetch-site": "same-origin" };
+    expect(isMediaGet("GET", path)).toBe(true);
+    expect(checkApiRequest(req("GET", path, media), cfg)).toBeNull();
+    expect(checkApiRequest(req("GET", path, { ...media, "sec-fetch-site": "cross-site" }), cfg)).toBe(
+      "fetch-site",
+    );
+    expect(checkApiRequest(req("GET", path, { ...media, host: "evil.example:8787" }), cfg)).toBe("host");
+    expect(isMediaGet("POST", path)).toBe(false);
+    expect(checkApiRequest(req("POST", path, { ...media, origin: "http://127.0.0.1:8787" }), cfg)).toBe(
+      "x-oak",
+    );
+    expect(isMediaGet("GET", "/api/walkthroughs/wt.sample/files/steps/01.strudel")).toBe(false);
+    expect(checkApiRequest(req("GET", path, { host: media.host }), cfg)).toBe("fetch-site");
   });
 
   test("the CSP of §11.2", () => {

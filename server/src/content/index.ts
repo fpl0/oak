@@ -27,6 +27,7 @@ import {
   type TermEntry,
   type ToolEntry,
   type UnitDef,
+  type WalkthroughDef,
 } from "@oak/content-kit";
 import type { ContentSource } from "./types.ts";
 
@@ -179,6 +180,12 @@ export class ContentIndex {
   }
   lessonTitle(id: string): string {
     return this.#lessonDefs.get(id)?.title ?? this.#lessonSites.get(id)?.meta.title ?? id;
+  }
+
+  // --- walkthroughs ------------------------------------------------------------------------------
+
+  walkthrough(id: string): WalkthroughDef | null {
+    return this.source.walkthroughs?.find((w) => w.id === id) ?? null;
   }
 
   // --- checkpoints and capstones ----------------------------------------------------------------

@@ -111,8 +111,7 @@ function strudelSide(ctx: AudioContext, out: AudioNode, cpsAtRate1: number, skew
   const cyclist = new Cyclist({
     interval: 0.05,
     getTime: () => ctx.currentTime,
-    onTrigger: (_hap: unknown, _deadline: number, _dur: number, _cps: number, targetTime: number) =>
-      burst(ctx, gain, targetTime + skewSec),
+    onSchedule: (_hap: unknown, targetTime: number) => burst(ctx, gain, targetTime + skewSec),
   });
   const base = sequence(1, silence, silence, silence);
   // `targetTime` of cyclist.mjs, as @oak/strudel's transport computes `timeOfCycle` (timeOfCycleFor).
@@ -120,11 +119,10 @@ function strudelSide(ctx: AudioContext, out: AudioNode, cpsAtRate1: number, skew
     const s = cyclist as unknown as {
       started: boolean;
       cps: number;
-      num_cycles_at_cps_change: number;
-      seconds_at_cps_change: number;
+      checkpoint: { cycles: number; seconds: number };
       latency: number;
     };
-    return (c - s.num_cycles_at_cps_change) / s.cps + s.seconds_at_cps_change + s.latency;
+    return (c - s.checkpoint.cycles) / s.cps + s.checkpoint.seconds + s.latency;
   };
   return {
     cps: () => cpsAtRate1,

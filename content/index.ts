@@ -17,6 +17,7 @@ import { syllabus } from "./syllabus.ts";
 import { terms } from "./terms.ts";
 import { toolbox } from "./toolbox.ts";
 import { unitSongs } from "./unit-songs/index.ts";
+import { walkthroughs } from "./walkthroughs/index.ts";
 
 export const registries = {
   syllabus,
@@ -37,6 +38,7 @@ export const registries = {
   templates,
   catalog,
   earStages: EAR_STAGES,
+  walkthroughs,
 } as const;
 export type Registries = typeof registries;
 

@@ -186,12 +186,12 @@ export const pitchFns = defineFns([
     gotchas: ['Wrap the amount in n(): .add("<0 3 4>") and .add(3) do nothing.', "It goes before .scale()."],
   },
   {
-    name: 'mode("root:a3")',
+    name: 'mode("root:c3")',
     tool: "tb.mode.root",
     kind: "argument",
-    signature: '.mode("root:a3")',
-    explanation: "Root-position voicings: the root is the lowest note, at or below the note you name.",
-    example: ex(88, 'chords: chord("<C Am F G>").mode("root:a3").voicing().s("piano")'),
+    signature: '.mode("root:c3")',
+    explanation: "Root-position voicings: the root is the lowest note, at or above the note you name.",
+    example: ex(88, 'chords: chord("<C Am F G>").mode("root:c3").voicing().s("piano")'),
   },
   {
     name: "rev",

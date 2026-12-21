@@ -533,6 +533,8 @@ export class LessonContextAdapter implements LessonContextPort {
         const version = sketch ? this.repos.sketches.version(sketch.id, sketch.currentVersion) : null;
         return open(sketch?.title ?? null, musicOf(version));
       }
+      case "walkthrough":
+        return open(this.content.walkthrough(ref.subjectId)?.title ?? null);
       case "general": {
         if (ref.subjectId === "practice") {
           const pairs = (this.confusions?.top() ?? []).slice(0, 2);

@@ -1,6 +1,6 @@
 // Public types of @oak/strudel: the OakStrudel adapter. Browser only, one instance per page.
-// It is the only place a StrudelMirror is constructed and the only module that knows the Strudel
-// 1.2.6 API (`defaultOutput`; Strudel main renames it `onSchedule`).
+// It is the only place a StrudelMirror is constructed and the only module that knows Strudel's output
+// hook (`onSchedule(hap, t, cps)` on Strudel main, pinned in scripts/strudel/pin.json; 1.2.6 called it `defaultOutput`).
 import type { EditorView } from "@codemirror/view";
 import type {
   BandId,

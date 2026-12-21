@@ -56,6 +56,8 @@ export type FlavourId =
 export type BandId = `band.${string}`;
 /** A unit's song (spec 2026-11-24 §5.1): `usong.U01`, `usong.J1`. Not `song.*`, which is the repertoire. */
 export type UnitSongId = `usong.${UnitId}`;
+/** A walkthrough of a Strudel video (spec 2026-11-26 §5.1): `wt.sample`. */
+export type WalkthroughId = `wt.${string}`;
 export type FeedbackId = `${FeedbackArea}.${string}`;
 /** Anything the unlock table can grant or the lint can lock. */
 export type UnlockableId = ToolId | SoundId | ScaleId | ChordFamilyId;
@@ -105,6 +107,7 @@ export const SUBJECT_KINDS = [
   "sketch",
   "track",
   "drill",
+  "walkthrough",
 ] as const;
 export type SubjectKind = (typeof SUBJECT_KINDS)[number];
 
@@ -145,6 +148,7 @@ export const ID_PATTERNS = {
   flavour: /^flavour\.(?:pop|indie|jazz-soul|funk|electronic)$/,
   band: /^band\.[a-z0-9.-]+$/,
   unitSong: /^usong\.(?:U\d{2}|J[1-5]|R[1-3]|A[1-2])$/,
+  walkthrough: /^wt\.[a-z0-9-]+$/,
   feedback: new RegExp(`^(?:${FEEDBACK_AREAS.join("|")})(?:\\.[a-z0-9-]+){1,2}$`),
 } as const satisfies Record<string, RegExp>;
 
@@ -183,6 +187,7 @@ export interface IdTypes {
   flavour: FlavourId;
   band: BandId;
   unitSong: UnitSongId;
+  walkthrough: WalkthroughId;
   feedback: FeedbackId;
 }
 

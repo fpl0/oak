@@ -11,7 +11,8 @@ import { ILLUSTRATED_URL } from "./playwright.config.ts";
 test.use({ baseURL: ILLUSTRATED_URL });
 
 const screenshots = fileURLToPath(new URL("./screenshots/illustrated/", import.meta.url));
-const layout = layoutIllustratedOak(fixtureGraph);
+// As drawn here: no walkthrough's local files exist in this stack, so no walkthrough slot is visible or focusable.
+const layout = { ...layoutIllustratedOak(fixtureGraph), walkthroughs: [] };
 const arrows = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" } as const;
 
 async function settled(page: Page) {

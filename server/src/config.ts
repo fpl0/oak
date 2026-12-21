@@ -40,6 +40,7 @@ export interface OakConfig {
   /** `OAK_DATA_DIR`, default `~/.oak`. */
   dataDir: string;
   dbPath: string;
+  walkthroughs: string;
   audioDir: string;
   albumDir: string;
   backupsDir: string;
@@ -87,6 +88,7 @@ export function dataPaths(dataDir: string) {
   return {
     dataDir,
     dbPath: join(dataDir, "oak.db"),
+    walkthroughs: join(dataDir, "walkthroughs"),
     audioDir: join(dataDir, "audio"),
     albumDir: join(dataDir, "album"),
     backupsDir: join(dataDir, "backups"),

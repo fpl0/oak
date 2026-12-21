@@ -15,6 +15,7 @@ import type {
   TermEntry,
   ToolEntry,
   UnitSongDef,
+  WalkthroughDef,
 } from "@oak/content-kit";
 
 export interface ContentProblem {
@@ -49,6 +50,11 @@ export interface ContentSource {
    * older fixtures (treated as empty).
    */
   unitSongs?: readonly UnitSongDef[];
+  /**
+   * The walkthroughs (`content/walkthroughs/index.ts`, spec 2026-11-26 §5.1): Oak's writing and facts about each video,
+   * never the video's files. Absent from older fixtures (treated as empty).
+   */
+  walkthroughs?: readonly WalkthroughDef[];
   /** The generated syllabus and Strudel catalog text of the tutor's system prefix. */
   tutorPrefix: { syllabus: string; catalog: string };
   /** What the loader could not read. Shown by `GET /api/dev/content-report`. */
@@ -95,6 +101,7 @@ export function emptyContent(problems: readonly ContentProblem[] = []): ContentS
     checkpoints: [],
     capstones: [],
     unitSongs: [],
+    walkthroughs: [],
     tutorPrefix: { syllabus: "", catalog: "" },
     problems,
   };

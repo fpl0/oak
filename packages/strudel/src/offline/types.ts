@@ -1,5 +1,6 @@
 import type { KeySpec, MeterId } from "@oak/content-kit";
 import type { BandSetup, MuteMap } from "../types.ts";
+import type { WalkthroughScopeSpec } from "../walkthrough-scope.ts";
 
 export interface RenderPieceRequest {
   /**
@@ -27,6 +28,13 @@ export interface RenderPieceRequest {
   soundsRoot?: string;
   /** Covers frame boot, evaluation, loading and rendering. Default 60 seconds. */
   timeoutMs?: number;
+  /** A walkthrough's scope (its sample maps and helper), entered in the frame after Oak's pack. */
+  extra?: WalkthroughScopeSpec;
+  /**
+   * Render this many cycles instead of the form's length: a walkthrough's step is a loop with no `arrange()`. Capped
+   * at `WALKTHROUGH_MAX_CYCLES` (bounds.ts).
+   */
+  cycles?: number;
 }
 
 export interface PiecePcm {
@@ -44,6 +52,10 @@ export interface PiecePcm {
   rms: number;
   /** Empty on success; failed loads reject with PieceRenderError instead of exporting a partial mix. */
   missingSounds: string[];
+  /** With `cycles`: the sounds the render played (superdough's `bank_s` keys), in order of first onset. */
+  sounds?: string[];
+  /** With `cycles`: the voice a value with no `s` plays (superdough's `getDefaultValue("s")` in the take's scope). */
+  defaultSound?: string;
 }
 
 export interface RenderedPiece extends PiecePcm {
@@ -65,4 +77,6 @@ export interface FrameRequest {
   alsoSolo?: string[];
   sampleRate: number;
   soundsRoot: string;
+  extra?: WalkthroughScopeSpec;
+  cycles?: number;
 }

@@ -268,10 +268,10 @@ describe("schema", () => {
       db.close();
     }
   });
-  test("0001 to 0031 create all course, feedback, goal, adaptive and index tables and set user_version", () => {
+  test("0001 to 0032 create all course, feedback, goal, adaptive, index and walkthrough tables and set user_version", () => {
     const db = openDb(":memory:");
     expect(schemaVersion(db)).toBe(latestVersion());
-    expect(latestVersion()).toBe(31);
+    expect(latestVersion()).toBe(32);
     const expected = [
       "settings",
       "learner_profile",
@@ -338,6 +338,8 @@ describe("schema", () => {
       "unit_songs",
       "unit_song_takes",
       "unit_song_releases",
+      "walkthrough_progress",
+      "walkthrough_tracks",
       // Oak 2.0 (0012, migrations.oak2.test.ts): scraps, the learner's templates, capstone check history, Later, catalogs.
       "scraps",
       "user_templates",

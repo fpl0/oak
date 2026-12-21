@@ -47,6 +47,7 @@ export function applyPolicyFor(input: {
   switch (subjectKind) {
     case "general":
     case "sketch":
+    case "walkthrough":
       return applicable(false);
     case "lesson":
       return byStep();

@@ -51,7 +51,7 @@ function harness(): Harness {
   let pendingBand: { code: string; roles: string[] } | null = null;
   let presetCps: number | undefined;
   const repl = core.repl({
-    defaultOutput: () => {},
+    onSchedule: () => {},
     getTime: () => 0,
     transpiler,
     beforeEval: async () => {

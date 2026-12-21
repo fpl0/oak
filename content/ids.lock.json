@@ -20175,6 +20175,14 @@
     {
       "id": "usong.U17",
       "kind": "unitSong"
+    },
+    {
+      "id": "wt.sample",
+      "kind": "walkthrough"
+    },
+    {
+      "id": "wt.switch-angel-trance-again",
+      "kind": "walkthrough"
     }
   ]
 }

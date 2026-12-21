@@ -65,3 +65,19 @@ export const OAK_CAPSTONE_UNITS: Readonly<Record<string, string>> = {
   AC1: "A2",
   AC2: "A2",
 };
+
+// Walkthrough attachments: the unit each walkthrough's node sits in, `placementUnit` of the union of its steps'
+// `toolsUsed` (content/walkthroughs/derive.ts), pinned by content/validate/walkthroughs.test.ts. Never an unlock table.
+// A walkthrough is drawn only when its local files exist, so wt.sample (whose files only tests write) never shows in an
+// ordinary install.
+export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = {
+  "wt.sample": "U02",
+  "wt.switch-angel-trance-again": "A2",
+};
+
+// Authored places (centre x, y on the 1600×1000 tree) for walkthroughs whose unit's near ring has no room. A2's sprig
+// runs into the top edge with its capstone acorns below it, so the pilot sits just past A2's last leaf, along the
+// sprig's own direction, and hangs from the sprig's tip. The layout throws when an authored slot overlaps anything.
+export const OAK_WALKTHROUGH_SLOTS: Readonly<Record<string, readonly [number, number]>> = {
+  "wt.switch-angel-trance-again": [1256, 78],
+};

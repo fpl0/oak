@@ -3,7 +3,7 @@
 //  1. Host allowlist on every /api request (DNS rebinding).
 //  2. OPTIONS → 403; no CORS header is ever sent.
 //  3. Origin allowlist on every non-GET (and on any request that carries an Origin).
-//  4. `X-Oak: 1` on every /api request, except the three media GETs, which need `Sec-Fetch-Site: same-origin`.
+//  4. `X-Oak: 1` on every /api request, except the media GETs, which need `Sec-Fetch-Site: same-origin`.
 //  5. /api/dev/* only with OAK_DEV=1 (404 otherwise, as if it did not exist).
 // In dev (OAK_DEV=1) rules 1 and 3 accept any loopback port (`127.0.0.1:<n>`, `localhost:<n>`), so several
 // Vite dev servers on their own ports can proxy to their own API (docs/design/wave2.md §2). Production keeps
@@ -45,6 +45,7 @@ export function isAllowedOrigin(origin: string, cfg: SecurityConfig): boolean {
 }
 
 const MEDIA_GETS = [
+  /^\/api\/walkthroughs\/[^/]+\/files\/[^/]+$/,
   /^\/api\/audio\/[^/]+$/,
   /^\/api\/audio\/[^/]+\/peaks$/,
   /^\/api\/album\/tracks\/[^/]+\/versions\/[^/]+\/audio$/,

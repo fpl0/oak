@@ -44,6 +44,11 @@ interface ReadOptions {
   loadHost?: () => Promise<{
     analyze: Awaited<ReturnType<typeof import("../lib/grader-client.ts").graderHost>>["analyze"];
   }>;
+  /**
+   * Inside a walkthrough: its prelude (`walkthroughPrelude` in @oak/strudel), so the worker reads code that uses the
+   * creator's helpers. Absent: Oak's own realm.
+   */
+  prelude?: string;
 }
 
 const clampBars = (bars: number): number => Math.max(1, Math.min(MAX_CAPSTONE_BARS, Math.floor(bars) || 1));
@@ -103,7 +108,13 @@ export async function readPiece(
       : await (await import("../lib/grader-client.ts")).graderHost();
     const ev = await host.analyze(
       code,
-      { mode: "capstone", bars: probeBars(o), lint: null, meter: o.meter },
+      {
+        mode: "capstone",
+        bars: probeBars(o),
+        lint: null,
+        meter: o.meter,
+        ...(o.prelude !== undefined && { prelude: o.prelude }),
+      },
       signal,
     );
     if (!ev.ok) return null;

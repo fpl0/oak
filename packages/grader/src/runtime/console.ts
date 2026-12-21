@@ -58,11 +58,39 @@ export function toLogLine(level: LogLine["level"], args: readonly unknown[]): Lo
   return m ? { level, tag: m[1] as string, message: m[2] as string } : { level, tag: null, message: text };
 }
 
+/**
+ * Errors Strudel swallowed while a query was watched. On Strudel main `stack` catches an error in one of its
+ * parts, logs it as `[cyclist] error: …` (core's errorLogger) and returns the other parts; on 1.2.6 the error
+ * left the query. The grader reports it as the query error it was (docs/spikes.md, s-main).
+ */
+let swallowed: string[] | null = null;
+const SWALLOWED = /^error: (.*)$/s;
+
+/** Start collecting the errors Strudel swallows (one query). */
+export function watchSwallowedErrors(): void {
+  swallowed = [];
+}
+
+/** Stop collecting; the swallowed errors' messages, in order. */
+export function takeSwallowedErrors(): string[] {
+  const out = swallowed ?? [];
+  swallowed = null;
+  return out;
+}
+
 export function installConsoleCapture(): void {
   if (installed) return;
   installed = true;
   const hook = (level: LogLine["level"], native: ConsoleMethod): ConsoleMethod => {
     return (...args: unknown[]) => {
+      if (swallowed) {
+        const line = toLogLine(level, args);
+        const m = line.tag === "cyclist" ? SWALLOWED.exec(line.message) : null;
+        if (m) {
+          swallowed.push(m[1] as string);
+          return;
+        }
+      }
       if (sink) push(() => toLogLine(level, args));
       else native.apply(console, args);
     };

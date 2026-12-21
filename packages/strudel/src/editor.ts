@@ -5,7 +5,6 @@ import { setDiagnostics } from "@codemirror/lint";
 import { Compartment, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { LintContext, LintDiagnostic, UnlockableId } from "@oak/content-kit";
-import { bpmToCps } from "@oak/theory";
 import { StrudelMirror } from "@strudel/codemirror";
 import * as draw from "@strudel/draw";
 import { transpiler } from "@strudel/transpiler";
@@ -49,6 +48,7 @@ import { withTimeout } from "./mutex.ts";
 import { scopeRequests } from "./pack.ts";
 import { playOnce } from "./play-once.ts";
 import { WARM_AHEAD_BARS, type WarmAhead } from "./preload.ts";
+import { runCps } from "./run-tempo.ts";
 import { captureMessageListeners, type Runtime, removeCaptured } from "./runtime.ts";
 import { songLengthBars, songLintContext } from "./song-compose.ts";
 import { type CyclistLike, queryLiveHaps } from "./transport.ts";
@@ -63,6 +63,7 @@ import type {
   MuteMap,
   ScopePanel,
 } from "./types.ts";
+import { noteWalkthroughTempo, walkthroughCps } from "./walkthrough-scope.ts";
 
 /** The most a play waits for its first two cycles of sounds before it starts anyway. */
 const PRELOAD_BUDGET_MS = 4000;
@@ -207,10 +208,10 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         root,
         id: opts.id,
         initialCode: opts.initialCode,
-        // 1.2.6 API (`onSchedule` on Strudel main): the only module that knows.
-        defaultOutput: (hap: Strudel.Hap, deadline: number, duration: number, cps: number, t: number) => {
+        // Strudel main's output hook (`defaultOutput` until 1.2.6): `t` is the absolute onset in AudioContext time.
+        onSchedule: (hap: Strudel.Hap, t: number, cps: number) => {
           rt.noteTrigger(hap.value);
-          return webaudio.webaudioOutput(hap, deadline, duration, cps, t);
+          return webaudio.webaudioOutput(hap, t, cps);
         },
         getTime: () => rt.ctx.currentTime,
         transpiler,
@@ -256,12 +257,18 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
           );
         },
         beforeEval: async () => {
-          // A unit song keeps its own tempo and meter until the learner's `setcpm` runs (spec §5.2).
+          // A unit song keeps its own tempo and meter until the learner's `setcpm` runs (spec §5.2). Inside a
+          // walkthrough the scope's tempo comes first: her helper's `setCpm`, or the last a step set (run-tempo.ts).
           const song = pendingBand?.kind === "song" ? pendingBand.song : null;
           const { defaultBpm, meter } = opts.lessonCtx;
-          const bpm = song ? song.bpm : defaultBpm;
-          if (bpm > 0) {
-            evalBaseCps = bpmToCps(bpm, song ? song.def.meter : meter);
+          const cps = runCps({
+            scopeCps: walkthroughCps(),
+            song: song ? { bpm: song.bpm, meter: song.def.meter } : null,
+            defaultBpm,
+            meter,
+          });
+          if (cps !== null) {
+            evalBaseCps = cps;
             mirror.repl.setCps(evalBaseCps * cpsScale);
           }
           installTrackWrapper(session, () => mutes);
@@ -564,6 +571,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         );
       }
       const repl = mirror.repl;
+      if (!session.error) noteWalkthroughTempo(repl.scheduler.cps); // inside a walkthrough: a step's setcpm stays
       if (session.error) {
         if (playing) {
           repl.setCps(prevCps);
@@ -750,6 +758,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
     }),
     setCode(code, setOpts) {
       if (disposed) return;
+      const undoable = setOpts?.undoable ?? true;
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: code },
         ...(typeof permissions === "object" && permissions.starter !== undefined
@@ -759,8 +768,8 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         // typing just before or after an Apply can disappear with that Apply on Undo.
         annotations: [
           programmatic.of(true),
-          Transaction.addToHistory.of(setOpts?.undoable ?? true),
-          isolateHistory.of("full"),
+          Transaction.addToHistory.of(undoable),
+          ...(undoable ? [isolateHistory.of("full")] : []),
         ],
       });
       opts.onChange?.(code);

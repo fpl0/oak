@@ -1,7 +1,8 @@
 // Prebake from the self-hosted sound pack (architecture §6.2, promoted from spikes/s3-sounds/src/oak-audio.ts).
 // Local only: every URL comes from `<soundsRoot>/manifest.json`, which `scripts/sounds/mirror.ts` writes.
 //
-// Gotchas kept (docs/spikes.md, s3):
+// Gotchas kept (docs/spikes.md, s3). The `_base`, gm_* and `aliasBank` ones still hold on the pinned Strudel main
+// (pack-main.test.ts, docs/spikes.md s-main):
 // - `samples(url, base)` registers a junk `_base` sound: fetch the JSON ourselves, delete `_base`, call
 //   `samples(object, base)`.
 // - `registerSoundfonts()` registers all 125 gm_* names: keep only the mirrored ones and pin `n` onto the
@@ -292,6 +293,51 @@ export function assertLocal(url: string): void {
   }
 }
 
+/** How `loadSampleMap` registers a map's sounds. */
+export interface SampleMapOptions {
+  /** Passed on to superdough's `samples` (Oak's pack: `prebake: true`, and the map's tag). */
+  prebake?: boolean;
+  tag?: string;
+  /** Rewrites every sample path of the map before superdough prefixes it with `base` (a walkthrough's files route). */
+  path?: (path: string) => string;
+}
+
+/** Every sample path of a map (`name: path | path[] | { note: path | path[] }`), rewritten; entry `_base`s dropped. */
+export function mapSamplePaths(
+  map: Record<string, unknown>,
+  path: (path: string) => string,
+): Record<string, unknown> {
+  const list = (v: unknown): unknown =>
+    typeof v === "string" ? path(v) : Array.isArray(v) ? v.map(list) : v;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(map)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const entry: Record<string, unknown> = {};
+      for (const [note, files] of Object.entries(value as Record<string, unknown>))
+        if (note !== "_base") entry[note] = list(files);
+      out[key] = entry;
+    } else out[key] = list(value);
+  }
+  return out;
+}
+
+/**
+ * One sample map, the prebake's way: fetch the JSON ourselves (both URLs local), drop its `_base` (superdough would
+ * register it as a sound, and it may point at a third-party host) and register the rest under `base`.
+ */
+export async function loadSampleMap(
+  json: string,
+  base: string,
+  options: SampleMapOptions = { prebake: true },
+): Promise<void> {
+  assertLocal(json);
+  assertLocal(base);
+  const map = await fetchJson<Record<string, unknown>>(json);
+  delete map._base;
+  const { path, ...samplesOptions } = options;
+  await webaudio.samples(path ? mapSamplePaths(map, path) : map, base, samplesOptions);
+}
+
 /**
  * Prebake: evalScope, visual stubs, synths, soundfonts restricted to the mirrored instruments, sample
  * maps, bank aliases, curated aliases. Call once per realm (the adapter memoizes it).
@@ -315,11 +361,9 @@ export async function prebake(soundsRoot: string, initialManifest?: PackManifest
   curateSoundfonts(manifest);
 
   await Promise.all(
-    manifest.sampleMaps.map(async ({ json, base, tag }) => {
-      const map = await fetchJson<Record<string, unknown>>(json);
-      delete map._base;
-      await webaudio.samples(map, base, tag ? { prebake: true, tag } : { prebake: true });
-    }),
+    manifest.sampleMaps.map(({ json, base, tag }) =>
+      loadSampleMap(json, base, tag ? { prebake: true, tag } : { prebake: true }),
+    ),
   );
   if (manifest.bankAliases) await webaudio.aliasBank(manifest.bankAliases);
   const kits = manifest.kits ?? [...OAK_KITS];

@@ -38,12 +38,19 @@ describe("the real content", () => {
       lessons: content.lessons,
       checkpoints: content.checkpoints,
       capstones: content.capstones,
+      walkthroughs: content.walkthroughs ?? [],
     }))
       expect({ name, unique: unique(ids(rows as readonly { id: string }[])) }).toEqual({
         name,
         unique: true,
       });
     expect(content.skills).toHaveLength(143);
+  });
+
+  test("the walkthroughs are served, Oak's sample among them", () => {
+    expect(ids(content.walkthroughs ?? [])).toContain("wt.sample");
+    expect(index.walkthrough("wt.sample")?.creator).toBe("Oak");
+    expect(index.walkthrough("wt.nope")).toBeNull();
   });
 
   test("the sample, the exemplars and every authored U00–U02 lesson are served", () => {

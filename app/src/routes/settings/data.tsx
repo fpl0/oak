@@ -71,6 +71,16 @@ function ExportBackupButton({ withAudio }: { withAudio: boolean }) {
   );
 }
 
+/** Kept as a small view so the backup explanation is covered by the descriptive-copy check. */
+export function WalkthroughBackupNote() {
+  return (
+    <p className="text-sm text-text-2">
+      Walkthrough videos and sound packs are not in backups: <code>bun run walkthrough:fetch</code> gets them
+      again.
+    </p>
+  );
+}
+
 function DataSettings() {
   usePageTitle("Settings · Data");
   const qc = useQueryClient();
@@ -126,6 +136,7 @@ function DataSettings() {
         title="Back up"
         description="Save your goals, progress, sketches and tracks in one .oakbackup file. Audio is included by default."
       >
+        <WalkthroughBackupNote />
         <QueryView query={info} loading={<p className="py-3 text-text-3">Measuring…</p>}>
           {(i) => (
             <>
