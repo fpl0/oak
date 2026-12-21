@@ -3,7 +3,7 @@
 // last block runs X18's `classifyRecentEdits`, as the card does.
 import { describe, expect, test } from "bun:test";
 import type { CapstoneCheckHistoryEntry } from "@oak/api";
-import { isDescriptive } from "../studio/descriptive.ts";
+import { isDescriptive } from "@oak/content-kit";
 import { classifyRecentEdits } from "./edit-kind.ts";
 import {
   blindOrder,

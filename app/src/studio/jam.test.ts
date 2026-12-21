@@ -1,8 +1,8 @@
 // Oak 2.0 W1 (S3 jam then edit, S4 focus one part): jam hides every critique, the tutor waits with its own notice,
 // the rough-pass row only describes, the timebox counts down quietly, focus mutes the other lines.
 import { beforeEach, describe, expect, test } from "bun:test";
+import { isDescriptive } from "@oak/content-kit";
 import { askChat, setSubject, type TutorSubject, useTutorContext } from "../tutor/context.ts";
-import { isDescriptive } from "./descriptive.ts";
 import {
   FOCUS_ASK,
   FOCUS_NOT_YET,

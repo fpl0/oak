@@ -2,9 +2,9 @@
 // and the sketch's list of drawn cards. Nothing here ticks, counts or blocks (W3 Review Focus 4).
 import { describe, expect, test } from "bun:test";
 import type { StudioCard } from "@oak/api";
+import { isDescriptive } from "@oak/content-kit";
 import { syllabus } from "../../../../content/syllabus.ts";
 import { type CardDeck, cardDeck } from "../card-deck.ts";
-import { isDescriptive } from "../descriptive.ts";
 import {
   availableCards,
   CARD_WORDS,

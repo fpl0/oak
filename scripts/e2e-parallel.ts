@@ -214,7 +214,6 @@ export const SINCE_MAP: [prefix: string, projects: string[] | typeof ALL][] = [
   ["content/STYLE.md", NONE],
   ["content/AUTHORING.md", NONE],
   ["README", NONE],
-  ["spikes/", NONE],
   ["app/playwright.config.ts", ["app"]],
   ["app/src/lesson/", LESSON_PATH],
   ["app/src/routes/learn/", LESSON_PATH],

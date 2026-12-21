@@ -363,10 +363,3 @@ export function saveLine(
     /* Tab storage can be disabled. */
   }
 }
-export function clearWrittenLines() {
-  try {
-    for (const id of Object.keys(sessionStorage)) if (id.startsWith(PREFIX)) sessionStorage.removeItem(id);
-  } catch {
-    /* Tab storage can be disabled. */
-  }
-}

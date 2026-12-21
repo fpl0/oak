@@ -178,7 +178,7 @@ export function LeechStrip({ compact = false, onlyCardIds, className, onStartReh
                       Start 90s contrast
                     </Button>
                   )}
-                  {item.kind === "family" && (item.level ?? 1) > 1 && (
+                  {(item.kind === "family" || item.kind === "concept") && (item.level ?? 1) > 1 && (
                     <Button
                       size="sm"
                       variant="secondary"

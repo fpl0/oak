@@ -8,5 +8,5 @@
     "types": []
   },
   "include": ["packages/audio/src/worklets/**/*.worklet.ts", "types/audio-worklet.d.ts"],
-  "exclude": ["node_modules", "dist", "spikes"]
+  "exclude": ["node_modules", "dist"]
 }

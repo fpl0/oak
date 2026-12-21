@@ -1,9 +1,8 @@
 // Oak 2.0 W1 (S3): the takes of a jam (newest first, cut ones hidden unless asked) and a version built from them.
 import { describe, expect, test } from "bun:test";
 import type { SketchVersion } from "@oak/api";
-import { labelledLines } from "@oak/content-kit";
+import { isDescriptive, labelledLines } from "@oak/content-kit";
 import { evalHeadless } from "@oak/grader/testing";
-import { isDescriptive } from "./descriptive.ts";
 import { buildFromTakes, builtNote, showCutWords, TAKES_WORDS, takesOf } from "./takes.ts";
 
 const v = (

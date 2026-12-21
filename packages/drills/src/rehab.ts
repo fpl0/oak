@@ -193,17 +193,25 @@ function modeDiff(
   };
 }
 
+/** Resolve a grader/confusion token (`"3"`, `"#4"`, `"2+3"`) to a family level's category ID. */
+export function resolveRehabCategory(categories: readonly string[], token: string): string | null {
+  if (categories.includes(token)) return token;
+  const deg = `deg.${token.replace(/^#/, "s")}`;
+  if (categories.includes(deg)) return deg;
+  const suffixed = categories.find((c) => /^\d+\/\d+:/.test(c) && c.slice(c.indexOf(":") + 1) === token);
+  if (suffixed) return suffixed;
+  return null;
+}
+
 /** Combine cue + stimulus cleanly into one playable AudioPlan for Stage 1 A/B comparison. */
 function combinedPlan(trial: Trial): AudioPlan {
   const audio = trialAudio(trial);
-  if (!audio.cue) return audio.stimulus;
+  const cue = audio.cue;
+  if (!cue) return audio.stimulus;
   return {
-    events: [
-      ...audio.cue.events,
-      ...audio.stimulus.events.map((e) => ({ ...e, at: e.at + audio.cue!.durationSec })),
-    ],
-    durationSec: audio.cue.durationSec + audio.stimulus.durationSec,
-    preload: [...new Set([...audio.cue.preload, ...audio.stimulus.preload])].sort(),
+    events: [...cue.events, ...audio.stimulus.events.map((e) => ({ ...e, at: e.at + cue.durationSec }))],
+    durationSec: cue.durationSec + audio.stimulus.durationSec,
+    preload: [...new Set([...cue.preload, ...audio.stimulus.preload])].sort(),
     ...(audio.stimulus.cps ? { cps: audio.stimulus.cps } : {}),
   };
 }
@@ -222,7 +230,8 @@ export function buildRehabCompare(
 ): RehabCompareModel {
   const def = family.def;
   const lvlNo = Math.max(1, Math.min(def.levels.length, level));
-  const lvl = def.levels[lvlNo - 1]!;
+  const lvl = def.levels[lvlNo - 1];
+  if (!lvl) throw new Error(`Missing level ${lvlNo} for family ${def.id}`);
   const open = openCategories && openCategories.length > 0 ? openCategories : lvl.categories;
   const [catA, catB] = pair;
 
@@ -255,19 +264,29 @@ export function buildRehabCompare(
     // Prefer C (0) or D (2) when both exist.
     const preferred = [0, 2].find((pc) => byRootA.has(pc) && byRootB.has(pc));
     if (preferred !== undefined) {
-      trialA = byRootA.get(preferred)!;
-      trialB = byRootB.get(preferred)!;
-      break;
+      const hitA = byRootA.get(preferred);
+      const hitB = byRootB.get(preferred);
+      if (hitA && hitB) {
+        trialA = hitA;
+        trialB = hitB;
+        break;
+      }
     }
-    if (ra !== null && byRootB.has(ra)) {
-      trialA = a;
-      trialB = byRootB.get(ra)!;
-      break;
+    if (ra !== null) {
+      const hitB = byRootB.get(ra);
+      if (hitB) {
+        trialA = a;
+        trialB = hitB;
+        break;
+      }
     }
-    if (rb !== null && byRootA.has(rb)) {
-      trialA = byRootA.get(rb)!;
-      trialB = b;
-      break;
+    if (rb !== null) {
+      const hitA = byRootA.get(rb);
+      if (hitA) {
+        trialA = hitA;
+        trialB = b;
+        break;
+      }
     }
   }
 
@@ -341,30 +360,39 @@ export function planRehabContrastSet(
   const requestedLvl = Math.max(1, Math.min(def.levels.length, input.level));
   const profile = input.profile ?? DEFAULT_PROFILE;
 
-  // Find a level that actually includes both categories if the current level does not.
+  // Find a level that actually includes both categories (resolving deg.*/meter aliases).
   let level = requestedLvl;
   let validPair: [string, string] | null = null;
   if (input.categories && input.categories[0] !== input.categories[1]) {
     const [a, b] = input.categories;
-    const atReq = def.levels[requestedLvl - 1]!.categories;
-    if (atReq.includes(a) && atReq.includes(b)) {
-      validPair = [a, b];
+    const reqCats = def.levels[requestedLvl - 1]?.categories ?? [];
+    const ra = resolveRehabCategory(reqCats, a);
+    const rb = resolveRehabCategory(reqCats, b);
+    if (ra && rb && ra !== rb) {
+      validPair = [ra, rb];
     } else {
-      const idx = def.levels.findIndex((l) => l.categories.includes(a) && l.categories.includes(b));
-      if (idx >= 0) {
-        level = idx + 1;
-        validPair = [a, b];
+      for (let i = 0; i < def.levels.length; i++) {
+        const cats = def.levels[i]?.categories ?? [];
+        const la = resolveRehabCategory(cats, a);
+        const lb = resolveRehabCategory(cats, b);
+        if (la && lb && la !== lb) {
+          level = i + 1;
+          validPair = [la, lb];
+          break;
+        }
       }
     }
   }
 
-  const lvlParams = def.levels[level - 1]!;
+  const lvlParams = def.levels[level - 1];
+  if (!lvlParams) throw new Error(`Missing level ${level} for family ${def.id}`);
   const open = openCategoriesOf(lvlParams, input.openCategories);
 
   if (!validPair) {
     // Non-categorical or no confusion pair fallback: 6 focused trials one level down.
     const focusLvl = Math.max(1, level - 1);
-    const focusPool = openCategoriesOf(def.levels[focusLvl - 1]!, input.openCategories);
+    const focusLvlParams = def.levels[focusLvl - 1] ?? lvlParams;
+    const focusPool = openCategoriesOf(focusLvlParams, input.openCategories);
     const trials: RehabContrastSpec[] = Array.from({ length: 6 }, (_, index) => ({
       index,
       family: def.id,
@@ -463,9 +491,22 @@ export function generateRehabContrastTrials(
     } else if (spec.rehabStage === "binary" && plan.pair) {
       chosen = generateTrial(family, spec, profile, plan.pair, out.at(-1));
     } else {
+      const levelCats = family.def.levels[spec.level - 1]?.categories ?? [];
+      const coversPair = !plan.pair || plan.pair.every((c) => openCategories.includes(c));
       const fullOpen =
-        openCategories.length > 0 ? openCategories : (family.def.levels[spec.level - 1]?.categories ?? []);
+        openCategories.length > 0 && coversPair && openCategories.includes(spec.category)
+          ? [...openCategories]
+          : levelCats.length > 0
+            ? [...levelCats]
+            : [...openCategories];
       chosen = generateTrial(family, spec, profile, fullOpen, out.at(-1));
+      chosen.params = {
+        ...chosen.params,
+        availableCategories: fullOpen,
+        rehabStage: spec.rehabStage,
+      };
+      out.push(chosen);
+      continue;
     }
 
     if (spec.rehabStage === "binary" && plan.pair) {

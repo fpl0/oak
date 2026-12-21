@@ -365,7 +365,7 @@ test("report every render and the v4 loop seams (seams are information, not gate
     `boundaries: worst DC=${fmt(dc)} dBFS; worst final 2 ms peak=${fmt(endPeak)} dBFS; latest onset=${fmt(Math.max(...renders.map(({ pcm }) => (onset(pcm) / RATE) * 1000)))} ms`,
   );
   for (const name of ["vinyl", "tape"]) {
-    const path = join(import.meta.dirname, "../../sounds/pack/v4/perc", `${name}_0.flac`);
+    const path = join(import.meta.dirname, "../../sounds/pack/v5/perc", `${name}_0.flac`);
     const present = existsSync(path);
     const p = present ? decodeAudio(readFileSync(path), name) : tapeBed(4);
     // Report both the instantaneous sample discontinuity and the 10 ms RMS level change. A tiny
@@ -376,7 +376,7 @@ test("report every render and the v4 loop seams (seams are information, not gate
       const jump = Math.abs((x[0] as number) - (x[x.length - 1] as number));
       const levelChange = dB(rms(c, 0, window)) - dB(rms(c, x.length - window, window));
       console.log(
-        `loop ${name} channel=${i} source=${present ? "v4 FLAC" : "tapeBed fallback (original could not verify)"}: jumpDbFS=${fmt(dB(jump))}, jumpVsRmsDb=${fmt(dB(jump / rms(c)))}, headMinusTail10msDb=${fmt(levelChange)}`,
+        `loop ${name} channel=${i} source=${present ? "v5 FLAC" : "tapeBed fallback (original could not verify)"}: jumpDbFS=${fmt(dB(jump))}, jumpVsRmsDb=${fmt(dB(jump / rms(c)))}, headMinusTail10msDb=${fmt(levelChange)}`,
       );
     }
   }

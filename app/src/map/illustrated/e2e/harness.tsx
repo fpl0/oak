@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { OAK_CAPSTONE_UNITS } from "../../../../../content/oak.layout.ts";
-import type { MapCommand } from "../../OakMap.tsx";
+import type { MapCommand } from "../../types.ts";
 import { fixtureState, type LearnerFixture, learnerFixture } from "../fixtures.ts";
 import { IllustratedOakMap } from "../IllustratedOakMap.tsx";
 import "../../../ui/theme/tokens.css";

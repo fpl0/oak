@@ -50,6 +50,3 @@ export const useFeltOff = create<{
     set(open ? { open, context: captureNow() } : { open, context: null });
   },
 }));
-
-/** The context of the open dialog, outside React (tests). */
-export const feltOffContext = (): FeltOffContext | null => useFeltOff.getState().context;

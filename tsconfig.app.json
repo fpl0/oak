@@ -19,7 +19,6 @@
   "exclude": [
     "node_modules",
     "dist",
-    "spikes",
     "**/*.bun.ts",
     "**/*.test.ts",
     "**/*.test.tsx",

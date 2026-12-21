@@ -29,9 +29,9 @@ import { IllustratedOakMap as OakMap } from "./illustrated/index.ts";
 import { LeafSwatch } from "./Leaf.tsx";
 import { NodePanel } from "./NodePanel.tsx";
 import { newlyLearned } from "./newly-learned.ts";
-import { type MapCommand, PANEL_WIDTH } from "./OakMap.tsx";
 import { minutesOf } from "./revive.ts";
 import { countLeaves, LEAF_STATUSES, leafView, STATUS_HELP, STATUS_LABEL } from "./state.ts";
+import { type MapCommand, PANEL_WIDTH } from "./types.ts";
 import { type OakModel, useOak } from "./use-oak.ts";
 
 const SAMPLE_STATE = {

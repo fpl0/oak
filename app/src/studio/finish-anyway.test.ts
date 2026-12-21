@@ -1,9 +1,9 @@
 // Oak 2.0 W4 F6 "Finish it anyway" (DeSantis, Fail Better; Arranging as a Subtractive Process): how far a piece is
 // arranged, filling the parts that are not in sections yet, and carving a part out of a section as visible code.
 import { describe, expect, test } from "bun:test";
+import { isDescriptive } from "@oak/content-kit";
 import { lintBase, sectionsFromAst } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
-import { isDescriptive } from "./descriptive.ts";
 import {
   arrangementClips,
   arrangementState,

@@ -1,4 +1,4 @@
-// From the C2 attempt in docs/student-walkthrough.md.
+// From the C2 attempt in docs/reviews/student-walkthrough.md.
 export const ROOM = `setcpm(96/4)
 
 chords: chord("<Am F C G Am F G C>").voicing().s("piano").gain(.4)

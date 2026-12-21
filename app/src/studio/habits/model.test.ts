@@ -1,7 +1,7 @@
 // Oak 2.0 W3 habits mirror (PLAN §4 S6): "Not this time" adds the habit's avoidance card once, and the tab's words
 // only describe (W3 Review Focus 1 and 4).
 import { describe, expect, test } from "bun:test";
-import { isDescriptive } from "../descriptive.ts";
+import { isDescriptive } from "@oak/content-kit";
 import { HABIT_CATEGORIES, HABIT_WORDS, habitCardId, notThisTime, withCategory } from "./model.ts";
 
 describe("Not this time", () => {

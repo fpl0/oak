@@ -1,5 +1,5 @@
 // A small headless Strudel evaluator for TESTS in any package (`@oak/grader/testing`): evaluate a code
-// string, get sorted onset events back. It is the pattern of tests/smoke/strudel-import.test.ts with the
+// string, get sorted onset events back. It is the pattern of packages/grader/src/runtime/strudel-import.test.ts with the
 // gotchas of spike S1 fixed. It is not the production realm (no lint, no fuel, no lockdown): production
 // code calls `evaluateForGrading` or a `GraderHost`.
 //

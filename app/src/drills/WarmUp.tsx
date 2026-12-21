@@ -239,22 +239,30 @@ export function WarmUp(props: WarmUpProps) {
           }}
         />
       )}
-      {step.kind === "rehab" && (
-        <RehabRunner
-          key={`${item.id}-rehab`}
-          def={data.defs.get(step.familyId)!}
-          data={data}
-          level={step.level}
-          pair={step.pair}
-          sessionId={props.sessionId}
-          warmupItemId={item.id}
-          continueLabel={continueLabel}
-          onDone={(r) => {
-            afterSet();
-            advance(index, { drillSessionId: r.drillSessionId, meanCredit: r.meanCredit, skipped: false });
-          }}
-        />
-      )}
+      {step.kind === "rehab" &&
+        (() => {
+          const rehabDef = data.defs.get(step.familyId);
+          return rehabDef ? (
+            <RehabRunner
+              key={`${item.id}-rehab`}
+              def={rehabDef}
+              data={data}
+              level={step.level}
+              pair={step.pair}
+              sessionId={props.sessionId}
+              warmupItemId={item.id}
+              continueLabel={continueLabel}
+              onDone={(r) => {
+                afterSet();
+                advance(index, {
+                  drillSessionId: r.drillSessionId,
+                  meanCredit: r.meanCredit,
+                  skipped: false,
+                });
+              }}
+            />
+          ) : null;
+        })()}
       {step.kind === "set" && step.listenFirst && !summary && listened?.id !== item.id && (
         <ListenBlock
           key={`${item.id}-listen`}

@@ -2,11 +2,11 @@
 // in Transcribe become an empty skeleton to write into: the form and its lengths, no notes and no sound names.
 import { describe, expect, test } from "bun:test";
 import { tempoLineOf } from "@oak/api";
+import { isDescriptive } from "@oak/content-kit";
 import { lintBase } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
 import type { SongGiven } from "../transcribe/song.ts";
 import { skeletonOfForm } from "../transcribe/standard.ts";
-import { isDescriptive } from "./descriptive.ts";
 import {
   canOfferInCapstone,
   FORM_START_COPY,

@@ -1,8 +1,8 @@
 // Oak 2.0 W4 F5: every A/B plays at matched loudness, turning sides down and never up, and the blind compare names
 // its sides "1" and "2" until the learner has chosen.
 import { describe, expect, test } from "bun:test";
+import { isDescriptive } from "@oak/content-kit";
 import { blindOrder } from "../capstone/nudge.ts";
-import { isDescriptive } from "../studio/descriptive.ts";
 import {
   comparisonAudio,
   levelDbOf,

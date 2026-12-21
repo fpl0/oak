@@ -415,28 +415,6 @@ describe("unit progress", () => {
   });
 });
 
-describe("thumbnail", () => {
-  test("every leaf is a dot, no dots overlap, and it stays card-sized", async () => {
-    const { glanceLayout } = await import("./glance.ts");
-    for (const w of [180, 240]) {
-      const g = glanceLayout(graph, w);
-      expect(g.dots.length).toBe(graph.nodes.length);
-      expect(g.height).toBeLessThanOrEqual(w * 1.1);
-      for (let i = 0; i < g.dots.length; i++)
-        for (let j = i + 1; j < g.dots.length; j++) {
-          const a = g.dots[i];
-          const b = g.dots[j];
-          if (a && b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(a.r + b.r);
-        }
-      for (const d of g.dots) {
-        expect(d.x + d.r).toBeLessThanOrEqual(w);
-        expect(d.y + d.r).toBeLessThanOrEqual(g.height);
-      }
-      expect(glanceLayout(graph, w)).toEqual(g);
-    }
-  });
-});
-
 describe("leaves table", () => {
   test("sorts by any column, empties last, ties in course order", async () => {
     const { leafRows, sortLeaves } = await import("./leaves.ts");

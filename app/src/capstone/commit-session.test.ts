@@ -1,8 +1,8 @@
 // Oak 2.0 W4 (W1 gap 1; PLAN S7 "a capstone can commit after its sound session"): after a session of a multi-session
 // capstone the learner may commit the parts' sounds, so the next sessions arrange and mix. Never blocks anything.
 import { describe, expect, test } from "bun:test";
+import { isDescriptive } from "@oak/content-kit";
 import { soundChanges } from "../studio/commit.ts";
-import { isDescriptive } from "../studio/descriptive.ts";
 import {
   COMMIT_SESSION_COPY,
   commitAll,

@@ -3,4 +3,4 @@ exact = true
 
 [test]
 timeout = 20000
-pathIgnorePatterns = ["spikes/**", "e2e/**", "**/*.pw.ts", "node_modules/**", "dist/**", "desktop/stage/**", "desktop/release/**", "test-results/**"]
+pathIgnorePatterns = ["e2e/**", "**/*.pw.ts", "node_modules/**", "dist/**", "desktop/stage/**", "desktop/release/**", "test-results/**"]

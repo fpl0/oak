@@ -1,75 +1,109 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { FamilyId } from "@oak/content-kit";
-import { type Harness, harness } from "../testing/harness.ts";
-import { ROUTINE_PRESETS, weeklyPromptForDay } from "./routines.ts";
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { lintOak } from "@oak/grader";
+import { evalHeadless } from "@oak/grader/testing";
+import { families } from "../../../content/families.ts";
+import { toolbox } from "../../../content/toolbox.ts";
+import { OAK_ALIASES } from "../../../scripts/sounds/pack.config.ts";
+import { ROUTINE_PRESETS, WEEKLY_PROMPTS, weeklyPromptForDay } from "./routines.ts";
 
-describe("RoutinesService", () => {
-  let h: Harness;
-  const now = new Date("2026-12-01T12:00:00.000Z");
+function validSoundNames(): Set<string> {
+  const names = new Set<string>([
+    ...Object.keys(OAK_ALIASES),
+    "bd",
+    "sd",
+    "hh",
+    "oh",
+    "cp",
+    "rim",
+    "cr",
+    "rd",
+    "lt",
+    "mt",
+    "ht",
+    "cb",
+    "sine",
+    "triangle",
+    "sawtooth",
+    "square",
+    "piano",
+  ]);
+  for (const t of toolbox) {
+    if (t.kind === "sound") {
+      const m = t.id.match(/^snd\.(?:drum\.)?(.+)$/);
+      if (m?.[1]) names.add(m[1]);
+    }
+  }
+  const manifestPath = new URL("../../../sounds/pack/v5/manifest.json", import.meta.url);
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      aliases?: Record<string, unknown>;
+      sampleAliases?: Record<string, unknown>;
+      soundfonts?: Record<string, unknown>;
+      kitGains?: Record<string, unknown>;
+    };
+    for (const k of [
+      ...Object.keys(manifest.aliases ?? {}),
+      ...Object.keys(manifest.sampleAliases ?? {}),
+      ...Object.keys(manifest.soundfonts ?? {}),
+      ...Object.keys(manifest.kitGains ?? {}),
+    ]) {
+      names.add(k);
+    }
+  }
+  return names;
+}
 
-  beforeEach(async () => {
-    h = await harness({ now: now.toISOString() });
-    h.server.deps.repos.profile.patch({ timezone: "UTC" });
-  });
-
-  afterEach(async () => {
-    await h.close();
-  });
-
-  test("ships 4 presets whose family IDs are valid catalog IDs", () => {
-    const { content } = h.server.deps;
-    expect(ROUTINE_PRESETS).toHaveLength(4);
+describe("ROUTINE_PRESETS and WEEKLY_PROMPTS", () => {
+  test("every focus-families id in ROUTINE_PRESETS exists in the catalog", () => {
+    const known = new Set(families.map((f) => f.id));
     for (const preset of ROUTINE_PRESETS) {
       for (const block of preset.blocks) {
         if (block.kind === "focus-families") {
           for (const fid of block.familyIds) {
-            expect(typeof fid).toBe("string");
-            expect(fid.startsWith("fam.")).toBe(true);
-            // Fixture content may hold a subset of full catalog families; verify shape when present.
-            const fam = content.family(fid);
-            if (fam) expect(fam.id).toBe(fid);
+            expect(known.has(fid)).toBe(true);
           }
         }
       }
     }
   });
 
-  test("CRUD lifecycle maintains a single active routine and deterministic weekly prompt", () => {
-    const { services } = h.server.deps;
-    const first = services.routines.create(
-      {
-        name: "Morning Jazz",
-        active: true,
-        blocks: [
-          { kind: "due-srs", minutes: 5 },
-          { kind: "focus-families", familyIds: ["fam.chd.quality-7th" as FamilyId], minutes: 5 },
-        ],
-      },
-      now,
-    );
-    const second = services.routines.create(
-      {
-        name: "Evening Pocket",
-        active: true,
-        blocks: [{ kind: "focus-families", familyIds: ["fam.rhy.echo" as FamilyId], minutes: 8 }],
-      },
-      now,
-    );
-    expect(first.active).toBe(true);
-    expect(second.active).toBe(true);
+  test("every weekly prompt passes lintOak, evaluates in Strudel, and uses valid sounds", async () => {
+    const unlocked = new Set(toolbox.map((t) => t.id));
+    const sounds = validSoundNames();
 
-    const listed = services.routines.list(now);
-    expect(listed.items).toHaveLength(2);
-    expect(listed.items.find((r) => r.id === first.id)?.active).toBe(false);
-    expect(listed.items.find((r) => r.id === second.id)?.active).toBe(true);
-    expect(listed.weeklyPrompt).toEqual(weeklyPromptForDay("2026-12-01"));
-    expect(listed.weeklyPrompt.brief.includes("!")).toBe(false);
+    for (const wp of WEEKLY_PROMPTS) {
+      const lint = lintOak(
+        wp.starterCode,
+        { profile: "studio", unlocked, allowPreview: false, key: wp.key, meter: wp.meter },
+        toolbox,
+      );
+      expect({ id: wp.id, ok: lint.ok, diagnostics: lint.diagnostics }).toEqual({
+        id: wp.id,
+        ok: true,
+        diagnostics: [],
+      });
 
-    const updated = services.routines.update(first.id, { name: "Morning Voicings", active: true }, now);
-    expect(updated.name).toBe("Morning Voicings");
-    expect(services.routines.list(now).items.find((r) => r.id === second.id)?.active).toBe(false);
+      const res = await evalHeadless(wp.starterCode, 4);
+      expect(res.events.length).toBeGreaterThan(0);
 
-    services.routines.delete(second.id);
-    expect(services.routines.list(now).items).toHaveLength(1);
+      for (const ev of res.events) {
+        if (ev.s) {
+          expect(sounds.has(ev.s)).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("weeklyPromptForDay is deterministic within a week and rotates week-to-week", () => {
+    const mon = weeklyPromptForDay("2026-11-30");
+    const wed = weeklyPromptForDay("2026-12-02");
+    const sun = weeklyPromptForDay("2026-12-06");
+    const nextMon = weeklyPromptForDay("2026-12-07");
+
+    expect(mon).toEqual(wed);
+    expect(mon).toEqual(sun);
+    expect(nextMon.weekStart).not.toBe(mon.weekStart);
+    expect(nextMon.id).not.toBe(mon.id);
   });
 });

@@ -1,5 +1,5 @@
 // The map area's stack (docs/design/wave2.md §2): Vite 5207, API 8807, a throwaway data dir seeded with a
-// progress fixture before the server starts (app/src/routes/dev/-lib/seed.bun.ts), the fake tutor.
+// progress fixture before the server starts (app/src/map/e2e/seed.bun.ts), the fake tutor.
 // Run: bunx playwright test -c app/src/map/e2e/playwright.config.ts
 import { fileURLToPath } from "node:url";
 import {
@@ -19,7 +19,7 @@ export const stack = oakStack({
 });
 
 // Seed between the wipe and the server start: the fixture writes through the server's own repositories.
-const SEED = "bun app/src/routes/dev/-lib/seed.bun.ts";
+const SEED = "bun app/src/map/e2e/seed.bun.ts";
 const webServer = stack.webServer.map((w) =>
   w.name?.startsWith("oak-api")
     ? {

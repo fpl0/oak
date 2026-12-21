@@ -1,6 +1,7 @@
 // Oak 2.0 W1 commit sounds (PLAN S7): a sound change to a committed line is noticed; "Put it back" restores only the
 // sound links. Copy is descriptive (W1 fidelity rule 1).
 import { describe, expect, test } from "bun:test";
+import { isDescriptive } from "@oak/content-kit";
 import {
   COMMIT_COPY,
   heardComment,
@@ -9,7 +10,6 @@ import {
   restoreSound,
   soundChanges,
 } from "./commit.ts";
-import { isDescriptive } from "./descriptive.ts";
 
 const V2 = [
   "setcpm(90/4)",

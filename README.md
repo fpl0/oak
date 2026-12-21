@@ -94,7 +94,7 @@ bun run sounds:mirror   # builds the 54 MB pack once from pinned sources (needs 
 bun run oak             # builds the app and starts the server
 ```
 
-`sounds:mirror` re-encodes the pitched instruments to MP3 with `lame`, and LAME writes its version into every file, so the result matches the lock only with the LAME it records: **LAME 4.0** (`lame --version` prints `LAME 64bits version 4.0`). With any other version the check stops at the first MP3 and says so. Then either install LAME 4.0, or copy `sounds/pack/v4` from a machine that already built the pack — a frozen `sounds:mirror` reuses every file whose bytes match the lock and needs neither `lame` nor `flac`.
+`sounds:mirror` re-encodes the pitched instruments to MP3 with `lame`, and LAME writes its version into every file, so the result matches the lock only with the LAME it records: **LAME 4.0** (`lame --version` prints `LAME 64bits version 4.0`). With any other version the check stops at the first MP3 and says so. Then either install LAME 4.0, or copy `sounds/pack/v5` from a machine that already built the pack — a frozen `sounds:mirror` reuses every file whose bytes match the lock and needs neither `lame` nor `flac`.
 
 Then open <http://127.0.0.1:8787> and follow onboarding. It unlocks audio, calibrates your headphones, microphone, vocal range and tap latency, and plays your first loop within about 90 seconds.
 
@@ -233,7 +233,7 @@ flowchart LR
 | Scheduling | ts-fsrs (FSRS) behind `@oak/srs`, with the review-load governor |
 | Data | SQLite via `bun:sqlite`, with migrations and zod contracts shared through `@oak/api` |
 | Tutor | Claude CLI, Anthropic API, Codex or Antigravity, with streamed responses over SSE |
-| Quality | TypeScript 7, Biome with enforced import boundaries, `bun test`, Vitest browser mode, Playwright |
+| Quality | TypeScript 7, Biome with enforced import boundaries, `bun test`, Playwright |
 
 ## Development
 
@@ -310,7 +310,6 @@ desktop/    the macOS app: Electron shell, icon, staging and packaging scripts
 sounds/     pack.lock.json (committed); pack/ is the local mirror (ignored)
 scripts/    content build, sound pack, e2e runner, backup
 e2e/        Playwright browser specs and their support files
-tests/      smoke tests
 types/      ambient type declarations and the import-boundary test
 patches/    a patch to a third-party dependency
 docs/       the plan, binding contracts, design docs, decision log
@@ -333,7 +332,7 @@ Oak is built on, and redistributes, work from many projects; each keeps its own 
 - **Music engine:** [Strudel](https://strudel.cc) (`@strudel/*` and `superdough`, AGPL-3.0-or-later; [source](https://codeberg.org/uzu/strudel)).
 - **Music libraries:** [tonal](https://github.com/tonaljs/tonal) (MIT), [abcjs](https://abcjs.net) (MIT), [pitchy](https://github.com/ianprime0509/pitchy) (MIT), [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) (MIT), [wavesurfer.js](https://wavesurfer.xyz) (BSD-3-Clause), [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) (MIT).
 - **App and server:** [React](https://react.dev) (MIT), [CodeMirror](https://codemirror.net) (MIT), [Hono](https://hono.dev) (MIT), [Bun](https://bun.sh) (MIT), [Electron](https://www.electronjs.org) (MIT), the [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) (Apache-2.0). Fonts: Fraunces, Inter and JetBrains Mono (SIL OFL 1.1).
-- **Sound pack (v5):** built by `bun run sounds:mirror` from pinned sources and redistributed under their licences — Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0); jRhodes3d by Jeff Learman (CC BY 4.0); under CC0, the Versilian Community Sample Library and VSCO 2 Community Edition (Versilian Studios), Karoryfer Samples' Big Rusty Drums, Swirly Drums and Shinyguitar, D. Smolken's 1958 Otto Rubner double bass, Virtuosity Drums, FreePats' electric bass, clean guitar and drawbar organ, Sonic Pi's bundled samples, and the AKWF-FREE single-cycle waveforms by Kristoffer Ekstrand; uzu-drumkit (Unlicense); and General MIDI presets from webaudiofontdata (converted by Srgy Surkv, MIT; FluidR3 GM by Frank Wen, MIT, plus older presets kept under a dated exception, because their source SoundFonts' licences could not be verified). Oak's own renders — the oak808 and oak909 drum machines, the breaks, the tape bed and four wavetables — are released under CC0 1.0. Every source, its author, licence and Oak's changes are listed under **Settings → About** and in `sounds/pack/v4/CREDITS.md`, with the licence texts in `sounds/pack/v4/LICENSES/`.
+- **Sound pack (v5):** built by `bun run sounds:mirror` from pinned sources and redistributed under their licences — Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0); jRhodes3d by Jeff Learman (CC BY 4.0); under CC0, the Versilian Community Sample Library and VSCO 2 Community Edition (Versilian Studios), Karoryfer Samples' Big Rusty Drums, Swirly Drums and Shinyguitar, D. Smolken's 1958 Otto Rubner double bass, Virtuosity Drums, FreePats' electric bass, clean guitar and drawbar organ, Sonic Pi's bundled samples, and the AKWF-FREE single-cycle waveforms by Kristoffer Ekstrand; uzu-drumkit (Unlicense); and General MIDI presets from webaudiofontdata (converted by Srgy Surkv, MIT; FluidR3 GM by Frank Wen, MIT, plus older presets kept under a dated exception, because their source SoundFonts' licences could not be verified). Oak's own renders — the oak808 and oak909 drum machines, the breaks, the tape bed and four wavetables — are released under CC0 1.0. Every source, its author, licence and Oak's changes are listed under **Settings → About** and in `sounds/pack/v5/CREDITS.md`, with the licence texts in `sounds/pack/v5/LICENSES/`.
 - **Repertoire.** The historical songs are public domain. The ten original Oak transcription studies are separate.
 
 Oak itself is licensed under [AGPL-3.0-or-later](https://www.gnu.org/licenses/agpl-3.0.html), the same licence as Strudel.

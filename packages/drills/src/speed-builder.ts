@@ -282,8 +282,8 @@ function quantileSorted(sorted: readonly number[], p: number): number {
   const idx = (sorted.length - 1) * p;
   const lo = Math.floor(idx);
   const hi = Math.ceil(idx);
-  const a = sorted[lo]!;
-  const b = sorted[hi]!;
+  const a = sorted[lo] ?? 0;
+  const b = sorted[hi] ?? a;
   return a + (b - a) * (idx - lo);
 }
 
@@ -304,11 +304,13 @@ function labelForBarPos(barPos: number, meterId: MeterId): { slotLabel: string; 
   const raw = pos.label.trim();
   // Format friendly coaching phrases like "the 'a' of 2" or "beat 3".
   const beatMatch = /^(\d+)$/.exec(raw);
-  if (beatMatch) return { slotLabel: beatMatch[1]!, beatLabel: `beat ${beatMatch[1]}` };
+  const beatNum = beatMatch?.[1];
+  if (beatNum) return { slotLabel: beatNum, beatLabel: `beat ${beatNum}` };
   const subMatch = /^(\d+)\s*([e&a]|la|li|trip|let)$/i.exec(raw);
-  if (subMatch) {
-    const [, beat, sub] = subMatch;
-    return { slotLabel: sub!, beatLabel: `the '${sub}' of ${beat}` };
+  const subBeat = subMatch?.[1];
+  const sub = subMatch?.[2];
+  if (subBeat && sub) {
+    return { slotLabel: sub, beatLabel: `the '${sub}' of ${subBeat}` };
   }
   return { slotLabel: raw, beatLabel: raw.startsWith("beat") ? raw : `beat ${raw}` };
 }
@@ -332,13 +334,12 @@ export function microtimingSummary(
     // Match each target to its nearest unmatched tap within windowSec (no drift removal, so rushing/dragging stays visible).
     const usedTaps = new Set<number>();
     const pairs: [number, number][] = [];
-    for (let ti = 0; ti < targets.length; ti++) {
-      const targetSec = targets[ti]!;
+    for (const [ti, targetSec] of targets.entries()) {
       let bestPi = -1;
       let bestDist = windowSec + 1e-9;
-      for (let pi = 0; pi < taps.length; pi++) {
+      for (const [pi, tapSec] of taps.entries()) {
         if (usedTaps.has(pi)) continue;
-        const d = Math.abs(taps[pi]! - targetSec);
+        const d = Math.abs(tapSec - targetSec);
         if (d <= bestDist) {
           bestDist = d;
           bestPi = pi;
@@ -350,8 +351,9 @@ export function microtimingSummary(
       }
     }
     for (const [ti, pi] of pairs) {
-      const targetSec = targets[ti]!;
-      const tapSec = taps[pi]!;
+      const targetSec = targets[ti];
+      const tapSec = taps[pi];
+      if (targetSec === undefined || tapSec === undefined) continue;
       const offsetMs = Math.round((tapSec - targetSec) * 1000);
       if (Math.abs(offsetMs) > Math.max(windowSec * 1000, 180)) continue;
       const rawBarPos = targetSec * opts.cps;

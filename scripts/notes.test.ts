@@ -97,3 +97,17 @@ test("bun run notes reads migration 0013 database without changing it", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test("bun run notes prints a clean message when the database does not exist", () => {
+  const dir = mkdtempSync(join(tmpdir(), "oak-notes-missing-"));
+  const missing = join(dir, "missing.db");
+  try {
+    const proc = Bun.spawnSync(["bun", "run", "--silent", "notes", "--db", missing], {
+      cwd: new URL("..", import.meta.url).pathname,
+    });
+    expect(proc.exitCode).toBe(1);
+    expect(proc.stderr.toString().trim()).toBe(`No database at ${missing}.`);
+    expect(proc.stderr.toString()).not.toContain("SQLiteError");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

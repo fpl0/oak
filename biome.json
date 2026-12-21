@@ -5,7 +5,6 @@
     "includes": [
       "**",
       "!docs",
-      "!spikes",
       "!patches",
       "!sounds/pack",
       "!content/.generated",
@@ -17,5 +16,6 @@
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
   "linter": { "rules": { "preset": "recommended" } },
-  "javascript": { "formatter": { "quoteStyle": "double" } }
+  "javascript": { "formatter": { "quoteStyle": "double" } },
+  "css": { "parser": { "tailwindDirectives": true } }
 }

@@ -80,7 +80,7 @@ export const ROUTINE_PRESETS: readonly PracticeRoutinePreset[] = [
   },
 ];
 
-const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
+export const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
   {
     id: "wp-tritone-backdoor",
     title: "Tritone and backdoor cadence",
@@ -89,10 +89,9 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     meter: "4/4",
     bpm: 96,
     starterCode: [
-      "// Reharmonise 8 bars in Eb major: include one tritone sub and one backdoor Bb->Eb return.",
+      "// Reharmonise 8 bars in Eb major: includes a tritone sub (Gb7->Fm7) and a backdoor cadence (Db7->Eb^7).",
       "setcpm(96/4)",
-      'const chords = chord("<Eb^7 Cm7 Fm7 Bb7 Eb^7 Gb7 Fm7 Db7>").voicing()',
-      '$: chords.s("piano").gain(0.7)',
+      'chords: chord("<Eb^7 Cm7 Fm7 Bb7 Eb^7 Gb7 Fm7 Db7>").voicing().s("piano").gain(0.7)',
     ].join("\n"),
   },
   {
@@ -105,8 +104,7 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     starterCode: [
       "// D Dorian groove built around one 3-note motif displaced across the bar.",
       "setcpm(102/4)",
-      'const mel = n("<[0 2 5] ~ [~ 0 2] 5>").scale("D:dorian").s("piano")',
-      "$: mel.gain(0.8)",
+      'mel: n("<[0 2 5] ~ [~ 0 2] 5>").scale("D4:dorian").s("piano").gain(0.8)',
     ].join("\n"),
   },
   {
@@ -119,8 +117,8 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     starterCode: [
       "// Steady G pedal bass with changing upper triads.",
       "setcpm(88/4)",
-      '$: note("G2").s("bass").gain(0.75)',
-      '$: chord("<G C/G D/G G>").voicing().s("piano").gain(0.6)',
+      'bass: note("G2").s("ebass").gain(0.75)',
+      'chords: chord("<G C D G>").voicing().s("piano").gain(0.6)',
     ].join("\n"),
   },
   {
@@ -133,8 +131,8 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     starterCode: [
       "// 5/4 ostinato grouped 3+2 with space for a sparse melody.",
       "setcpm(108/5)",
-      '$: s("bd ~ ~ sd ~").gain(0.7)',
-      '$: chord("<Am7 F^7 Dm7 Em7>").voicing().s("piano").gain(0.55)',
+      'drums: s("bd ~ ~ sd ~").gain(0.7)',
+      'chords: chord("<Am7 F^7 Dm7 Em7>").voicing().s("piano").gain(0.55)',
     ].join("\n"),
   },
   {
@@ -147,7 +145,7 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     starterCode: [
       "// Odd bars ask; even bars answer gently toward home.",
       "setcpm(92/4)",
-      '$: chord("<F^7 Dm7 Gm7 C7>").voicing().s("piano").gain(0.6)',
+      'chords: chord("<F^7 Dm7 Gm7 C7>").voicing().s("piano").gain(0.6)',
     ].join("\n"),
   },
   {
@@ -160,7 +158,7 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     starterCode: [
       "// Descending line cliche bass from C down to G in C minor.",
       "setcpm(84/4)",
-      '$: note("<C3 B2 Bb2 A2 Ab2 G2>").s("bass").gain(0.75)',
+      'bass: note("<[C3 B2] [Bb2 A2] [Ab2 G2] G2>").s("fingerbass").gain(0.75)',
     ].join("\n"),
   },
   {
@@ -171,9 +169,10 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     meter: "4/4",
     bpm: 80,
     starterCode: [
-      "// Sustained E Lydian voicings spotlighting the #4 (A#).",
+      "// Sustained E Lydian voicings spotlighting the #4 (A#) over an E pedal.",
       "setcpm(80/4)",
-      '$: chord("<E^7 F#7/E E^7 F#7/E>").voicing().s("piano").gain(0.6)',
+      'bass: note("E2").s("upright").gain(0.55)',
+      'chords: chord("<E^7 F#7 E^7 F#7>").voicing().s("piano").gain(0.6)',
     ].join("\n"),
   },
   {
@@ -184,9 +183,9 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
     meter: "6/8",
     bpm: 72,
     starterCode: [
-      "// Gentle 6/8 sway in Bb major.",
+      "// Gentle 6/8 sway in Bb major with two chords per bar.",
       "setcpm(72/2)",
-      '$: chord("<Bb^7 Eb^7 Gm7 F7>").voicing().s("piano").gain(0.6)',
+      'chords: chord("<[Bb^7 Eb^7] [Gm7 F7]>").voicing().s("piano").gain(0.6)',
     ].join("\n"),
   },
 ];
@@ -194,7 +193,8 @@ const WEEKLY_PROMPTS: readonly Omit<WeeklyStudioPrompt, "weekStart">[] = [
 export function weeklyPromptForDay(day: string): WeeklyStudioPrompt {
   const ws = weekStart(day);
   const idx = Math.abs(Math.floor(dayIndex(ws) / 7)) % WEEKLY_PROMPTS.length;
-  const pick = WEEKLY_PROMPTS[idx] ?? WEEKLY_PROMPTS[0]!;
+  const pick = WEEKLY_PROMPTS[idx] ?? WEEKLY_PROMPTS[0];
+  if (!pick) throw new Error("WEEKLY_PROMPTS is empty");
   return { ...pick, weekStart: ws };
 }
 

@@ -2,7 +2,7 @@
 // and when it may show (the learner listens and writes first: W3 Review Focus 4).
 import { describe, expect, test } from "bun:test";
 import { type AnalysisSummary, CATALOG_LINES, labelledLines } from "@oak/api";
-import { isDescriptive } from "../descriptive.ts";
+import { isDescriptive } from "@oak/content-kit";
 import {
   bpmFromLine,
   CATALOG_WORDS,

@@ -9,12 +9,14 @@ import {
   focusForSkill,
   focusOrder,
   focusSeed,
+  generateRehabContrastTrials,
   generateSet,
   generateSetTrial,
   generateTrial,
   hashString,
   type MelodyHistory,
   planCompositeSet,
+  planRehabContrastSet,
   repairSkill,
   staircaseStep,
   trialSeed,
@@ -58,6 +60,23 @@ export function plannedSource(
   // The server binds a new repair to a skill and an already-open level. A pre-existing
   // repair without this marker keeps its original plan on reload.
   const id = family.def.id;
+  if (session.setId.startsWith("rehab:")) {
+    const level = session.levels[id] ?? 1;
+    const open = session.openCategories[id] ?? family.def.levels[Math.max(0, level - 1)]?.categories ?? [];
+    const plan = planRehabContrastSet(family, {
+      setId: session.setId,
+      categories: session.rehabPair ?? null,
+      level,
+      openCategories: open,
+      profile: env.profile,
+    });
+    const generated = generateRehabContrastTrials(family, plan, env.profile, open);
+    const trials: PlannedTrial[] = plan.trials.map((spec, i) => ({
+      spec,
+      trial: generated[i] as Trial,
+    }));
+    return { total: trials.length, at: (i) => trials[i] as PlannedTrial };
+  }
   const skill = session.purpose === "repair" ? repairSkill(session.focus[id]) : null;
   const level = session.levels[id] ?? 1;
   if (skill && focusForSkill(family.def, skill, session.openCategories[id] ?? [], level, level))

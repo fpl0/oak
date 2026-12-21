@@ -4,7 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { layoutOak } from "../layout.ts";
-import type { MapCommand } from "../OakMap.tsx";
+import type { MapCommand } from "../types.ts";
 import { learnerFixture } from "./fixtures.ts";
 import type { IllustratedOakMapProps } from "./IllustratedOakMap.tsx";
 

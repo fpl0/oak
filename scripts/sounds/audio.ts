@@ -156,14 +156,6 @@ export function trim(
   return out;
 }
 
-/** A short fade-in from the first frame (`ms`), for cut-in material. */
-export function fadeIn(p: Pcm, ms: number): Pcm {
-  const n = Math.round((ms / 1000) * p.sampleRate);
-  const out = { sampleRate: p.sampleRate, channels: p.channels.map((c) => Float32Array.from(c)) };
-  for (const c of out.channels) for (let i = 0; i < n && i < c.length; i++) c[i] = (c[i] as number) * (i / n);
-  return out;
-}
-
 // --- resampling ------------------------------------------------------------------------------------------
 
 const TAPS = 32; // zero crossings each side

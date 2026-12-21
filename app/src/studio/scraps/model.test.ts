@@ -1,9 +1,9 @@
 // Oak 2.0 W1 (S1): scraps put together as one sketch keep every part and every const, and play.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SCRAP_SOURCE_KINDS, type Scrap } from "@oak/api";
+import { isDescriptive } from "@oak/content-kit";
 import { initRealm } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
-import { isDescriptive } from "../descriptive.ts";
 import {
   INDEX_SCRAP_NOTE,
   lineScrapBody,

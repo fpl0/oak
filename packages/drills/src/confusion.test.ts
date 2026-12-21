@@ -81,7 +81,7 @@ describe("extractConfusionPairs", () => {
       totalOnPair: 6,
       accuracyOnPair: 0.333,
     });
-    expect(pairs[0]!.examples).toHaveLength(3);
+    expect(pairs[0]?.examples).toHaveLength(3);
 
     expect(pairs[1]).toMatchObject({
       familyId: "fam.key.mode",
@@ -120,5 +120,106 @@ describe("extractConfusionPairs", () => {
       aToB: 3,
       bToA: 0,
     });
+  });
+
+  test("normalizes deg.* and meter-prefixed categories so pair accuracy counts are accurate", () => {
+    const trials: ConfusionTrialInput[] = [
+      mkTrial({
+        familyId: "fam.deg.fet-major",
+        category: "deg.3",
+        confusion: ["3", "4"],
+        response: { answer: { degrees: ["4"] } },
+        at: "2026-12-10T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.deg.fet-major",
+        category: "deg.4",
+        confusion: null,
+        response: { answer: { degrees: ["3"] } },
+        at: "2026-12-11T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.deg.fet-major",
+        category: "deg.3",
+        confusion: ["3", "4"],
+        response: { answer: { degrees: ["4"] } },
+        at: "2026-12-12T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.deg.fet-major",
+        category: "deg.3",
+        correct: true,
+        credit: 1,
+        confusion: null,
+        response: { answer: { degrees: ["3"] } },
+        at: "2026-12-13T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.deg.fet-chromatic",
+        category: "deg.s4",
+        confusion: ["#4", "5"],
+        response: { answer: { degrees: ["5"] } },
+        at: "2026-12-10T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.deg.fet-chromatic",
+        category: "deg.s4",
+        confusion: null,
+        response: { answer: { degrees: ["5"] } },
+        at: "2026-12-11T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.deg.fet-chromatic",
+        category: "deg.5",
+        confusion: ["5", "#4"],
+        response: { answer: { degrees: ["#4"] } },
+        at: "2026-12-12T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.rhy.odd-grouping",
+        category: "5/4:2+3",
+        confusion: ["2+3", "3+2"],
+        response: { answer: { choice: ["3+2"] } },
+        at: "2026-12-10T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.rhy.odd-grouping",
+        category: "5/4:3+2",
+        confusion: null,
+        response: { answer: { choice: ["2+3"] } },
+        at: "2026-12-11T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.rhy.odd-grouping",
+        category: "5/4:2+3",
+        confusion: ["2+3", "3+2"],
+        response: { answer: { choice: ["3+2"] } },
+        at: "2026-12-12T12:00:00Z",
+      }),
+      mkTrial({
+        familyId: "fam.rhy.odd-grouping",
+        category: "5/4:2+3",
+        correct: true,
+        credit: 1,
+        confusion: null,
+        response: { answer: { choice: ["2+3"] } },
+        at: "2026-12-13T12:00:00Z",
+      }),
+    ];
+
+    const pairs = extractConfusionPairs(trials, { windowDays: 30, minWrong: 3, now });
+    expect(pairs).toHaveLength(3);
+
+    const degPair = pairs.find((p) => p.familyId === "fam.deg.fet-major");
+    expect(degPair).toMatchObject({ a: "3", b: "4", count: 3, aToB: 2, bToA: 1, totalOnPair: 4 });
+    expect(degPair?.accuracyOnPair).toBe(0.25);
+
+    const chromPair = pairs.find((p) => p.familyId === "fam.deg.fet-chromatic");
+    expect(chromPair).toMatchObject({ a: "#4", b: "5", count: 3, aToB: 2, bToA: 1, totalOnPair: 3 });
+    expect(chromPair?.accuracyOnPair).toBe(0);
+
+    const oddPair = pairs.find((p) => p.familyId === "fam.rhy.odd-grouping");
+    expect(oddPair).toMatchObject({ a: "2+3", b: "3+2", count: 3, aToB: 2, bToA: 1, totalOnPair: 4 });
+    expect(oddPair?.accuracyOnPair).toBe(0.25);
   });
 });

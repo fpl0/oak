@@ -1,7 +1,7 @@
 // Oak 2.0 W4 F3: the erase pass's parts, its code writes (leave out, thin) and Oak's reading of crowded registers.
 import { describe, expect, test } from "bun:test";
+import { isDescriptive } from "@oak/content-kit";
 import { evalHeadless } from "@oak/grader/testing";
-import { isDescriptive } from "../studio/descriptive.ts";
 import {
   crowdedPairs,
   crowdedSentence,

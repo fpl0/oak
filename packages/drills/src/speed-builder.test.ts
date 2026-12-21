@@ -110,8 +110,8 @@ describe("speed-builder tempo ramp", () => {
     expect(scaled.params.bars).toBe(1);
     expect(scaled.params.bpm).toBe(60);
     expect(scaled.events).toHaveLength(2);
-    expect(scaled.events[0]!.onset).toEqual([0, 1]);
-    expect(scaled.events[1]!.onset).toEqual([1, 2]);
+    expect(scaled.events[0]?.onset).toEqual([0, 1]);
+    expect(scaled.events[1]?.onset).toEqual([1, 2]);
     // Bar 2 targets [2, 3] rebased to [0, 1] then divided by 0.5 -> [0, 2]
     expect(scaled.params.tapTargets).toEqual([0, 2]);
   });
@@ -145,13 +145,17 @@ describe("microtimingSummary", () => {
   });
 
   test("barsOfTrial and bpmOfTrial infer multi-bar real rhythm trials accurately", () => {
-    const pulseDef = FAMILIES.find((f) => f.id === "fam.rhy.pulse")!;
+    const pulseDef = FAMILIES.find((f) => f.id === "fam.rhy.pulse");
+    if (!pulseDef) throw new Error("Missing fam.rhy.pulse");
+    const lvl1 = pulseDef.levels[0];
+    const cat1 = lvl1?.categories[0];
+    if (!lvl1 || !cat1) throw new Error("Missing fam.rhy.pulse level 1 category");
     const pulseRt = bindFamily(pulseDef);
     const pulseTrial = generateTrial(
       pulseRt,
-      { index: 1, family: pulseDef.id, level: 1, category: pulseDef.levels[0]!.categories[0]!, seed: 11 },
+      { index: 1, family: pulseDef.id, level: 1, category: cat1, seed: 11 },
       DEFAULT_PROFILE,
-      pulseDef.levels[0]!.categories,
+      lvl1.categories,
     );
     expect(barsOfTrial(pulseTrial)).toBe(4);
     const origBpm = bpmOfTrial(pulseTrial);

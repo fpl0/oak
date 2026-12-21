@@ -102,11 +102,3 @@ export function keepPair(lessonId: string, version: number, pair: MakePair | nul
     // Both drafts stay in memory if this tab cannot store them.
   }
 }
-
-export function clearMakePairs(): void {
-  try {
-    for (const id of Object.keys(sessionStorage)) if (id.startsWith(PREFIX)) sessionStorage.removeItem(id);
-  } catch {
-    // Storage is optional.
-  }
-}

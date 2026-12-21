@@ -1,5 +1,5 @@
 // A small, contract-valid learner state for the stub API of the Playwright smoke suite (app/e2e/*.pw.ts). Every
-// fixture is parsed against the endpoint's response schema in app/src/testing/fixtures.test.ts, so the stub can
+// fixture is parsed against the endpoint's response schema in app/e2e/fixtures.test.ts, so the stub can
 // never drift from @oak/api.
 import type { EndpointOutput, JsonEndpointName, StreakSummary } from "@oak/api";
 

@@ -3,8 +3,9 @@
 //     distinguishing note/interval.
 //   Stage 2 (Binary Discrimination, 4 trials): draws only from [a, b].
 //   Stage 3 (Re-entry, 2 trials): restores the full open level pool to confirm transfer.
-import type { Answer, ChordQuality, Degree, DrillSession, FamilyDef, Trial } from "@oak/api";
+import type { Answer, ChordQuality, Degree, DrillSession, FamilyDef, LearnerProfile, Trial } from "@oak/api";
 import {
+  type DrillFamilyRuntime,
   generateRehabContrastTrials,
   gradeTrial,
   planRehabContrastSet,
@@ -18,6 +19,7 @@ import { callApi } from "../lib/api.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { Card, Chip, Progress } from "../ui/kit/basics.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
+import { DrillRunner } from "./DrillRunner.tsx";
 import { optionLabel } from "./model.ts";
 import type { DrillData } from "./use-drill-data.ts";
 import { useListenSequence } from "./use-listen-sequence.ts";
@@ -42,9 +44,18 @@ type Stage = "compare" | "trials" | "summary";
 /** Builds the schema-valid `Answer` matching `trial.expected` for a rehab button choice. */
 export function answerForRehabChoice(trial: Trial, chosen: string): Answer {
   const exp = trial.expected;
-  if (exp.choice) return { choice: [chosen] };
+  if (exp.choice) {
+    const val =
+      chosen.includes(":") && !String(exp.choice[0] ?? "").includes(":")
+        ? chosen.slice(chosen.indexOf(":") + 1)
+        : chosen;
+    return { choice: [val] };
+  }
   if (exp.qualities) return { qualities: [chosen as ChordQuality] };
-  if (exp.degrees) return { degrees: [chosen as Degree] };
+  if (exp.degrees) {
+    const deg = chosen.replace(/^deg\./, "").replace(/^s/, "#") as Degree;
+    return { degrees: [deg] };
+  }
   if (exp.rn) return { rn: [chosen] };
   if (exp.text) return { text: [chosen] };
   if (exp.grouping) {
@@ -55,6 +66,52 @@ export function answerForRehabChoice(trial: Trial, chosen: string): Answer {
     if (nums.length > 0) return { grouping: nums };
   }
   return { choice: [chosen] };
+}
+
+/** Button choices presented for one trial of a button-mode rehab micro-set. */
+export function rehabChoicesForTrial(
+  def: FamilyDef,
+  plan: RehabContrastPlan,
+  openCategories: readonly string[],
+  t: Trial | undefined,
+): string[] {
+  if (!t) return [];
+  const avail = t.params.availableCategories;
+  if (Array.isArray(avail) && avail.length > 0) return avail as string[];
+  if (t.params.rehabStage === "binary" && plan.pair) return [...plan.pair];
+  return openCategories.length > 0
+    ? [...openCategories]
+    : (def.levels[Math.max(0, t.level - 1)]?.categories ?? []);
+}
+
+/** True only when every generated rehab trial can be answered cleanly with category buttons. */
+export function canRunRehabButtons(
+  runtime: DrillFamilyRuntime,
+  plan: RehabContrastPlan,
+  trials: readonly Trial[],
+  openCategories: readonly string[],
+  profile: LearnerProfile,
+): boolean {
+  if (trials.length === 0) return false;
+  for (const trial of trials) {
+    const choices = rehabChoicesForTrial(runtime.def, plan, openCategories, trial);
+    if (choices.length < 2) return false;
+    let hasPassing = false;
+    let hasFailing = false;
+    for (const choice of choices) {
+      const graded = gradeTrial(
+        runtime,
+        trial,
+        { answer: answerForRehabChoice(trial, choice), rtMs: 500, replays: 0 },
+        profile,
+      );
+      if (graded.credit >= 0.8) hasPassing = true;
+      else hasFailing = true;
+      if (hasPassing && hasFailing) break;
+    }
+    if (!hasPassing || !hasFailing) return false;
+  }
+  return true;
 }
 
 export function RehabRunner({
@@ -86,7 +143,10 @@ export function RehabRunner({
   // Pin the fallback setId once per mount so React Query refetches never regenerate trials mid-session.
   const [fallbackSetId] = useState(() => `rehab:${def.id}:${Date.now()}`);
   const [drillSession, setDrillSession] = useState<DrillSession | null>(initialSession);
-  const activeSetId = drillSession?.setId ?? initialSession?.setId ?? fallbackSetId;
+  const compareSetId =
+    initialSession?.setId ?? (initialSessionId ? `rehab:${initialSessionId}` : fallbackSetId);
+  const [trialsSetId, setTrialsSetId] = useState<string | null>(() => initialSession?.setId ?? null);
+  const activeSetId = trialsSetId ?? compareSetId;
 
   const plan: RehabContrastPlan | null = useMemo(() => {
     if (!runtime) return null;
@@ -104,6 +164,11 @@ export function RehabRunner({
     return generateRehabContrastTrials(runtime, plan, data.profile, openCategories);
   }, [runtime, plan, data.profile, openCategories]);
 
+  const canUseButtons = useMemo(() => {
+    if (!runtime || !plan) return false;
+    return canRunRehabButtons(runtime, plan, trials, openCategories, data.profile);
+  }, [runtime, plan, trials, openCategories, data.profile]);
+
   const [stage, setStage] = useState<Stage>(() => (plan?.compare ? "compare" : "trials"));
   const [idx, setIdx] = useState(0);
   const [records, setRecords] = useState<{ credit: number; correct: boolean; category: string }[]>([]);
@@ -117,6 +182,7 @@ export function RehabRunner({
   const replayCount = useRef<number>(0);
   const pendingSavesRef = useRef<Promise<unknown>[]>([]);
   const sessionReqRef = useRef<Promise<DrillSession | null> | null>(null);
+  const lastPlayedKeyRef = useRef<string | null>(null);
 
   const player = useListenSequence([]);
 
@@ -155,14 +221,50 @@ export function RehabRunner({
     return req;
   }, [drillSession, initialSessionId, sessionId, def.id, warmupItemId, plan?.pair]);
 
+  const playCurrentTrial = useCallback(
+    (t: Trial) => {
+      const audio = trialAudio(t);
+      const clips = [];
+      if (audio.cue) clips.push({ example: audio.cue, gapSec: 0.35 });
+      clips.push({ example: audio.stimulus, gapSec: 0 });
+      void player.playSequence(clips);
+    },
+    [player],
+  );
+
   // Hydrate an existing session or start one automatically when Stage 1 compare is skipped.
   useEffect(() => {
+    if (!canUseButtons) return;
     if (initialSessionId && !drillSession) {
-      void ensureSession();
-    } else if (stage === "trials" && !drillSession && runtime && plan) {
-      void ensureSession();
+      void ensureSession().then((active) => {
+        if (stage === "trials") setTrialsSetId(active?.setId ?? compareSetId);
+      });
+    } else if (stage === "trials" && !trialsSetId && runtime && plan) {
+      void ensureSession().then((active) => {
+        setTrialsSetId(active?.setId ?? compareSetId);
+      });
     }
-  }, [initialSessionId, drillSession, stage, runtime, plan, ensureSession]);
+  }, [
+    canUseButtons,
+    initialSessionId,
+    drillSession,
+    stage,
+    trialsSetId,
+    compareSetId,
+    runtime,
+    plan,
+    ensureSession,
+  ]);
+
+  // Play each trial once after trialsSetId locks to the server session's setId.
+  const currentTrial = trials[idx];
+  useEffect(() => {
+    if (!canUseButtons || stage !== "trials" || !trialsSetId || !currentTrial) return;
+    const playKey = `${trialsSetId}:${idx}`;
+    if (lastPlayedKeyRef.current === playKey) return;
+    lastPlayedKeyRef.current = playKey;
+    playCurrentTrial(currentTrial);
+  }, [canUseButtons, stage, trialsSetId, idx, currentTrial, playCurrentTrial]);
 
   if (!runtime || !plan) {
     return (
@@ -174,6 +276,42 @@ export function RehabRunner({
           </Button>
         )}
       </Card>
+    );
+  }
+
+  if (!canUseButtons) {
+    return (
+      <DrillRunner
+        data={data}
+        purpose="repair"
+        rehab
+        rehabPair={pair}
+        familyIds={[def.id]}
+        title={def.title}
+        sessionId={sessionId}
+        warmupItemId={warmupItemId}
+        initialSession={initialSession}
+        initialSessionId={initialSessionId}
+        continueLabel={continueLabel}
+        onContinue={(r) =>
+          onDone({
+            drillSessionId: r.drillSessionId,
+            meanCredit: r.meanCredit ?? 0,
+            resolved:
+              r.finish?.reviews.some((rev) => rev.cardId === def.id && rev.leechStatus === "resolved") ??
+              (r.meanCredit ?? 0) >= 0.8,
+          })
+        }
+        {...(onBack
+          ? {
+              extraActions: () => (
+                <Button variant="ghost" onClick={onBack}>
+                  Back
+                </Button>
+              ),
+            }
+          : {})}
+      />
     );
   }
 
@@ -193,33 +331,19 @@ export function RehabRunner({
     ]);
   };
 
-  const playCurrentTrial = (t: Trial) => {
-    const audio = trialAudio(t);
-    const clips = [];
-    if (audio.cue) clips.push({ example: audio.cue, gapSec: 0.35 });
-    clips.push({ example: audio.stimulus, gapSec: 0 });
-    void player.playSequence(clips);
-  };
-
   const beginTrials = async () => {
     player.stop();
-    await ensureSession();
+    const active = await ensureSession();
+    lastPlayedKeyRef.current = null;
+    setTrialsSetId(active?.setId ?? compareSetId);
     setStage("trials");
     setIdx(0);
     trialStartedAt.current = Date.now();
     replayCount.current = 0;
-    if (trials[0]) playCurrentTrial(trials[0]);
   };
 
-  const choicesForTrial = (t: Trial | undefined): string[] => {
-    if (!t) return [];
-    const avail = t.params.availableCategories;
-    if (Array.isArray(avail) && avail.length > 0) return avail as string[];
-    if (t.params.rehabStage === "binary" && plan.pair) return [...plan.pair];
-    return openCategories.length > 0
-      ? openCategories
-      : (def.levels[Math.max(0, t.level - 1)]?.categories ?? []);
-  };
+  const choicesForTrial = (t: Trial | undefined): string[] =>
+    rehabChoicesForTrial(def, plan, openCategories, t);
 
   const chooseAnswer = async (chosen: string) => {
     if (!trial || !trialSpec || feedback) return;
@@ -279,8 +403,6 @@ export function RehabRunner({
       setIdx(nextIdx);
       trialStartedAt.current = Date.now();
       replayCount.current = 0;
-      const nextT = trials[nextIdx];
-      if (nextT) playCurrentTrial(nextT);
       return;
     }
     setFinishing(true);

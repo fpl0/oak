@@ -11,11 +11,11 @@ import {
   type UnlockableId,
   type UserTemplate,
 } from "@oak/api";
+import { isDescriptive } from "@oak/content-kit";
 import { lintOak } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
 import { bandMeter, bands } from "../../../content/bands/index.ts";
 import { toolbox } from "../../../content/toolbox.ts";
-import { isDescriptive } from "./descriptive.ts";
 import {
   BLANK_CODE,
   OAK_DEFAULTS,

@@ -23,6 +23,7 @@ import type { SrsPort } from "./ports.ts";
 const WINDOW_DAYS = 30;
 const TREND_DAYS = 14;
 const MIN_TREND_TRIALS = 4;
+const isFamilyCard = (kind: string | undefined): boolean => kind === "family" || kind === "concept";
 
 export interface ActiveLeechHint {
   status: "open" | "in_rehab";
@@ -127,8 +128,9 @@ export class AdaptiveService {
       const count = Math.max(1, nextCard.leechCount ?? (existing?.leechCount ?? 0) + 1);
       const pauseDays = LEECH.pauseDays[Math.min(1, count - 1)] ?? LEECH.pauseDays[0];
       const cooldownUntil = addDays(this.time.day(now), pauseDays);
-      const pair =
-        nextCard.kind === "family" ? (this.topConfusionsForFamily(nextCard.id, now, 2, 1)[0] ?? null) : null;
+      const pair = isFamilyCard(nextCard.kind)
+        ? (this.topConfusionsForFamily(nextCard.id, now, 2, 1)[0] ?? null)
+        : null;
       const saved = this.ctx.repos.adaptive.upsert({
         cardId: nextCard.id,
         status: "open",
@@ -167,8 +169,9 @@ export class AdaptiveService {
     const at = now.toISOString();
     const existing = this.ctx.repos.adaptive.get(cardId);
     const stored = this.ctx.repos.srs.card(cardId);
-    const pair =
-      stored?.card.kind === "family" ? (this.topConfusionsForFamily(cardId, now, 2, 1)[0] ?? null) : null;
+    const pair = isFamilyCard(stored?.card.kind)
+      ? (this.topConfusionsForFamily(cardId, now, 2, 1)[0] ?? null)
+      : null;
     return this.ctx.repos.adaptive.upsert({
       cardId,
       status: "in_rehab",
@@ -194,8 +197,9 @@ export class AdaptiveService {
   #toItem(row: LeechRow, now: Date): LeechItem {
     const stored = this.ctx.repos.srs.card(row.cardId);
     const fam = this.ctx.repos.srs.family(row.cardId);
-    const livePair =
-      stored?.card.kind === "family" ? (this.topConfusionsForFamily(row.cardId, now, 2, 1)[0] ?? null) : null;
+    const livePair = isFamilyCard(stored?.card.kind)
+      ? (this.topConfusionsForFamily(row.cardId, now, 2, 1)[0] ?? null)
+      : null;
     let topPair: ConfusionPairDto | null = livePair;
     if (!topPair && row.confusion) {
       topPair = {
@@ -294,7 +298,7 @@ export class AdaptiveService {
     switch (action) {
       case "start-rehab": {
         const row = this.markInRehab(cardId, now);
-        if (srs && stored && (stored.card.kind === "family" || stored.card.kind === "concept")) {
+        if (srs && stored && isFamilyCard(stored.card.kind)) {
           drillSession = await srs.startDrill({
             sessionId: null,
             purpose: "repair",
@@ -327,7 +331,7 @@ export class AdaptiveService {
           srs?.invalidateRecall?.();
         }
         const resolved = this.resolveRehab(cardId, now);
-        if (srs && stored?.card.kind === "family") familyState = await srs.familyState(cardId);
+        if (srs && isFamilyCard(stored?.card.kind)) familyState = await srs.familyState(cardId);
         return { leech: resolved ? this.#toItem(resolved, now) : null, drillSession: null, familyState };
       }
       case "shelve": {

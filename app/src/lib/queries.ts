@@ -125,9 +125,6 @@ export const useCalibrationRun = () =>
 
 export const useTodayPlan = (targetMinutes?: "15" | "20" | "25") =>
   useQuery(apiQuery("session.today", targetMinutes ? { query: { targetMinutes } } : {}));
-export const useSessionStart = () =>
-  useApiMutation("session.start", ["bootstrap", "session.today", "session.day"]);
-export const useSessionHeartbeat = () => useApiMutation("session.heartbeat");
 export const useSessionEnd = () =>
   useApiMutation("session.end", [
     "goals.list",
@@ -151,35 +148,7 @@ export const useSessionEnd = () =>
 // --- lessons, steps, checkpoints, capstones, gym ----------------------------------------------------
 
 export const useCourseProgress = () => useQuery(apiQuery("lessons.progress"));
-export const useStepState = (id: string, stepId: string, enabled = true) =>
-  useQuery({ ...apiQuery("steps.state", { params: { id, stepId } }), enabled });
-export const useStepAttempt = () =>
-  useApiMutation("steps.attempt", ["steps.state", "skills.map", "voice.get", "gates.voicing"]);
 export const useStepHint = () => useApiMutation("steps.hint", ["steps.state"]);
-export const useStepNewSeries = () => useApiMutation("steps.newSeries", ["steps.state"]);
-export const useLessonComplete = () =>
-  useApiMutation("lessons.complete", [
-    "ladder.get",
-    "ladder.songs",
-    "gym.plan",
-    "goals.list",
-    "lessons.progress",
-    "unlocks.list",
-    "session.today",
-    "skills.map",
-    // Wave 5: a completed side lesson (A1.L0n) changes the side-lesson list and the next offer.
-    "sideLessons.list",
-  ]);
-export const useCheckpointStart = () => useApiMutation("checkpoints.start", ["lessons.progress"]);
-export const useCheckpointAttempt = () =>
-  useApiMutation("checkpoints.attempt", [
-    "ladder.get",
-    "ladder.songs",
-    "gym.plan",
-    "lessons.progress",
-    "skills.map",
-    "session.today",
-  ]);
 export const useCapstone = (id: string) => useQuery(apiQuery("capstones.get", { params: { id } }));
 export const useCapstoneCheck = () => useApiMutation("capstones.check", ["capstones.get"]);
 export const useCapstoneSessionComplete = () =>
@@ -197,8 +166,6 @@ export const useCapstoneSessionComplete = () =>
     "lessons.progress",
     "session.today",
   ]);
-export const useGymStart = () =>
-  useApiMutation("gym.start", ["lessons.progress", "session.today", "gym.plan", "ladder.get"]);
 export const useTermsIntroduced = () => useQuery(apiQuery("terms.introduced"));
 
 // --- skills, SRS, drills ------------------------------------------------------------------------
@@ -222,10 +189,6 @@ export const useSrsReview = () =>
     "practice.diagnostics",
   ]);
 export const useFamilies = () => useQuery(apiQuery("families.list"));
-export const useFamilyState = (familyId: string) =>
-  useQuery(apiQuery("families.state", { params: { familyId } }));
-export const useDrillStart = () => useApiMutation("drills.start");
-export const useDrillTrials = () => useApiMutation("drills.trials");
 export const useDrillFinish = () =>
   useApiMutation("drills.finish", [
     "families.list",
@@ -298,10 +261,7 @@ export const albumAudioUrl = (id: string, v: number) =>
 // --- audio files and transcriptions ---------------------------------------------------------------
 
 export const useAudioUpload = () => useApiMutation("audio.upload");
-export const useAudioPutPeaks = () => useApiMutation("audio.putPeaks");
-export const useAudioDelete = () => useDestructiveMutation("audio.delete", ["transcriptions.list"]);
 export const audioUrl = (id: string) => apiUrl("audio.get", { params: { id } });
-export const audioPeaksUrl = (id: string) => apiUrl("audio.getPeaks", { params: { id } });
 
 export const useTranscriptions = () => useQuery(apiQuery("transcriptions.list"));
 export const useTranscription = (id: string) => useQuery(apiQuery("transcriptions.get", { params: { id } }));
@@ -342,12 +302,8 @@ export const useTutorCardApplied = () =>
 export const useTutorRetractNote = () =>
   useApiMutation("tutor.retractNote", ["tutor.notes", "tutor.timeline", "session.today"]);
 
-// --- server grader, telemetry, QA -------------------------------------------------------------------
+// --- telemetry, QA ---------------------------------------------------------------------------------
 
-export const useServerGrade = () => useApiMutation("grade");
-export const useAnalyze = () => useApiMutation("analyze");
-export const useTelemetrySteps = () => useApiMutation("telemetry.steps");
-export const useQaReport = () => useApiMutation("qa.report", ["qa.list"]);
 // Settings › Grading reports and Progress › Your sessions.
 export const useQaReports = () => useQuery(apiQuery("qa.list"));
 export const useQaUpdate = () => useApiMutation("qa.update", ["qa.list"]);
@@ -356,8 +312,6 @@ export const useSessionTiming = () => useQuery(apiQuery("telemetry.report"));
 // --- backup -------------------------------------------------------------------------------------
 
 export const useBackupInfo = () => useQuery(apiQuery("backup.info"));
-export const backupExportUrl = (withAudio: boolean) =>
-  apiUrl("backup.export", { query: { audio: withAudio ? "1" : "0" } });
 
 /** The backup's file name from the server's `content-disposition`, or a dated fallback. */
 export function backupFileName(disposition: string | null, now = new Date()): string {
@@ -388,41 +342,12 @@ export async function downloadBackup(withAudio: boolean): Promise<string> {
 }
 export const useBackupImport = () => useDestructiveMutation("backup.import");
 
-// --- dev (OAK_DEV=1) ------------------------------------------------------------------------------
-
-export const useDevContentReport = () => useQuery(apiQuery("dev.contentReport"));
-
 // --- Wave 2 additions (docs/design/wave2.md §4) -------------------------------------------------------
-// Until the server engineer builds them these answer 501 (`OakApiError.code === "not_implemented"`, never
-// retried); a surface shows its own "not built yet" copy through `ErrorState`.
 
 export const useSessionSummary = (id: string | null) =>
   useQuery({ ...apiQuery("session.summary", { params: { id: id ?? "none" } }), enabled: id !== null });
-export const useLessonSteps = (id: string) => useQuery(apiQuery("lessons.steps", { params: { id } }));
 export const useLessonPosition = () =>
   useApiMutation("lessons.position", ["lessons.progress", "lessons.steps"]);
-export const useCapstoneRelease = () =>
-  useApiMutation("capstones.release", [
-    "ladder.get",
-    "ladder.songs",
-    "capstones.get",
-    "capstones.sessions",
-    "capstones.gate",
-    "gym.plan",
-    "album.get",
-    "album.track",
-    "lessons.progress",
-    "unlocks.list",
-    "unlocks.next",
-    "streak.get",
-    "progress.get",
-    "skills.map",
-    "session.today",
-    "tracks.list",
-    "course.completion",
-    "course.whole",
-    "cando.list",
-  ]);
 export const useNextUnlocks = () => useQuery(apiQuery("unlocks.next"));
 export const useRevive = (skillId?: string, more = false) =>
   useQuery(
@@ -431,8 +356,6 @@ export const useRevive = (skillId?: string, more = false) =>
     }),
   );
 export const useOnboarding = () => useQuery(apiQuery("onboarding.get"));
-export const useOnboardingUpdate = () =>
-  useApiMutation("onboarding.put", ["onboarding.get", "profile.get", "bootstrap"]);
 export type CalibrationKind = NonNullable<
   NonNullable<EndpointInput<"profile.calibrations">["query"]>["kind"]
 >;
@@ -451,8 +374,7 @@ export const useProposalMarks = () => useQuery(apiQuery("proposals.marks"));
 export const useProposalMark = () => useApiMutation("proposals.mark", ["proposals.marks"]);
 
 // --- Wave 3 additions (docs/design/wave3.md §5) -------------------------------------------------------
-// Until the server engineer builds them these answer 501 (`OakApiError.code === "not_implemented"`, never
-// retried); a surface shows its own "not built yet" copy through `ErrorState`. The lenses are `lenses.ts`.
+// The lenses are `lenses.ts`.
 
 /** Today's sessions on the server: Today's "done for today" across reloads and browsers. */
 export const useSessionDay = () => useQuery(apiQuery("session.day"));
@@ -477,18 +399,10 @@ export const useDrillSession = (id: string | null) =>
   useQuery({ ...apiQuery("drills.get", { params: { id: id ?? "none" } }), enabled: id !== null });
 
 // --- Wave 4 additions (docs/design/wave4.md §5) -------------------------------------------------------
-// Until the server engineer builds them these answer 501 (`OakApiError.code === "not_implemented"`, never
-// retried); a surface shows its own "not built yet" copy through `ErrorState`.
 
 /** A multi-session capstone's sessions: status, draft, X1's checks. */
 export const useCapstoneSessions = (id: string | null) =>
   useQuery({ ...apiQuery("capstones.sessions", { params: { id: id ?? "none" } }), enabled: id !== null });
-/** Save a capstone session's draft (its Make). */
-export const useCapstoneSaveDraft = () =>
-  useApiMutation("capstones.saveDraft", ["capstones.sessions", "capstones.get", "streak.get"]);
-/** Record one X1 phrase or stage check graded in the browser. */
-export const useCapstoneRecordCheck = () =>
-  useApiMutation("capstones.recordCheck", ["capstones.sessions", "capstones.get"]);
 /** What a capstone needs to open (X1: "Two more gym sets open X1"). */
 export const useCapstoneGate = (id: string | null) =>
   useQuery({ ...apiQuery("capstones.gate", { params: { id: id ?? "none" } }), enabled: id !== null });
@@ -529,12 +443,8 @@ export const useLadderSubmit = () =>
   ]);
 /** The gym slot rule and the next gym session. */
 export const useGymPlan = () => useQuery(apiQuery("gym.plan"));
-/** The U05.L07 voice-leading gate (`voicing()`, `rhodes`, `organ`). */
-export const useVoicingGate = () => useQuery(apiQuery("gates.voicing"));
 
 // --- Wave 5 additions (docs/design/wave5.md §5) -------------------------------------------------------
-// Until the server engineer builds them these answer 501 (`OakApiError.code === "not_implemented"`, never
-// retried); a surface shows its own "not built yet" copy through `ErrorState`.
 
 /** The optional side lessons A1.L01–L04: state, and the one Today would offer next. */
 export const useSideLessons = () => useQuery(apiQuery("sideLessons.list"));
@@ -545,10 +455,8 @@ export const useTranscriptionConfirmVersion = () =>
   useApiMutation("transcriptions.confirmVersion", ["transcriptions.get", "transcriptions.list"]);
 
 // --- Wave 6 additions (docs/design/wave6.md §5) -------------------------------------------------------
-// Until the server engineer builds them these answer 501 (`OakApiError.code === "not_implemented"`, never
-// retried); a surface shows its own "not built yet" copy through `ErrorState`. `session.start` and `session.day`
-// carry this tab's id by themselves (`callApi`, d21); the tab's own open session is `useOwnOpenSession`
-// (tab-session.ts).
+// `session.start` and `session.day` carry this tab's id by themselves (`callApi`, d21); the tab's own open
+// session is `useOwnOpenSession` (tab-session.ts).
 
 /** The advanced tracks (J, R, A): their gates as recorded and the one honest line each shows. */
 export const useTracks = () => useQuery(apiQuery("tracks.list"));
@@ -573,23 +481,11 @@ export function albumTakeUrl(trackId: string, version: number, take?: number): s
 }
 
 // --- Wave 7 additions (docs/design/wave7.md §5) -------------------------------------------------------
-// Until the server engineer builds them these answer 501 (`OakApiError.code === "not_implemented"`, never
-// retried); a surface shows its own "not built yet" copy through `ErrorState`. The planner's real next session
-// rides on `SessionSummary.next` (carry f6) and the plan's track offers on `SessionPlan.trackOffers`: no new hook.
+// The planner's real next session rides on `SessionSummary.next` (carry f6) and the plan's track offers on
+// `SessionPlan.trackOffers`: no new hook.
 
-/** The learner's choice between the core and the tracks (`core` by default, contracts §2.6). */
-export const useTrackFocus = () => useQuery(apiQuery("tracks.focus"));
 /** Choose where the New block comes from; Today, the tracks and the plan follow. */
 export const useSetTrackFocus = () =>
   useApiMutation("tracks.setFocus", ["tracks.focus", "tracks.list", "session.today", "lessons.progress"]);
 /** The whole course (259 sessions): its stage, the tracks, both sides of the album, what stays open after it. */
 export const useWholeCourse = () => useQuery(apiQuery("course.whole"));
-/**
- * Exactly what a released album version plays, for "Export" (carry f2): the capstone surface renders it with
- * `renderPiece` (`@oak/strudel/offline`) and offers the WAV as a download. Fetched on demand (`enabled`).
- */
-export const useAlbumSource = (trackId: string | null, version: number | null) =>
-  useQuery({
-    ...apiQuery("album.source", { params: { id: trackId ?? "none", v: String(version ?? 1) } }),
-    enabled: trackId !== null && version !== null,
-  });

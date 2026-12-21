@@ -3,8 +3,8 @@
 //   node node_modules/vite/bin/vite.js build --config app/vite.config.ts    (production build into dist/)
 // Ports by environment (docs/design/wave2.md §2), so several stacks can run side by side:
 //   OAK_VITE_PORT (default 5173) is this server's port; OAK_API_PORT (default 8787) is the Oak server it proxies
-//   /api and /sounds to. A non-default port also gets its own dependency cache (`.vite-cache-<port>`), so two
-//   dev servers never optimise into the same directory.
+//   /api and /sounds to. A non-default port also gets its own dependency cache under `test-results/.vite-cache-<port>`,
+//   so two dev servers never optimise into the same directory and `app/` stays clean.
 import { fileURLToPath } from "node:url";
 import mdx from "@mdx-js/rollup";
 import babel from "@rolldown/plugin-babel";
@@ -48,8 +48,8 @@ export const FRAME_CSP = CSP.replace("frame-ancestors 'none'", "frame-ancestors 
 
 export default defineConfig(({ mode }) => ({
   root: appRoot,
-  // Keep Vite's dependency cache inside app/ (never the shared node_modules/.vite).
-  cacheDir: VITE_PORT === 5173 ? `${appRoot}.vite-cache` : `${appRoot}.vite-cache-${VITE_PORT}`,
+  // Keep the default dev dependency cache inside app/ and shifted/E2E port caches in test-results/ (never node_modules/.vite).
+  cacheDir: VITE_PORT === 5173 ? `${appRoot}.vite-cache` : `${repoRoot}test-results/.vite-cache-${VITE_PORT}`,
   publicDir: `${appRoot}public`,
   plugins: [
     // File routes first: the generator writes src/routeTree.gen.ts and splits route components.
@@ -71,7 +71,7 @@ export default defineConfig(({ mode }) => ({
     // app's own source: never dependencies (including Vite's pre-bundled copies in cacheDir) or packages.
     babel({
       include: /[\\/]app[\\/]src[\\/].*\.[jt]sx?(?:$|\?)/,
-      exclude: /[\\/]node_modules[\\/]|[\\/]\.vite-cache[\\/]|\0rolldown\/runtime\.js/,
+      exclude: /[\\/]node_modules[\\/]|[\\/]\.vite-cache(?:-\d+)?[\\/]|\0rolldown\/runtime\.js/,
       presets: [reactCompilerPreset()],
     }) as PluginOption,
     tailwindcss(),

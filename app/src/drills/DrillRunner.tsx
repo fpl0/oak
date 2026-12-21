@@ -8,6 +8,7 @@ import type {
   ChordQuality,
   Degree,
   DrillFinish,
+  DrillSession,
   FamilyDef,
   FamilyId,
   KeySpec,
@@ -257,6 +258,11 @@ export interface DrillRunnerProps {
   onContinue(result: SetResult): void;
   /** More summary actions (free practice: "Another set"). */
   extraActions?: (result: SetResult) => ReactNode;
+  /** Targeted 6-trial A/B contrast rehab micro-set flags (used when RehabRunner delegates to DrillRunner). */
+  rehab?: boolean;
+  rehabPair?: [string, string] | null;
+  initialSession?: DrillSession | null;
+  initialSessionId?: string | null;
   /** Invalidates server state after the set (families, due, map). */
   onFinished?(finish: DrillFinish): void;
 }
@@ -289,12 +295,16 @@ export function DrillRunner(props: DrillRunnerProps) {
     practiceSkill: props.practiceSkill ?? null,
   });
   const [local] = useState(() => {
-    if (props.summary) return null;
+    if (props.summary || props.initialSession || props.initialSessionId) return null;
     const saved = loadInflight(key);
     if (props.inSession && saved?.session.sessionId !== props.sessionId) return null;
     return saved;
   });
-  const id = props.summary?.finish.session.id ?? local?.session.id ?? null;
+  const useExternalId =
+    !props.summary && !props.initialSession && !local && props.initialSessionId
+      ? props.initialSessionId
+      : null;
+  const id = props.summary?.finish.session.id ?? local?.session.id ?? useExternalId;
   const detail = useDrillSession(id);
   const saved = detail.data?.session;
   const finished =
@@ -307,9 +317,10 @@ export function DrillRunner(props: DrillRunnerProps) {
       ? detail.data
       : null;
   // Decided once: later renders (a refetch of the family data) must never touch the set that runs by then.
-  const [settled, setSettled] = useState<{ resume: ResumeState | null } | null>(() =>
-    local || props.summary ? null : { resume: null },
-  );
+  const [settled, setSettled] = useState<{ resume: ResumeState | null } | null>(() => {
+    if (props.initialSession) return { resume: null };
+    return local || props.summary || useExternalId ? null : { resume: null };
+  });
   useEffect(() => {
     if (settled || detail.isPending || detail.isFetching) return;
     // The server might have committed just before a reload, while the browser
@@ -328,6 +339,21 @@ export function DrillRunner(props: DrillRunnerProps) {
     }
     const notFound = isNotFoundError(detail.error);
     if (!local) {
+      if (useExternalId) {
+        if (detail.data) {
+          const records = [...detail.data.trials].sort((a, b) => a.idx - b.idx);
+          setSettled({
+            resume: {
+              session: detail.data.session,
+              outcomes: records.map(outcomeOfRecord),
+              records,
+            },
+          });
+        } else if (notFound || detail.isError) {
+          setSettled({ resume: null });
+        }
+        return;
+      }
       if (props.summary && notFound) {
         if (props.summaryKey) clearWarmupSummary(props.summaryKey);
         clearWarmupSummaryBySession(props.summary.finish.session.id);
@@ -341,8 +367,10 @@ export function DrillRunner(props: DrillRunnerProps) {
   }, [
     settled,
     local,
+    useExternalId,
     detail.isPending,
     detail.isFetching,
+    detail.isError,
     detail.error,
     detail.data,
     key,
@@ -398,6 +426,9 @@ function RunnerCore(props: DrillRunnerProps & { inflight: string; resume: Resume
         practiceLevel: props.practiceLevel ?? null,
         practiceSkill: props.practiceSkill ?? null,
         inflightKey: key,
+        rehab: props.rehab ?? false,
+        rehabPair: props.rehabPair ?? null,
+        initialSession: props.initialSession ?? null,
         onFinished: (finish) => onFinishedRef.current?.(finish),
       }),
     ),

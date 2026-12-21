@@ -15,7 +15,7 @@ function verifyRuntime(dir) {
   const packRoot = path.join(root, "sounds/pack");
   const packFiles = new Set();
   const nonRuntime =
-    /(^|\/)(testing|cassettes|e2e|__snapshots__|\.oak|\.env[^/]*|[^/]*\.(?:test\.ts|snap|db(?:-wal|-shm)?|sqlite))$/;
+    /(^|\/)(testing|cassettes|e2e|__snapshots__|__tests__|\.oak|\.env[^/]*|[^/]*\.(?:test\.ts|snap|db(?:-wal|-shm)?|sqlite))$/;
   // A workspace symlink that works on the packaging machine can break as soon as the bundle moves.
   function visit(folder) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {

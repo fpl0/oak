@@ -1,7 +1,7 @@
 // Oak 2.0 W4 F4: the review's one question, as the learner writes it and as the request carries it.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { TutorTurnRequestSchema } from "@oak/api";
-import { isDescriptive } from "../studio/descriptive.ts";
+import { isDescriptive } from "@oak/content-kit";
 import { askReview, useTutorContext } from "../tutor/context.ts";
 import { cleanQuestion, REVIEW_ASK_COPY, REVIEW_PROMPTS, REVIEW_QUESTION_MAX } from "./review-ask.ts";
 

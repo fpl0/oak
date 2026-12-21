@@ -18,18 +18,7 @@
 // (synth-v5.ts): the plain sounds `plainbass`, `plainkeys`, `plainlead`, the 909's and 808's hat pairs and soft
 // strokes, the 909's `sh` and `tb`.
 
-import { BREAKS } from "./breaks.ts";
-import {
-  AKWF_TABLES,
-  type Credit,
-  type DrumRole,
-  type Licence,
-  ONE_SHOTS,
-  PITCHED,
-  RECORDED_KITS,
-  SOURCES,
-} from "./library.ts";
-import { OAK_TABLES } from "./wavetables.ts";
+import { type Credit, type DrumRole, type Licence, SOURCES } from "./library.ts";
 
 export const PACK_VERSION = "v5";
 
@@ -285,15 +274,6 @@ export const KIT_ALIASES: Record<string, OakKit> = {
 /** The derived sample map of an Oak kit (keys `<kit>_<role>`), at the pack root. */
 export const kitJson = (kit: string): string => `oak-kit-${kit}.json`;
 
-/** Oak's rendered breaks (breaks.ts), beside `brk`. */
-export const BREAK_NAMES = Object.keys(BREAKS);
-/** One-shot maps (hand percussion, textures, foley) and the tape bed Oak renders. */
-export const ONE_SHOT_NAMES = [...Object.keys(ONE_SHOTS), "tape"];
-/** Wavetables: AKWF single cycles and Oak's morph tables. */
-export const WAVETABLE_NAMES = [...Object.keys(AKWF_TABLES), ...Object.keys(OAK_TABLES)];
-/** Every pitched sample instrument (keys of library.ts PITCHED). */
-export const PITCHED_NAMES = Object.keys(PITCHED);
-export const RECORDED_KIT_NAMES = Object.keys(RECORDED_KITS);
 export { SOURCES };
 
 export interface LockFile {

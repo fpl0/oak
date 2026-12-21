@@ -74,6 +74,13 @@ function cleanToken(raw: string | undefined | null): string | null {
   return trimmed;
 }
 
+/** Canonical token emitted by graders for degree (`deg.s4` -> `#4`) and meter-prefixed (`5/4:3+2` -> `3+2`) categories. */
+function normalizedCategoryAlias(cat: string): string | null {
+  if (cat.startsWith("deg.")) return cat.slice(4).replace(/^s/, "#");
+  if (cat.includes(":") && /^\d+\/\d+:/.test(cat)) return cat.slice(cat.indexOf(":") + 1);
+  return null;
+}
+
 /** Extract a normalized `(expected, chosen)` substitution pair, or `null` when missing/blank. */
 function pairFromTrial(t: ConfusionTrialInput): [string, string] | null {
   if (t.correct) return null;
@@ -91,7 +98,9 @@ function pairFromTrial(t: ConfusionTrialInput): [string, string] | null {
     cleanToken(ans.rn?.[0]) ??
     cleanToken(ans.text?.[0]) ??
     (ans.grouping && ans.grouping.length > 0 ? ans.grouping.join("+") : null);
-  const expected = cleanToken(t.category);
+  const rawExpected = cleanToken(t.category);
+  const alias = rawExpected ? normalizedCategoryAlias(rawExpected) : null;
+  const expected = alias && (ans.degrees || ans.choice) ? alias : rawExpected;
   if (expected && chosen && expected !== chosen) return [expected, chosen];
   return null;
 }
@@ -135,7 +144,11 @@ export function extractConfusionPairs(
       continue;
 
     const targetCat = cleanToken(t.category);
-    if (targetCat) bumpCat(t.familyId, targetCat, t.correct);
+    if (targetCat) {
+      bumpCat(t.familyId, targetCat, t.correct);
+      const alias = normalizedCategoryAlias(targetCat);
+      if (alias && alias !== targetCat) bumpCat(t.familyId, alias, t.correct);
+    }
 
     const sub = pairFromTrial(t);
     if (!sub) continue;

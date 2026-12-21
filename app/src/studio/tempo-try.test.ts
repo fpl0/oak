@@ -1,10 +1,9 @@
 // Oak 2.0 W3 tempo try (PLAN §4 S6): three tempos of the learner's loop as A, B, C, the BPM named only after the
 // pick, and the tempo line written with every other byte unchanged (W3 fidelity rule 2).
 import { describe, expect, test } from "bun:test";
-import { METER_IDS, type MeterId } from "@oak/content-kit";
+import { isDescriptive, METER_IDS, type MeterId } from "@oak/content-kit";
 import { lintOak } from "@oak/grader";
 import { METERS, tempoLine } from "@oak/theory";
-import { isDescriptive } from "./descriptive.ts";
 import { OAK_DEFAULTS } from "./model.ts";
 import {
   bpmOfCode,

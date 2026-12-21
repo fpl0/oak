@@ -22,7 +22,7 @@ cp "$ROOT/app/package.json" "$OAK/app/"
 EXCLUDES=(--exclude node_modules --exclude .DS_Store --exclude '.env*' --exclude .oak --exclude '*.db'
   --exclude '*.db-*' --exclude '*.sqlite*' --exclude '*.test.ts' --exclude '*.test-data.*'
   --exclude '*.test-util.ts' --exclude '*.test-helper.*' --exclude '*.pw.ts' --exclude e2e
-  --exclude testing --exclude __support__ --exclude __snapshots__ --exclude '*.snap' --exclude testkit
+  --exclude testing --exclude __support__ --exclude __snapshots__ --exclude __tests__ --exclude '*.snap' --exclude testkit
   --exclude cassettes --exclude /server/src/tutor/backends/cli/live-smoke.ts
   --exclude /server/src/content/fixture.ts --exclude /content/validate --exclude /packages/notation/corpus
   --exclude /packages/grader/src/testing.ts)

@@ -84,6 +84,7 @@ test("desktop staging keeps runtime content and excludes test and learner files"
   const unwanted = [
     "server/src/content/fixture.ts",
     "server/src/testing/learner.ts",
+    "server/src/__tests__/example.test.ts",
     "server/src/tutor/backends/api/cassettes/example.json",
     "server/src/tutor/backends/cli/live-smoke.ts",
     "packages/pitch/src/fixtures.test-data.ts",

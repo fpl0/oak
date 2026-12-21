@@ -1,7 +1,7 @@
 // Deterministic DSP for Oak's rendered sounds (drum machines, breaks, lo-fi chain, tape bed). No randomness
 // that is not seeded, no time-dependent state: the same call gives the same samples.
 
-import { frames, RATE, resampleStep } from "./audio.ts";
+import { frames, RATE } from "./audio.ts";
 import type { Pcm } from "./brk.ts";
 
 /** mulberry32: a small seeded PRNG, uniform in [0, 1). */
@@ -124,9 +124,6 @@ export function lofi(p: Pcm, drive = 1.6): Pcm {
     }),
   };
 }
-
-/** Halves the rate (44.1 -> 22.05 kHz), band-limited. */
-export const halfRate = (p: Pcm): Pcm => resampleStep(p, 2, p.sampleRate / 2);
 
 /**
  * A small stereo room (Schroeder: four combs, two all-passes per side, fixed and slightly different

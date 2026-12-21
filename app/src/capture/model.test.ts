@@ -1,9 +1,9 @@
 // Oak 2.0 W1 (S1): capture anywhere, the pure part: tempo from taps, a tapped rhythm and a hum draft as scraps.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { isDescriptive } from "@oak/content-kit";
 import { initRealm } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
 import { draftFromHum, type SungNote } from "@oak/pitch";
-import { isDescriptive } from "../studio/descriptive.ts";
 import { draftLine } from "../transcribe/hum.ts";
 import {
   captureSketchTitle,

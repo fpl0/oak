@@ -1,5 +1,5 @@
 {
-  // Bun project: the server, scripts, tests, content and every non-browser package.
+  // Bun project: the server, scripts, content and every non-browser package.
   // Excluded by file-name convention: DOM-only files (*.dom.ts, *.dom.tsx), AudioWorklet code (*.worklet.ts),
   // Playwright specs (*.pw.ts) and the two browser-only packages. server/src/tutor is a separate session's
   // folder with its own tsconfig (server/src/tutor/tsconfig.json) and is checked there.
@@ -11,7 +11,6 @@
   "include": [
     "server/src",
     "scripts",
-    "tests",
     "content",
     "packages/api/src",
     "packages/content-kit/src",
@@ -27,7 +26,6 @@
   "exclude": [
     "node_modules",
     "dist",
-    "spikes",
     "server/src/tutor",
     "**/*.dom.ts",
     "**/*.dom.tsx",

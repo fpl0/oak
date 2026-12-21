@@ -72,6 +72,15 @@ export function SpeedBuilder({
   const takeStartRef = useRef<number>(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
+  useEffect(
+    () => () => {
+      const ctx = audioCtxRef.current;
+      audioCtxRef.current = null;
+      if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
+    },
+    [],
+  );
+
   const baseTrial: Trial | null = useMemo(() => {
     if (!runtime) return null;
     const cat = openCategories[0] ?? def.levels[Math.max(0, level - 1)]?.categories[0] ?? "";
@@ -157,7 +166,13 @@ export function SpeedBuilder({
     void player.playSequence(clips);
   };
 
+  const cancelActiveTake = () => {
+    setTapping(false);
+    player.stop();
+  };
+
   const selectTempoPct = (pct: number) => {
+    cancelActiveTake();
     setSbState((cur) => ({ ...cur, tempoPct: pct, cleanStreak: 0, missStreak: 0 }));
     setPasses([]);
     setLastFeedback(`Tempo set to ${Math.round(pct * 100)}%.`);
@@ -230,7 +245,7 @@ export function SpeedBuilder({
     }
   };
 
-  if (!runtime || !scaledTrial) {
+  if (!runtime || !scaledTrial || def.answer !== "tap") {
     return (
       <Card className="p-6" data-testid="speed-builder-unavailable">
         <p className="text-text-2">Speed Builder is not available for {def.title}.</p>
@@ -295,6 +310,7 @@ export function SpeedBuilder({
               size="sm"
               variant={barSlice === null ? "primary" : "secondary"}
               onClick={() => {
+                cancelActiveTake();
                 setBarSlice(null);
                 setSbState((cur) => ({ ...cur, barSlice: null }));
                 setPasses([]);
@@ -312,6 +328,7 @@ export function SpeedBuilder({
                   size="sm"
                   variant={active ? "primary" : "secondary"}
                   onClick={() => {
+                    cancelActiveTake();
                     const next: [number, number] = [b, b];
                     setBarSlice(next);
                     setSbState((cur) => ({ ...cur, barSlice: next }));
@@ -372,6 +389,7 @@ export function SpeedBuilder({
           variant="ghost"
           icon={<RotateCcw className="size-4" aria-hidden />}
           onClick={() => {
+            cancelActiveTake();
             setSeed((s) => s + 1);
             setPasses([]);
             setLastSummary(null);

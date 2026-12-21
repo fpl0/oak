@@ -6,7 +6,7 @@ import { useUpdateProfile, useUpdateSetting } from "../../lib/settings.ts";
 import { styleName } from "../../song/surfaces-model.ts";
 import { Field, Section, Select, Switch } from "../../ui/kit/Field.tsx";
 import { QueryView } from "../../ui/kit/QueryState.tsx";
-import { TrackSettings } from "./-tracks/TrackSettings.tsx";
+import { TrackSettings } from "./-TrackSettings.tsx";
 
 export const Route = createFileRoute("/settings/learning")({ component: LearningSettings });
 

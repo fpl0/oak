@@ -354,9 +354,7 @@ function Family({
       maxLevel={maxLevel}
       setLevel={setLevel}
       onStart={() => setRun({ n: 0, level })}
-      onSpeedBuilder={
-        def.answer === "tap" || def.id.startsWith("fam.rhy.") ? () => setAdaptiveMode("speed") : undefined
-      }
+      onSpeedBuilder={def.answer === "tap" ? () => setAdaptiveMode("speed") : undefined}
       onRehabContrast={(pair) => {
         setAdaptivePair(pair);
         setAdaptiveMode("rehab");
@@ -558,7 +556,8 @@ function Setup({
               size="lg"
               variant="secondary"
               onClick={() => {
-                const [exp, got] = confusions[0]![0].split("|");
+                const top = confusions[0];
+                const [exp, got] = top ? top[0].split("|") : [];
                 onRehabContrast(exp && got ? [exp, got] : null);
               }}
               data-testid="start-rehab-contrast"

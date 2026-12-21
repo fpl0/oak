@@ -1,12 +1,11 @@
 // Oak 2.0 W3 stage 0: the worker's reading saved with every Studio version (`analysisForSave` never throws and never
-// holds a save up), the defaults moved to @oak/content-kit (re-exported by model.ts and descriptive.ts unchanged),
+// holds a save up), the defaults moved to @oak/content-kit (re-exported by model.ts unchanged),
 // and the notes that mark a free sketch as a copy of Oak's code (the habits mirror skips those).
 import { describe, expect, test } from "bun:test";
 import { isDescriptive as kitIsDescriptive, OAK_DEFAULTS, OAK_START_NOTES } from "@oak/api";
 import { strudel } from "../../../packages/grader/src/analyze/__support__/fixtures.ts";
 import { atEditorTempo } from "../lib/meter.ts";
 import { toolSketchBody } from "../toolbox/model.ts";
-import { isDescriptive } from "./descriptive.ts";
 import * as M from "./model.ts";
 import {
   ANALYSIS_SAVE_TIMEOUT_MS,
@@ -43,10 +42,9 @@ describe("the defaults moved to @oak/content-kit", () => {
     expect(M.BLANK_CODE.startsWith("setcpm(90/4)")).toBe(true);
   });
 
-  test("descriptive.ts re-exports isDescriptive", () => {
-    expect(isDescriptive).toBe(kitIsDescriptive);
-    expect(isDescriptive("hh plays in drums.")).toBe(true);
-    expect(isDescriptive("You should add hats")).toBe(false);
+  test("@oak/content-kit provides isDescriptive", () => {
+    expect(kitIsDescriptive("hh plays in drums.")).toBe(true);
+    expect(kitIsDescriptive("You should add hats")).toBe(false);
   });
 });
 

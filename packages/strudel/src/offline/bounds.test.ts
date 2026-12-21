@@ -98,6 +98,18 @@ describe("bound 1: the source is read before it runs", () => {
     expect(checkSource('bass: n("0 4").scale("C2:major").s("ebass")', true)).toBeNull();
     expect(refusal(() => checkSource('bass: n("0").fast(1e7).s("ebass")', true))?.code).toBe("too-long");
   });
+
+  test("source checks preserve full editor syntax and apply the shared base/strict profiles", () => {
+    const code = 'setcpm(100/4)\nconst melVerse = note("c4 e4").s("piano")\nmel: arrange([8, melVerse])';
+    expect(checkSource(code)).toBe(8);
+    expect(checkSource(code, true)).toBeNull();
+    for (const invalid of ['fetch("/api/state")', 'window.parent.postMessage("bad", "*")', "const ="])
+      expect(refusal(() => checkSource(invalid))?.code).toBe("evaluation");
+    expect(checkSource('const x = "s"; note("c4")[x]("piano")', false, false)).toBeNull();
+    expect(refusal(() => checkSource('const x = "s"; note("c4")[x]("piano")', true))?.code).toBe(
+      "evaluation",
+    );
+  });
 });
 
 describe("bound 3: notes are read a slice at a time against a note and a time budget", () => {

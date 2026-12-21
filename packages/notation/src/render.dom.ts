@@ -106,23 +106,6 @@ export function noteElements(root: ParentNode, n: number, prefix = "oak-e"): Ele
   return [...root.querySelectorAll(`.${prefix}${n}`)];
 }
 
-/** Union of the client rects of note `n`'s elements, or `null` when the note is not in the render. */
-export function noteBox(root: ParentNode, n: number, prefix = "oak-e"): DOMRect | null {
-  let x0 = Number.POSITIVE_INFINITY;
-  let y0 = Number.POSITIVE_INFINITY;
-  let x1 = Number.NEGATIVE_INFINITY;
-  let y1 = Number.NEGATIVE_INFINITY;
-  for (const el of noteElements(root, n, prefix)) {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 && r.height === 0) continue;
-    x0 = Math.min(x0, r.left);
-    y0 = Math.min(y0, r.top);
-    x1 = Math.max(x1, r.right);
-    y1 = Math.max(y1, r.bottom);
-  }
-  return Number.isFinite(x0) ? new DOMRect(x0, y0, x1 - x0, y1 - y0) : null;
-}
-
 const lineOf = (el: Element): number =>
   Number(/(?:^|\s)abcjs-l(\d+)(?:\s|$)/.exec(el.getAttribute("class") ?? "")?.[1] ?? 0);
 const rectOf = (el: Element): Box => {

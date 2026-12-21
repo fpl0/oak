@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import About from "../../content/about.mdx";
 import { isDesktopApp } from "../../lib/app-update.ts";
 import { useContent } from "../../lib/content.ts";
 import { usePageTitle } from "../../lib/nav.ts";
 import { useAppUpdate, useBootstrap, useHealth } from "../../lib/queries.ts";
 import { useUpdateSetting } from "../../lib/settings.ts";
 import { Field, ReadOnlyRow, Section, Switch } from "../../ui/kit/Field.tsx";
-import { SoundCredits } from "./-components/SoundCredits.tsx";
+import About from "./-about.mdx";
+import { SoundCredits } from "./-SoundCredits.tsx";
 
 export const Route = createFileRoute("/settings/about")({ component: AboutPage });
 

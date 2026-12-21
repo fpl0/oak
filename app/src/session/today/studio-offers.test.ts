@@ -1,7 +1,7 @@
 // Oak 2.0 W3 Studio offers on Today (PLAN §4 S6): "Just play" on light days only, the day's tool stable, a Band style
 // about one light day in four, "Outside your lane" when due; never on the first run or in a session.
 import { describe, expect, test } from "bun:test";
-import { isDescriptive } from "../../studio/descriptive.ts";
+import { isDescriptive } from "@oak/content-kit";
 import type { TodayState } from "../today-model.ts";
 import {
   BAND_STYLE_EVERY,

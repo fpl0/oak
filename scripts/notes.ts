@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { FeltNote } from "@oak/api";
@@ -96,6 +97,10 @@ if (import.meta.main) {
     if (args[i] === "--all") all = true;
     else if (args[i] === "--db" && args[i + 1] && !args[i + 1]?.startsWith("--")) path = args[++i] as string;
     else throw new Error("Usage: bun run notes [--all] [--db <path>]");
+  }
+  if (!existsSync(path)) {
+    console.error(`No database at ${path}.`);
+    process.exit(1);
   }
   const db = new Database(path, { readonly: true });
   try {

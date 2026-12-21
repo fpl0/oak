@@ -327,6 +327,10 @@ export interface DrillEnv {
   practiceSkill?: string | null;
   /** Inflight key (resume after reload). */
   inflightKey: string;
+  /** Targeted 6-trial A/B contrast rehab micro-set flags. */
+  rehab?: boolean;
+  rehabPair?: [string, string] | null;
+  initialSession?: DrillSession | null;
   /** Called after a set finishes (query invalidation). */
   onFinished?(finish: DrillFinish): void;
 }
@@ -440,18 +444,25 @@ function startActor(env: DrillEnv) {
   // Each runner owns one set. React StrictMode can start its actor twice.
   // Only retry the POST if opening the session itself failed.
   let opening: Promise<DrillSession> | undefined;
-  const open = (input: DrillContext["input"]) =>
-    (opening ??= callApi("drills.start", {
-      body: {
-        sessionId: input.sessionId,
-        purpose: input.purpose,
-        familyIds: input.familyIds,
-        warmupItemId: input.warmupItemId,
-      },
-    }).catch((error) => {
-      opening = undefined;
-      throw error;
-    }));
+  const open = (input: DrillContext["input"]) => {
+    if (env.initialSession) return Promise.resolve(env.initialSession);
+    if (!opening) {
+      opening = callApi("drills.start", {
+        body: {
+          sessionId: input.sessionId,
+          purpose: input.purpose,
+          familyIds: input.familyIds,
+          warmupItemId: input.warmupItemId,
+          ...(env.rehab ? { rehab: true } : {}),
+          ...(env.rehab && env.rehabPair ? { rehabPair: env.rehabPair } : {}),
+        },
+      }).catch((error) => {
+        opening = undefined;
+        throw error;
+      });
+    }
+    return opening;
+  };
   return fromPromise<
     { session: DrillSession; source: TrialSource; resumed?: Omit<ResumeState, "session"> },
     { input: DrillContext["input"]; resume: ResumeState | null }
