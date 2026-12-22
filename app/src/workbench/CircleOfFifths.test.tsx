@@ -63,7 +63,7 @@ describe("CircleOfFifths SVG framing & hub label fit", () => {
     expect(hub?.getAttribute("lengthAdjust")).toBe("spacingAndGlyphs");
   });
 
-  test("Workbench A/B shortcuts guard textField, Transcribe caps editor height & rolls back ownDraft, SketchEditor toasts errors", () => {
+  test("Workbench guards text input, Transcribe limits editor height and clears only the saved draft, SketchEditor reports errors", () => {
     const wb = readFileSync(join(import.meta.dir, "Workbench.tsx"), "utf8");
     expect(wb).toContain("if (!ab || !can.ab || textField || ev.repeat) return;");
 
@@ -73,7 +73,7 @@ describe("CircleOfFifths SVG framing & hub label fit", () => {
     );
 
     const projectPage = readFileSync(join(import.meta.dir, "../transcribe/ProjectPage.tsx"), "utf8");
-    expect(projectPage).toContain("setOwnDraft((cur) => (cur === m ? null : cur))");
+    expect(projectPage).toContain("setRegionDraft((current) => (current === next ? null : current))");
 
     const sketchEditor = readFileSync(join(import.meta.dir, "../studio/SketchEditor.tsx"), "utf8");
     expect(sketchEditor).toContain('toast.error("Couldn\'t rename the sketch", errorWords(e))');

@@ -613,8 +613,9 @@ test("own: the last link, declared in the spec", () => {
     new Promise((done) => {
       const child = spawn("bun", [`${REPO_ROOT}scripts/e2e-parallel.ts`, ...args], {
         cwd: REPO_ROOT,
-        // No shift from the caller's shell: the fixture opens no port, and its state sits beside its config.
-        env: { ...process.env, OAK_E2E_SHIFT: "0", FX_FAIL: "", ...env },
+        // Bun exposes JEST_WORKER_ID in parallel tests. Playwright refuses to list
+        // the fixture if it thinks its standalone CLI is running inside Jest.
+        env: { ...process.env, JEST_WORKER_ID: undefined, OAK_E2E_SHIFT: "0", FX_FAIL: "", ...env },
         stdio: ["ignore", "pipe", "pipe"],
       });
       let out = "";
