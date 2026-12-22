@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { FamilyId } from "@oak/content-kit";
+import { DAY_MS } from "./days.ts";
 import {
   type CompositeMember,
   cardWeight,
@@ -136,9 +137,21 @@ describe("review items from stored cards", () => {
     const srs = await createSrs({ factRetention: 0.85 });
     const now = new Date("2026-03-16T17:00:00Z");
     const card = srs.rate(srs.createCard("fact", "fact.id", now), 2, now).card;
-    const expected = srs.preview(card, new Date(card.dueAt))[3].scheduledDays;
+    const dueAtSameTime = new Date(now.getTime() + (srs.dayOf(card.dueAt) - srs.dayOf(now)) * DAY_MS);
+    const expected = srs.preview(card, dueAtSameTime)[3].scheduledDays;
     expect(expected).toBeGreaterThan(srs.preview(card, now)[3].scheduledDays);
     expect(reviewItem(srs, card, factMeta([]), now).repeatDays).toBe(expected);
+  });
+
+  test("the forecast gives the same repeatDays before and after the rollover hour", async () => {
+    const srs = await createSrs({ factRetention: 0.85, timeZone: "UTC", rolloverHour: 4 });
+    const before = new Date("2026-03-16T03:00:00Z");
+    const midday = new Date("2026-03-16T12:00:00Z");
+    const cardBefore = srs.rate(srs.createCard("fact", "fact.id", before), 2, before).card;
+    const cardMidday = srs.rate(srs.createCard("fact", "fact.id", midday), 2, midday).card;
+    expect(reviewItem(srs, cardBefore, factMeta([]), before).repeatDays).toBe(
+      reviewItem(srs, cardMidday, factMeta([]), midday).repeatDays,
+    );
   });
 
   test("due by learner day, fresh only for never-reviewed facts, cadence passed to the forecast", async () => {

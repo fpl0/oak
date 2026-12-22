@@ -10,7 +10,7 @@ import type { Page } from "@playwright/test";
 import { save } from "./cpwalk.ts";
 import { expect, test, tryAgainIfShown } from "./support.ts";
 import { api, reseedFresh, seed, setQuiet } from "./w3support.ts";
-import { clickOption } from "./walk.ts";
+import { answerWidget, clickOption, type PartLike } from "./walk.ts";
 
 test.describe.configure({ mode: "serial" });
 test.afterAll(async ({ request }) => {
@@ -26,6 +26,7 @@ type Info = {
     correct?: Record<string, unknown>;
     reference?: { solutions: string[] };
     tests?: { expect: string; response: Record<string, unknown> }[];
+    parts?: PartLike[];
   } | null;
   exp: Record<string, unknown> | null;
   params: Record<string, unknown> | null;
@@ -185,6 +186,22 @@ async function walkCheckpoint(page: Page, unit: "U03" | "U04") {
       expect(t.length, "a sung item has its targets").toBeGreaterThan(0);
       await devAnswer(page, { sung: t.map((x) => ({ midi: x.midi, cents: 3, credit: 1 })) });
       kinds.push("sing");
+      continue;
+    }
+    if (ex?.kind === "all") {
+      const parts = ex.parts ?? [];
+      for (const [k, part] of parts.entries()) {
+        const box = page.getByTestId("lesson-step").locator(`li[data-part="${k + 1}"]`);
+        const pass = part.tests.find((t) => t.expect === "pass");
+        expect(pass, `${ex.id} part ${k + 1}: a passing test`).toBeDefined();
+        expect(
+          await answerWidget(page, part, (pass as { response: Record<string, unknown> }).response, box),
+          `${ex.id} part ${k + 1} through its widget`,
+        ).toBe(true);
+      }
+      await save(page);
+      kinds.push(`ui:all(${parts.map((p) => p.answer?.ui).join(",")})`);
+      await page.getByTestId("next-item").click();
       continue;
     }
     const passTest = ex?.tests?.find((t) => t.expect === "pass");

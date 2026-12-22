@@ -2,6 +2,7 @@
 // simulation so both feed the governor exactly the same numbers.
 import type { FamilyDef, FamilyDomain, FamilyId, SkillId } from "@oak/content-kit";
 import { GOVERNOR, LEECH } from "./constants.ts";
+import { DAY_MS } from "./days.ts";
 import type { Card, ItemClass, ReviewItem, Srs } from "./types.ts";
 
 /** What the planner needs to know about a card besides its FSRS state. */
@@ -69,12 +70,13 @@ export function reviewItem(srs: Srs, card: Card, meta: ItemMeta, now: Date): Rev
     card.reps === 0 || srs.intervalAt(card, srs.desiredRetention(card.kind)) >= GOVERNOR.forecastDays;
   // Previewing a future card early can predict an immediate repeat and
   // reserve time for it on every remaining day of the week.
-  const good = spaced
-    ? undefined
-    : Math.max(
-        1,
-        srs.preview(card, new Date(Math.max(now.getTime(), Date.parse(card.dueAt))))[3].scheduledDays,
-      );
+  const dueMs = Date.parse(card.dueAt);
+  const safeDueMs = Number.isFinite(dueMs) ? dueMs : 0;
+  const intraday = card.scheduledDays > 0 && card.scheduledDays < 1;
+  const previewMs = intraday
+    ? Math.max(now.getTime(), safeDueMs)
+    : Math.max(now.getTime() + Math.max(0, item.dueDay - srs.dayOf(now)) * DAY_MS, safeDueMs);
+  const good = spaced ? undefined : Math.max(1, srs.preview(card, new Date(previewMs))[3].scheduledDays);
   const repeat = good === undefined ? meta.repeatDays : Math.min(meta.repeatDays ?? good, good);
   if (repeat !== undefined) item.repeatDays = repeat;
   // A never-reviewed fact (a released deck card) is filler. A family's first set is a blocked-intro set,

@@ -132,9 +132,12 @@ export function answerBarsCode(trialCode: string): string | null {
  * already selected a response with the keyboard. */
 export async function hearIfRequired(page: Page) {
   const play = page.locator('[data-testid="play-stimulus"][aria-describedby]');
-  if (!(await play.isVisible())) return;
-  await play.click();
-  await expect(play).toHaveCount(0, { timeout: 30_000 });
+  while ((await play.count()) > 0) {
+    const n = await play.count();
+    if (!(await play.first().isVisible())) return;
+    await play.first().click();
+    await expect.poll(() => play.count(), { timeout: 30_000 }).toBeLessThan(n);
+  }
 }
 
 export async function save(page: Page) {

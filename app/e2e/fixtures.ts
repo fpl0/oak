@@ -709,6 +709,8 @@ export const FIXTURES = {
       starterCode: 'setcpm(100/4)\ndrums: s("bd sd")',
     },
   },
+  // Walkthroughs: local authored walkthroughs listed by the shell/album/map.
+  "walkthroughs.list": [],
 } satisfies Partial<Record<JsonEndpointName, unknown>>;
 
 FIXTURES["profile.get"] = FIXTURES.bootstrap.profile;
