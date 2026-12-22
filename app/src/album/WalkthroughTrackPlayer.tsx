@@ -26,6 +26,17 @@ export function WalkthroughTrackPlayer({
     releaseClaim.current?.();
     releaseClaim.current = null;
   };
+  const claim = (el: HTMLAudioElement) => {
+    release();
+    releaseClaim.current = claimAlbumAudio(
+      `album:walkthrough:${trackId}`,
+      `Released version ${version}`,
+      () => {
+        release();
+        el.pause();
+      },
+    );
+  };
   const cleanup = (el: HTMLAudioElement | null = audio.current) => {
     release();
     abort.current?.abort();
@@ -57,11 +68,7 @@ export function WalkthroughTrackPlayer({
       url.current = URL.createObjectURL(piece.wavBlob());
       el.src = url.current;
       pauseOtherAudio(el);
-      releaseClaim.current = claimAlbumAudio(
-        `album:walkthrough:${trackId}`,
-        `Released version ${version}`,
-        () => cleanup(el),
-      );
+      claim(el);
       await el.play();
     } catch (e) {
       release();
@@ -91,14 +98,10 @@ export function WalkthroughTrackPlayer({
         ref={audio}
         controls
         aria-label={`Released version ${version}`}
-        onPlay={() => {
-          pauseOtherAudio(audio.current);
+        onPlay={(e) => {
           if (!releaseClaim.current) {
-            releaseClaim.current = claimAlbumAudio(
-              `album:walkthrough:${trackId}`,
-              `Released version ${version}`,
-              () => audio.current?.pause(),
-            );
+            pauseOtherAudio(e.currentTarget);
+            claim(e.currentTarget);
           }
         }}
         onPause={release}

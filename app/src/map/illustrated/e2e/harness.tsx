@@ -42,7 +42,6 @@ function Harness() {
         "R2",
         "R3",
         "A1",
-        "A2",
       ];
       const extras = Array.from({ length: 37 }, (_, i) => {
         const source = f.graph.nodes.find((n) => n.unit === units[i % units.length]);

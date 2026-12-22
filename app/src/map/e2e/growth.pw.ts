@@ -25,7 +25,8 @@ test("a written lesson later in an open branch is waiting for its turn", async (
     await page.goto("/oak?view=tree&leaf=N08");
     await expect(panel.getByTestId("practise-this")).toHaveAttribute("href", /fam\.rhy\.read\?skill=N08/);
     await page.goto("/oak?view=tree&leaf=B03");
-    await expect(panel.getByTestId("practise-this")).toHaveAttribute("href", /fam\.har\.bass\?skill=B03/);
+    // Foundation added `approach` (skill `B03/approach`, U08.L03) directly to `fam.mel.nct`.
+    await expect(panel.getByTestId("practise-this")).toHaveAttribute("href", /fam\.mel\.nct\?skill=B03/);
   } finally {
     const confirm = await page.request.post(`${stack.apiURL}/api/confirm`, {
       headers,
