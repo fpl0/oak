@@ -3,6 +3,7 @@
 // adapter's live mute: the code is never rewritten).
 import { type KeySpec, METER_GROUPINGS, type MeterSpec } from "@oak/content-kit";
 import type { MuteMap } from "@oak/strudel";
+import { Play, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { meterWithCount, pulseName, pulseWeight, timeSignature } from "../lib/meter.ts";
 import { defaultTrackLabel } from "./chip-words.ts";
@@ -193,31 +194,35 @@ function readPosition(p: TransportBarProps, cycle: number) {
 export function TransportBar(p: TransportBarProps) {
   const counts = METER_GROUPINGS[p.meter.id];
   const counter = useRef<HTMLSpanElement>(null);
-  const lastText = useRef("");
+  const countAlong = p.minimal && p.playText && !p.pickup && !p.metronome;
+  const barLabel = useRef<HTMLSpanElement>(null);
   const [songMixOpen, setSongMixOpen] = useState(false);
   const songMixId = useId();
   useEffect(() => {
+    let lastText = "";
     const paint = () => {
       const f = p.clock.get();
-      const text = readPosition(p, f.playing ? f.audibleCycle : 0);
-      if (text !== lastText.current && counter.current) {
+      const cycle = f.playing ? f.audibleCycle : 0;
+      const text = readPosition(p, cycle);
+      if (text !== lastText && counter.current) {
         counter.current.textContent = text;
-        lastText.current = text;
+        if (barLabel.current) barLabel.current.textContent = `Bar ${barBeat(cycle, p.meter, p.loopBars).bar}`;
+        lastText = text;
       }
     };
     paint();
     return p.clock.subscribe(paint);
-  }, [p.clock, p.meter, p.loopBars, p.pickup, p.minimal, p.playText]);
+  }, [p.clock, p.meter, p.loopBars, p.pickup, p.minimal, p.playText, countAlong]);
 
   // The metronome's visual twin: one dot per tempo unit, the current beat lit while playing.
   const beats = useRef<HTMLSpanElement>(null);
-  const metronomeOn = p.metronome?.on ?? false;
+  const showBeats = countAlong || p.metronome?.on;
   useEffect(() => {
-    if (!metronomeOn) return;
+    if (!showBeats) return;
     let last = -2;
     const paint = () => {
       const f = p.clock.get();
-      const beat = f.playing ? beatOf(f.audibleCycle, p.meter.unitsPerBar) : -1;
+      const beat = f.playing && f.audibleCycle >= 0 ? beatOf(f.audibleCycle, p.meter.unitsPerBar) : -1;
       if (beat === last || !beats.current) return;
       last = beat;
       beats.current.querySelectorAll("i").forEach((dot, i) => {
@@ -226,7 +231,7 @@ export function TransportBar(p: TransportBarProps) {
     };
     paint();
     return p.clock.subscribe(paint);
-  }, [p.clock, p.meter, metronomeOn]);
+  }, [p.clock, p.meter, showBeats, countAlong]);
 
   const bpm = p.cps ? bpmText(p.cps * p.practiceTempo, p.meter) : null;
   const hasExplicitSongGroup = !p.minimal && p.tracks.some((t) => p.chipMeta?.get(t)?.group === "song");
@@ -346,12 +351,29 @@ export function TransportBar(p: TransportBarProps) {
         data-testid="play-toggle"
         aria-label={p.playing || p.busy ? "Stop" : "Play"}
       >
-        <span aria-hidden>{p.playing || p.busy ? "■" : "▶"}</span>
+        {p.playing || p.busy ? (
+          <Square aria-hidden size={13} fill="currentColor" />
+        ) : (
+          <Play aria-hidden size={14} fill="currentColor" />
+        )}
         {p.playText && (p.busy && !p.playing ? "Starting…" : p.playing ? "Stop" : "Play")}
       </button>
-      <span className="oak-counter" ref={counter} data-testid="bar-counter" aria-live="off">
+      <span
+        className={countAlong ? "sr-only" : "oak-counter"}
+        ref={counter}
+        data-testid="bar-counter"
+        aria-live="off"
+      >
         {readPosition(p, 0)}
       </span>
+      {countAlong && (
+        <span aria-hidden className="oak-count-along" ref={beats} data-testid="count-along">
+          <span ref={barLabel}>Bar 1</span>
+          {Array.from({ length: p.meter.unitsPerBar }, (_, i) => (
+            <i key={i}>{i + 1}</i>
+          ))}
+        </span>
+      )}
       {p.minimal ? null : (
         <>
           <span className="oak-tempo" data-testid="tempo">
@@ -569,6 +591,11 @@ export function TransportBar(p: TransportBarProps) {
           </>
         ) : (
           <>
+            {countAlong && p.tracks.length > 0 && (
+              <span className="oak-mute-label" aria-hidden>
+                Mute
+              </span>
+            )}
             {p.tracks.map(renderChip)}
             {!p.minimal && p.mutes.solo !== null && p.onClearSolo && (
               <button

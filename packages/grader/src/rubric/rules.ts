@@ -503,7 +503,13 @@ const tracks: Impl<"tracks"> = (r, n, ctx) => {
   };
 };
 const inKey: Impl<"in-key"> = (r, n, ctx) => {
-  const ev = selectTracks(n, r.tracks);
+  const ev = pitched(selectTracks(soundingNotes(n), r.tracks)).filter(
+    (e) => e.gain > 0 && R.lt(rat(0), e.clipDur ?? e.dur),
+  );
+  if (!ev.length) {
+    const part = r.tracks?.length === 1 ? ` on \`${r.tracks[0]}\`` : "";
+    return { ok: false, detail: `Play a pitched note${part} so you can check it against the key.` };
+  }
   const key = r.key === "declared" ? keyOf(ev, ctx.key ?? null) : r.key;
   if (!key) return { ok: false, detail: "no pitched notes" };
   const m = scaleMembership(ev, key);
@@ -1417,7 +1423,45 @@ const grooveLockRule: Impl<"groove-lock"> = (r, n, ctx) => {
     ...(g.lock < r.min && offAt ? { where: offAt } : {}),
   };
 };
+// A median swing ratio alone cannot distinguish the ride pattern from continuous eighths.
+// Check each skip against its own beat, including a skip written on a triplet grid.
+const swingPattern: Impl<"swing"> = (r, n, ctx) => {
+  const refs = Array.isArray(r.track) ? r.track : [r.track];
+  const attacks = selectTracks(soundingNotes(n), refs).filter(
+    (e) => !r.drums?.length || (e.drum && r.drums.includes(e.drum)),
+  );
+  const beats = METERS[ctx.meter].unitsPerBar;
+  const byBeat = new Map<number, number[]>();
+  for (const onset of onsets(attacks)) {
+    const position = R.mul(onset, rat(beats));
+    const i = R.floor(position);
+    const times = byBeat.get(i) ?? [];
+    times.push(R.toNum(R.frac(position)));
+    byBeat.set(i, times);
+  }
+  const bars = Math.min(pieceBars(n, ctx), windowBars(n, ctx));
+  for (let i = 0; i < beats * bars; i++) {
+    const beat = (i % beats) + 1;
+    const times = byBeat.get(i) ?? [];
+    const skip = r.skipBeats?.includes(beat);
+    const at = rat(i, beats);
+    const fail = (why: string) => ({
+      ok: false,
+      detail: `${placeText(at, ctx)} — ${why}`,
+      where: locAt(at, ctx),
+    });
+    if (times[0] !== 0) return fail("mark the beat with a hit");
+    if (times.length > (skip ? 2 : 1)) return fail("leave out the extra hit inside this beat");
+    if (!skip) continue;
+    if (times[1] === undefined) return fail("add a short hit after the beat");
+    const ratio = times[1] / (1 - times[1]);
+    if (ratio < r.ratio[0] - 1e-9) return fail("put the second hit later to get the long–short feel");
+    if (ratio > r.ratio[1] + 1e-9) return fail("bring the second hit a little closer to the middle");
+  }
+  return { ok: bars > 0, detail: "the short hits swing on the requested beats" };
+};
 const swingRule: Impl<"swing"> = (r, n, ctx) => {
+  if (r.skipBeats) return swingPattern(r, n, ctx);
   const refs = Array.isArray(r.track) ? r.track : [r.track];
   // A named harmony line can swing independently of the drummer (JC2).
   // Apply the cymbal filter to the drum lines, keeping the pitched attacks of the comping.
@@ -2302,7 +2346,7 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
     const lines = separateDrumLines(n, ctx.code, r.minDrumLines, r.drum);
     if (!lines.ok) return lines;
   }
-  let ev = selectTrack(n, r.track);
+  let ev = selectTrack(soundingNotes(n), r.track);
   if (r.drum) ev = ev.filter((e) => e.drum === r.drum);
   else if (r.track === "@bass" && ev.length) {
     ev = pitched(ev).filter((e) => !e.drum);
@@ -2319,7 +2363,9 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
     if (r.excludes && want(r.excludes).some((k) => got.has(k))) return false;
     if (r.equals) {
       const eq = want(r.equals);
-      if (eq.length !== got.size || !eq.every((k) => got.has(k))) return false;
+      if (!eq.every((k) => got.has(k))) return false;
+      const allowed = new Set([...eq, ...want(r.optional)]);
+      if ([...got].some((k) => !allowed.has(k))) return false;
     }
     return true;
   };
@@ -2329,7 +2375,9 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
     if (check(got)) return { ok: true, detail: "every hit is where it should be" };
     const missing = [...(r.contains ?? []), ...(r.equals ?? [])].find((t) => !got.has(ratKey(t)));
     const extra = heard.find(
-      (t) => r.excludes?.some((x) => R.eq(t, x)) || (r.equals && !r.equals.some((x) => R.eq(t, x))),
+      (t) =>
+        r.excludes?.some((x) => R.eq(t, x)) ||
+        (r.equals && ![...r.equals, ...(r.optional ?? [])].some((x) => R.eq(t, x))),
     );
     const at = missing ?? extra;
     if (!at) return { ok: false, detail: "Compare the spacing of the hits with the requested rhythm." };
@@ -2354,7 +2402,22 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
   let firstBad: number | null = null;
   for (let b = 0; b < window; b++) {
     if (ctx.totalBars && b >= ctx.totalBars && !playing.has(b)) continue;
-    const got = new Set(onsets(ev.filter((e) => R.floor(e.onset) === b)).map((o) => ratKey(R.frac(o))));
+    const events = ev.filter((e) => R.floor(e.onset) === b);
+    const pc = r.downbeatPcs?.[b % r.downbeatPcs.length];
+    if (pc !== undefined && firstBad === null) {
+      const bass = pitched(events)
+        .filter((e) => R.eq(e.onset, rat(b)))
+        .sort((a, b) => a.midi - b.midi)[0];
+      if (bass && mod12(bass.midi) !== pc) {
+        const name = noteName(60 + pc, ctx.key ?? null).replace(/-?\d+$/, "");
+        return {
+          ok: false,
+          detail: `Bar ${b + 1} starts on ${noteName(bass.midi, ctx.key ?? null)}. Start the bass on ${name} to meet the chord.`,
+          where: locAt(bass.onset, ctx, { track: bass.track, noteIds: [bass.id] }),
+        };
+      }
+    }
+    const got = new Set(onsets(events).map((o) => ratKey(R.frac(o))));
     if (check(got)) good++;
     else firstBad ??= b;
   }
@@ -2382,7 +2445,13 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
       if (extraAt !== undefined)
         return `${right}; ${placeText(R.add(rat(firstBad), R.frac(extraAt)), ctx)} has a hit too, where this part stays silent`;
       const bar = ev.filter((e) => R.floor(e.onset) === firstBad);
-      const missing = r.contains?.find((x) => !onsets(bar).some((o) => R.eq(R.frac(o), R.frac(x))));
+      const starts = onsets(bar).map(R.frac);
+      const missing = (r.contains ?? r.equals)?.find((x) => !starts.some((o) => R.eq(o, R.frac(x))));
+      if (!missing && r.equals) {
+        const allowed = [...r.equals, ...(r.optional ?? [])];
+        const extra = starts.find((o) => !allowed.some((x) => R.eq(o, R.frac(x))));
+        if (extra) return `${right}. Leave a gap at ${placeText(R.add(rat(firstBad), extra), ctx)}.`;
+      }
       return missing !== undefined
         ? `${right}; ${placeText(R.add(rat(firstBad), R.frac(missing)), ctx)} has no hit yet`
         : `${right}; bar ${locAt(rat(firstBad), ctx).bar} is the first to fix`;

@@ -71,22 +71,39 @@ test("first run: tap along to set the bars, nudge bar 1 by a beat, swing 8ths on
   }
   await expect(card).not.toHaveAttribute("data-first-run", "true", { timeout: 10_000 });
   await expect(card.getByRole("heading", { name: "Bars" })).toBeVisible();
+  // The grid can be visible while the tap save is still refreshing the project.
+  await expect(page.getByTestId("beat-later")).toBeEnabled();
   const project = await api<{ bpm: number; downbeatS: number }>(page, "GET", `/transcriptions/${id}`);
   // Key presses from the test runner arrive a little late: the taps land near 120, never exactly on it.
   expect(project.body.bpm).toBeGreaterThan(90);
   expect(project.body.bpm).toBeLessThan(140);
-  await page.keyboard.press("Space");
+  // The new tempo replaces the untouched starter and pauses playback.
+  // Pressing Space here would start a fresh take during the grid edits.
+  await expect(page.getByTestId("transport-play")).toHaveAccessibleName(/Play/);
 
-  // Bar 1 a beat later, then back: a beat is 60 / BPM seconds.
-  const before = seconds((await page.getByTestId("downbeat").textContent()) ?? "0:0");
+  // The display rounds to tenths, the stored grid to milliseconds. A half-second
+  // tolerance can accept an unchanged grid at 120 BPM or faster.
+  const before = project.body.downbeatS;
+  const beat = 60 / project.body.bpm;
+  const later = Math.round((before + beat) * 1000) / 1000;
+  const checkBeat = async (target: number) => {
+    await expect
+      .poll(
+        async () => (await api<{ downbeatS: number }>(page, "GET", `/transcriptions/${id}`)).body.downbeatS,
+      )
+      .toBeCloseTo(target, 3);
+    await expect
+      .poll(async () => seconds((await page.getByTestId("downbeat").textContent()) ?? ""))
+      .toBe(Math.round(target * 10) / 10);
+  };
   await page.keyboard.press("Shift+ArrowRight");
-  await expect
-    .poll(async () => seconds((await page.getByTestId("downbeat").textContent()) ?? "0:0"))
-    .toBeCloseTo(before + 60 / project.body.bpm, 0);
+  await checkBeat(later);
+  await expect(page.getByTestId("beat-earlier")).toBeEnabled();
   await page.keyboard.press("Shift+ArrowLeft");
-  await expect
-    .poll(async () => seconds((await page.getByTestId("downbeat").textContent()) ?? "0:0"))
-    .toBeCloseTo(before, 1);
+  // The return starts at the saved millisecond, not the unrounded tap estimate.
+  const back = Math.round((later - beat) * 1000) / 1000;
+  expect(Math.abs(back - before)).toBeLessThanOrEqual(0.001);
+  await checkBeat(back);
   // Halve and double: a run tapped on every other beat.
   await page.getByTestId("tempo-double").click();
   await expect

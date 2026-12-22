@@ -133,7 +133,8 @@ function SketchEditor({ code: initial, sketchId, heard, onSaved, onCode, back }:
         <>
           {second ? (
             <>
-              Each group in square brackets lasts one bar. A <code>~</code> leaves a gap.{" "}
+              In <code>mel</code>, <code>{"<…>"}</code> plays one group per bar. Inside each <code>[…]</code>,
+              the notes and rests share that time. A <code>~</code> leaves a gap.{" "}
               <Button size="sm" variant="link" data-testid="select-melody" onClick={selectMelody}>
                 Select the second group
               </Button>{" "}
@@ -150,8 +151,7 @@ function SketchEditor({ code: initial, sketchId, heard, onSaved, onCode, back }:
               Try moving a note into a rest marked <code>~</code>.{" "}
             </>
           )}
-          Use Play and Stop below the code. To hear an edit while the band plays, press <Kbd>{mod}</Kbd>{" "}
-          <Kbd>Enter</Kbd>.
+          Use Play and Stop. To hear an edit while the band plays, press <Kbd>{mod}</Kbd> <Kbd>Enter</Kbd>.
         </>
       }
     >

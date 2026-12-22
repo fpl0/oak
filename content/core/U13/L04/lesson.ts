@@ -89,9 +89,8 @@ const DRUMS_RHYTHM: Matcher = {
 };
 
 /**
- * S6: the hook's groove, to be written as one bar of 12/8 (two bars of 6/8 joined). The tempo line is given in its
- * 12/8 form: a 6/8 tempo line under `meter: "12/8"` is a lint error in authored code, and with it the starter's
- * six-step bars play at half speed, which is what the learner hears and fixes. */
+ * S6: the hook's kick and a new reply, to be written as one bar of 12/8 (two bars of 6/8 joined).
+ * The starter has the 12/8 tempo line, so the existing six steps play at half speed. */
 const s6 = (tempo: string, k: string, sn: string, h: string) =>
   piece(tempo, kick(k), snare(sn), `hats: s("${h}").gain(.5)`, bass("x ~ ~ x ~ ~ x ~ ~ x ~ ~"), HELD);
 const S6_STARTER = s6(TEMPO_12, `⟪${KICK_68}⟫`, `⟪${SNARE_68}⟫`, "⟪hh*6⟫");
@@ -115,7 +114,7 @@ const eighths = (bars: number, every: number) =>
 
 export default defineLesson({
   id: "U13.L04",
-  version: 4,
+  version: 5,
   title: "Compound Meter",
   objective:
     "I can write a groove in 6/8 or 12/8, two or four beats a bar with each beat split in three, and set its tempo by the dotted quarter.",
@@ -248,7 +247,7 @@ export default defineLesson({
         hints: ladder(
           "In which version does the snare come back every two hats?",
           "A waltz has three beats in a bar. With six hats, each of its beats is two hats long, and the snare lands on beats 2 and 3.",
-          "The tempo line counts 60 beats a minute, and each beat here is three eighth notes long.",
+          "In the first version there are 60 beats a minute, each three eighth notes long.",
         ),
         code: { starter: PREDICT },
         mustPlayLoops: 1,
@@ -265,7 +264,7 @@ export default defineLesson({
           {
             q: "number",
             prompt:
-              "The tempo line `setcpm(60/2)` counts 60 beats a minute, and each beat is three eighth notes. How many eighth notes go by in a minute?",
+              "In the first version, `setcpm(60/2)` gives two beats per bar at 60 beats a minute. Each beat is three eighth notes. How many eighth notes go by in a minute?",
             correct: 180,
           },
         ],
@@ -379,7 +378,7 @@ export default defineLesson({
         role: "check",
         meter: "12/8",
         prompt:
-          "The ballad's groove from the start, now one bar of 12/8, four beats; the tempo line already counts them: `setcpm(60/4)`. Give each drum string twelve steps: twelve hats, and the kick and snare patterns each written twice. Leave the tempo line as it is. Done when the drums sound as they did in 6/8.",
+          "Play the target. Fit two groups of six eighths into one bar of 12/8. Keep the opening kick pattern, then answer with kicks on the first and third eighths of the second group. Use the same snare pattern in both groups. Play twelve even hats. Leave `setcpm(60/4)` in place.",
         skills: [{ skill: "R11", w: 1 }],
         code: { starter: S6_STARTER },
         reference: { solutions: [S6_SOLUTION], bars: 2 },
@@ -391,7 +390,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         hints: ladder(
           "A bar of 12/8 holds how many eighth notes, and how many beats?",
-          "Each drum string now fills twelve slots. Put the two kick groups side by side in one cycle. The snare pattern can repeat twice.",
+          "Count six hats twice. The second kick lands late in the first group and early in the next. The snare always lands on four.",
           'The hats are `s("hh*12")`. Start the kick line with `[bd ~ ~ ~ ~ bd]` and add a second bracket for the reply, with no angle brackets around the pair.',
         ),
         tests: [
@@ -486,7 +485,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-six-eight-ballad",
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
           "Leave the first three eighths clear of snare. Start your `snare:` line on the fourth eighth in every bar, beat 2 of 6/8. Try a soft echo after it, a kick lifting into the next bar or a tune over the chords.",
@@ -514,13 +513,12 @@ export default defineLesson({
           },
           {
             id: "hats-in-threes",
-            label: "At least four quiet hats: hits whose `.velocity()` times `.gain()` is .4 or less",
+            label: "On the `hats` line, accent just the first and fourth eighths of each bar",
             required: false,
             skills: ["R11"],
-            rule: "velocity-ghosts",
-            track: "hats",
-            on: "any",
-            min: 4,
+            rule: "custom",
+            fn: "grouping-accents",
+            params: { track: "hats", groups: ["3", "3"], minRatio: 1 },
           },
           {
             id: "sway-tempo",

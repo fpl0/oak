@@ -328,6 +328,36 @@ test("a secondary dominant: which bar, what it is, where it leans, and the key's
   expect(problems).toEqual([]);
 });
 
+test("modal spelling explains and isolates the changed pitch only after answering", async ({ page }) => {
+  const problems = watch(page);
+  await seed(page);
+  await prepare(page, { 0: { category: "mixolydian", level: 2 } });
+  await startPractice(page, "fam.key.modal-note");
+  const trial = await trialNo(page, 1, 4);
+  const target = trial.expected.text?.[0] as string;
+  const field = page.getByTestId("drill-runner").getByRole("textbox");
+  await expect(field).toBeFocused({ timeout: 30_000 });
+  const fact = page.getByTestId("trial-fact");
+  await expect(fact).toHaveCount(0);
+  await expect(page.getByTestId("hear-alone")).toHaveCount(0);
+  await field.fill(target === "C" ? "D" : "C");
+  await field.press("Enter");
+  await expect(page.getByTestId("trial-feedback")).toHaveAttribute("data-correct", "false");
+  await expect(fact).toContainText("Mixolydian, the 7th is a half step lower");
+  await expect(fact).toContainText("Changing .scale() takes n(6)");
+  await expect(fact).toContainText(`to ${target.replace("#", "♯").replace("b", "♭")} in bar 2`);
+  await expect(page.getByTestId("hear-alone")).toContainText("The two pitches");
+  await listen(page, "l");
+  await page.getByRole("button", { name: /Try again/ }).click();
+  await expect(field).toBeFocused();
+  await expect(fact).toHaveCount(0);
+  await field.fill(target);
+  await field.press("Enter");
+  await expect(page.getByTestId("trial-feedback")).toHaveAttribute("data-correct", "true");
+  await expect(fact).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test("a mode set: the one changed note, the scale, and the tune in the scale it is compared with", async ({
   page,
 }) => {

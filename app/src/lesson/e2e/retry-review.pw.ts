@@ -75,6 +75,8 @@ test("a predict: the guess locks in, Try again re-opens it as practice; looking 
   await expect(page.getByTestId("predict-outcome")).toBeVisible();
   const s3 = await api<{ attempts: number; practiceNext: boolean }>(page, "GET", "/lessons/U01.L02/steps/S3");
   expect(s3.body).toMatchObject({ attempts: 2, practiceNext: true });
+  // Focus moves on the next animation frame. A fast API round trip can finish before that frame.
+  await expect(page.getByTestId("continue")).toBeFocused();
   // On to the next step, then back: the last guess is on screen with the same row, and the line says that a
   // further guess is practice.
   await page.keyboard.press("Enter");

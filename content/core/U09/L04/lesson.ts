@@ -220,7 +220,7 @@ const FREEZE_STARTER = randomBar(`⟪${RANDOM_LINE}⟫`);
 
 export default defineLesson({
   id: "U09.L04",
-  version: 11,
+  version: 12,
   title: "The Energy Curve",
   objective: "I can draw a build-up with a signal so the chorus lands with more energy than the verse.",
   key: { tonic: "C", mode: "major" },
@@ -702,6 +702,16 @@ export default defineLesson({
           {
             name: "the hats rise in steps instead of a continuous sweep",
             response: { code: MAKE_MINIMAL.replace(RISE, '"<.2 .4 .6 .8>"') },
+            expect: "pass",
+          },
+          {
+            name: "the chords soften as the hats rise",
+            response: {
+              code: MAKE_MINIMAL.replace(
+                'chord("<C Dm F Dm>")',
+                'chord("<C Dm F Dm>").gain(saw.range(.9, .2).slow(4))',
+              ),
+            },
             expect: "pass",
           },
           {

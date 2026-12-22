@@ -34,6 +34,11 @@
 .illustrated-canvas:active {
   cursor: grabbing;
 }
+.illustrated-anatomy > text:first-child {
+  font-family: var(--oak-font-display);
+  font-size: var(--branch-title, 22px);
+  font-weight: 500;
+}
 /* The branch sub-labels show only once the zoom makes them readable (`data-details`, set with the zoom). */
 .illustrated-canvas[data-details="hidden"] .illustrated-anatomy-detail {
   display: none;
@@ -66,10 +71,14 @@
   opacity: 1;
 }
 .illustrated-next {
-  fill: none;
-  stroke: var(--oak-accent-2);
-  stroke-width: 1.5;
-  stroke-dasharray: 3 4;
+  fill: var(--oak-surface);
+  vector-effect: non-scaling-stroke;
+  stroke: var(--oak-accent);
+  stroke-width: 2;
+}
+.illustrated-leaf:focus-visible > .illustrated-next,
+.illustrated-leaf[aria-pressed="true"] > .illustrated-next {
+  stroke: none;
 }
 .illustrated-connections {
   stroke: var(--oak-accent);

@@ -50,6 +50,7 @@ import {
   leanPath,
   leanText,
   meterLine,
+  modalStudy,
   modeLine,
   nearMissOf,
   nearQualityOf,
@@ -632,6 +633,56 @@ describe("modes: the one changed note, and the tune in the scale it is compared 
     expect(line("lydian")).toBe("Lydian: major with a raised 4 (1 2 3 ♯4 5 6 7).");
     expect(line("phrygian")).toBe("Phrygian: natural minor with a lowered 2 (1 ♭2 ♭3 4 5 ♭6 ♭7).");
     expect(line("major")).toBeNull();
+  });
+
+  test("modal spelling isolates exactly the changed attack in Strudel, in both playback orders", async () => {
+    for (const [family, mode, degree, direction, n] of [
+      ["fam.key.modal-note", "mixolydian", "7th", "lower", 6],
+      ["fam.key.modal-note", "dorian", "6th", "higher", 5],
+      ["fam.key.modal-colour", "lydian", "4th", "higher", 3],
+      ["fam.key.modal-colour", "phrygian", "2nd", "lower", 1],
+    ] as const) {
+      const directions = new Set<number>();
+      for (const seed of SEEDS) {
+        const t = trialAt(family, 3, seed, mode);
+        const study = modalStudy(t);
+        const [a, b] = t.expected.text?.map((s) => s.replaceAll("#", "♯").replaceAll("b", "♭")) ?? [];
+        expect(study?.fact).toContain(`the ${degree} is a half step ${direction}`);
+        expect(study?.fact).toContain(`n(${n}) from ${a} in bar 1 to ${b} in bar 2`);
+        expect(aloneLabel(t)).toBe("The two pitches");
+        const pitches = (await midisOf(t.code, 2)).filter((m): m is number => m !== null);
+        const count = pitches.length / 2;
+        const changed = pitches.filter((m, i) => m !== pitches[(i + count) % pitches.length]);
+        expect(changed).toHaveLength(2);
+        expect(study?.plan.events.map((e) => e.value.note)).toEqual(changed);
+        directions.add(Number(changed[1]) - Number(changed[0]));
+      }
+      expect(directions).toEqual(new Set([-1, 1]));
+    }
+    const one = trialAt("fam.key.modal-note", 2, 28, "mixolydian");
+    expect(modalStudy(one)?.fact).toContain("n(6) from E in bar 1 to E♭ in bar 2");
+    expect(modalStudy({ ...one, events: [] })).toBeNull();
+  });
+
+  test("the modal chord isolates its colour note, names its role, then replays bar 2's voicing", () => {
+    for (const [mode, role] of [
+      ["mixolydian", "root"],
+      ["dorian", "third"],
+      ["lydian", "third"],
+      ["phrygian", "root"],
+    ] as const) {
+      for (const seed of SEEDS) {
+        const t = trialAt("fam.har.modal-chord", 4, seed, mode);
+        const study = modalStudy(t);
+        const note = t.expected.text?.[role === "root" ? 0 : 1] as string;
+        expect(study?.fact).toContain(`${note.replaceAll("#", "♯").replaceAll("b", "♭")}, the ${role}`);
+        expect(aloneLabel(t)).toBe("Colour note, then chord");
+        const notes = study?.plan.events.map((e) => e.value.note as number) ?? [];
+        expect(notes.slice(1)).toEqual(chordSlotsOf(t)[1]?.midis);
+        expect(notes.slice(1)).toContain(notes[0] as number);
+        expect(Number(notes[0]) % 12).toBe(tonicPc({ tonic: note, mode: "major" }));
+      }
+    }
   });
 
   test("the near miss is the tune in the other scale, as headless Strudel plays it", async () => {

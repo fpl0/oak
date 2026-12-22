@@ -7,7 +7,7 @@ import { lintOak } from "@oak/grader";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { ChevronLeft, Copy, Lock, NotebookPen, Play, Sparkles, Square } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useContent } from "../lib/content.ts";
 import { lessonTitles } from "../lib/content-model.ts";
 import { formatDate } from "../lib/format.ts";
@@ -33,7 +33,8 @@ import "../workbench/index.ts";
 import { errorWords } from "../lib/error-words.ts";
 import type { PanelId } from "../workbench/panels.ts";
 import { ServicesGate } from "../workbench/ServicesGate.tsx";
-import { Workbench } from "../workbench/Workbench.tsx";
+import { Workbench, type WorkbenchListening } from "../workbench/Workbench.tsx";
+import { BarReading } from "./BarReading.tsx";
 import { FeatureGlimpse } from "./Glimpse.tsx";
 import { glimpseOf } from "./glimpse.ts";
 import { featureDestination, startFromTool, toolClip, toolMaterial, unlockExample } from "./material.ts";
@@ -457,6 +458,8 @@ function LiveExample({
   const { song, demo: example, code: demo, meter, key, bars } = toolMaterial(tool);
   const [editable, setEditable] = useState(demo);
   const [attempt, setAttempt] = useState(() => memoryStart(tool, demo));
+  const listening = useRef<WorkbenchListening>(null);
+  const [heard, setHeard] = useState<string | null>(null);
   const code = memory ? attempt : editable;
   const prompt = memoryPrompt(tool);
   const reference = usePreview();
@@ -503,6 +506,7 @@ function LiveExample({
             onClick={() => {
               reference.stop();
               reference.clearError();
+              setHeard(null);
               setMemory(!memory);
             }}
           >
@@ -561,7 +565,26 @@ function LiveExample({
             meter,
             key,
           }}
-          onChange={memory ? setAttempt : setEditable}
+          listeningRef={listening}
+          onEvaluated={(outcome) => {
+            if (memory) setHeard(outcome.ok ? outcome.code : null);
+          }}
+          {...(memory && heard === code
+            ? {
+                musicHeader: (music) =>
+                  music.model.code === heard ? (
+                    <BarReading music={music} listening={listening} tool={tool.id} />
+                  ) : null,
+              }
+            : {})}
+          onChange={
+            memory
+              ? (next) => {
+                  setHeard(null);
+                  setAttempt(next);
+                }
+              : setEditable
+          }
           onPlaybackChange={(playing) => {
             if (playing) {
               reference.stop();

@@ -12,6 +12,8 @@ import {
   FIRST_NOTES,
   firstLine,
   pianoEnding,
+  rhythmChange,
+  rhythmStart,
   showSlot,
   starterPhrase,
   starterPlan,
@@ -105,6 +107,32 @@ describe("The Studio grows with the musician", () => {
     expect(describeEnding(high, low)).toContain("one octave below the C at 7");
     expect(describeEnding(start, low)).toContain("the original repeats the note and yours rises");
     expect(describeEnding(high, changed)).toContain("yours repeats the note");
+  });
+
+  test("move the note compares the actual pitch and beat in bar four without changing the band", async () => {
+    const source = withEdit(ONBOARDING_LOOP, 0).replace("[0 ~ ~ 2]", "[0 ~ 2 ~]");
+    const start = rhythmStart(source);
+    if (!start) throw Error("missing the opening rhythm");
+    const edit = (value: string) => source.slice(0, start.from) + value + source.slice(start.to);
+    expect(source.slice(start.from, start.to)).toBe("0 ~ ~ ~");
+    expect(rhythmChange(start, source)?.moved).toBe(false);
+    expect(rhythmChange(start, edit("~ ~ ~ ~"))?.text).toContain("no notes");
+    expect(rhythmChange(start, edit("~ ~ 7 ~"))?.text).toContain("pitch changed");
+    expect(rhythmChange(start, edit("0 ~ 0 ~"))?.text).toContain("2 notes");
+    expect(rhythmChange(start, edit("~ ~ 0"))?.text).toContain("four beats");
+    expect(rhythmChange(start, edit("~ [~ 0] ~ ~"))).toBeNull();
+    expect(rhythmChange(start, source.replace("hh*8", "hh*4"))).toBeNull();
+    expect(rhythmStart(edit("0 ~ 0 ~"))).toBeNull();
+    expect(rhythmStart(`${source}.slow(2)`)).toBeNull();
+    for (const [i, cell] of ["~ 0 ~ ~", "~ ~ 0 ~", "~ ~ ~ 0"].entries()) {
+      const code = edit(cell);
+      const result = rhythmChange(start, code);
+      expect(result?.moved).toBe(true);
+      expect(result?.text).toContain(`beat 1 to beat ${i + 2}`);
+      expect(rhythmStart(code)?.beat).toBe(i + 2);
+      const last = (await evalHeadless(code, 4)).events.filter((e) => e.track === "mel" && e.onset >= 3);
+      expect(last.map((e) => [e.onset, e.midi])).toEqual([[3 + (i + 1) / 4, 60]]);
+    }
   });
 
   test("the opening numbers become pitches only after a scale, without changing any timing", async () => {

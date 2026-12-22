@@ -199,3 +199,51 @@ test("own audio: triplets and a compound meter on the grid", async ({ page }) =>
   await expect(page.getByTestId("tempo-card")).toContainText("A bar is 1.00 s.");
   await expect(page.getByTestId("form-strip")).toHaveAttribute("aria-valuemax", "16");
 });
+
+test("a section name survives the previous save arriving while the next name is being typed", async ({
+  page,
+}) => {
+  await seed(page, "own-audio project");
+  const id = await ownProject(page, 12);
+  const path = `/transcriptions/${id}`;
+  const regions = [1, 5, 9].map((bar) => ({
+    id: `form-${bar}`,
+    kind: "section",
+    label: "",
+    startS: (bar - 1) * 2 + 0.5,
+    endS: (bar + 3) * 2 + 0.5,
+  }));
+  expect((await api(page, "PATCH", path, { regions })).status).toBe(200);
+  await page.goto(`/transcribe/${id}`);
+  const names = page.getByTestId("form-name");
+  await expect(names).toHaveCount(3);
+  const name = async (i: number, label: string) => {
+    await names.nth(i).fill(label);
+    await names.nth(i).press("Enter");
+    await expect(page.getByTestId("form-section").nth(i)).toHaveAttribute("data-label", label);
+  };
+  // Hold the first two edits separately. The app queues project changes, so receiving
+  // the second PATCH means it has refetched the snapshot containing only the first.
+  const held: import("@playwright/test").Route[] = [];
+  await page.route(`**${path}`, (route) => {
+    const req = route.request();
+    if (held.length < 2 && req.method() === "PATCH" && req.postDataJSON().regions) {
+      held.push(route);
+      return;
+    }
+    return route.continue();
+  });
+  await name(0, "Intro");
+  await expect.poll(() => held.length).toBe(1);
+  await name(1, "Verse");
+  await held[0]?.continue();
+  await expect.poll(() => held.length).toBe(2);
+  await name(2, "Chorus");
+  await held[1]?.continue();
+  const labels = ["Intro", "Verse", "Chorus"];
+  await expect
+    .poll(async () => (await api<{ regions: Region[] }>(page, "GET", path)).body.regions.map((r) => r.label))
+    .toEqual(labels);
+  await page.reload();
+  for (const [i, label] of labels.entries()) await expect(names.nth(i)).toHaveValue(label);
+});

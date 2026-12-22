@@ -6,7 +6,17 @@
 import type { ChordQuality, Diagnostic, KeySpec, NEvent, Rat, RubricRule } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
 import type { ChordId } from "@oak/theory";
-import { barPosition, inversionOf, METERS, readChord, spellMidi, toLeadSheet, triadCore } from "@oak/theory";
+import {
+  barPosition,
+  diatonicChords,
+  inversionOf,
+  METERS,
+  readChord,
+  scalePcs,
+  spellMidi,
+  toLeadSheet,
+  triadCore,
+} from "@oak/theory";
 import type { ChordSlot } from "../analyze/chords.ts";
 import { chordSlots, seventhFamily } from "../analyze/chords.ts";
 import { locAt, mod12, pitched } from "../analyze/events.ts";
@@ -147,7 +157,36 @@ export const chordQualitiesRule = (
       value = Math.min(value, ok.length / chords.length);
     }
   }
-  if (!r.contains && !r.anyOf && !r.subsetOf) {
+  if (r.diatonic) {
+    // A D7 and a G7 share a quality. Only G7 is built from the notes of C major.
+    // Match the stack independent of its bass so inversions count too.
+    const key = r.diatonic;
+    const pcs = new Set<number>(scalePcs(key));
+    if (pcs.size !== 7)
+      return { ok: false, value: 0, target, detail: "Choose a seven-note key for diatonic chords" };
+    const allowed = diatonicChords(key, depth === "seventh");
+    const outside = chords.filter(
+      ({ chord, slot }) =>
+        !chord ||
+        !slot.midis.length ||
+        slot.midis.some((m) => !pcs.has(mod12(m))) ||
+        !allowed.some((c) => c.rootPc === chord.rootPc && c.quality === chord.quality),
+    );
+    const first = outside[0];
+    if (first) {
+      const name = first.chord && first.slot.midis.length ? chordWords(first.chord) : "the notes";
+      const options = allowed.filter(
+        (c) => c.rootPc === first.chord?.rootPc || c.quality === first.chord?.quality,
+      );
+      const choices = (options.length ? options : allowed).map(toLeadSheet).join(", ");
+      problems.push(
+        `in bar ${barOf(first.slot.span[0], ctx)}, check ${name}. In ${key.tonic} ${key.mode}, try ${choices}`,
+      );
+      where = at(first);
+      value = Math.min(value, 1 - outside.length / chords.length);
+    }
+  }
+  if (!r.contains && !r.anyOf && !r.subsetOf && (!r.diatonic || r.min !== undefined)) {
     const min = r.min ?? 1;
     if (triads.length < min) {
       problems.push(`${plural(triads.length, "triad")}; at least ${min}`);
@@ -159,7 +198,7 @@ export const chordQualitiesRule = (
         where = at(notStacked);
       }
     }
-    value = Math.min(1, triads.length / min);
+    value = Math.min(value, triads.length / min);
   }
   const ok = problems.length === 0;
   return {

@@ -844,7 +844,9 @@ matcher: { m: "all", of: [
 // (rhythm.displaced), `.swingBy("1/3", 4)` (code.swing-fraction-string)
 ```
 
-Its S6 asks for the hi-hat on 2 and 4 with `onsets` (`contains` 2 and 4, `excludes` 1 and 3, `perBar`), so hats on every beat, on 1 and 3, or silent at `.gain(0)` all fail; its Make requires `swing` on the ride (`drums: ["ride"]`).
+S6 calls for the closed hat alone on 2 and 4 in every bar. Its `onsets` rule uses `drum: "hatClosed"`, `equals` at 1/4 and 3/4 of the cycle and `perBar`. A snare in those positions, an extra hat between beats or a silent sample fails. The Make uses `swing` with `drums: ["ride"]` and `skipBeats: [2, 4]`. Check the ratio on each of the two short hits in every bar. Eight swung eighths give a good ratio but miss the ride pattern.
+
+R3.L01 uses `onsets.equals` for the three tresillo starts and `optional` for a pickup on the last eighth. With `perBar`, `downbeatPcs: [0, 7]` checks C and G on successive downbeats while leaving the bass player free to choose other pitches between them.
 
 ### 20.3 New shapes and rules
 

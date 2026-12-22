@@ -18,6 +18,7 @@ import type { AnswerFeedback, AnswerSpec, AnswerValue, PartMark } from "../answe
 import { STEP_HINT } from "../drills/step-hearing.ts";
 import { hitDescription, plainBeats, spellingCue, summaryText, whereText } from "../workbench/feedback.ts";
 import { isWaveChoice } from "./ear-after.ts";
+import { listeningRetry } from "./listening-retry.ts";
 import { revealBlanks } from "./model.ts";
 
 /** Catalog text with the exercise's overrides; the result's own message, then the ID, as fallbacks. */
@@ -145,6 +146,7 @@ export interface AnswerShape {
   /** `tapped` (Wave 5): taps along with a groove; each finding names its own note, so no "Answer n" in front. */
   kind: "code" | "notes" | "answer" | "questions" | "sung" | "tapped" | "order";
   listen?: boolean;
+  listeningSkill?: string;
   comparePitch?: boolean;
   compareStepSize?: boolean;
   compareTriad?: boolean;
@@ -251,6 +253,7 @@ export function shapeOf(ex: Exercise | undefined): AnswerShape {
   return {
     kind: "answer",
     listen: heard,
+    ...(heard && ex.kind === "identify" && ex.skills?.[0] ? { listeningSkill: ex.skills[0].skill } : {}),
     ...(typeof slots === "number" && slots > 1 ? { slotted: true } : {}),
     ...(byBar && typeof slots === "number" && slots > 1 ? { slotNoun: "bar" as const } : {}),
   };
@@ -461,7 +464,8 @@ export function summaryOf(
     if (shape.comparePitch)
       return "Hum the first note as you listen again. To match the second, does your voice move up, move down or stay still?";
     return shape.listen
-      ? "Listen again. Can you sing or tap what you heard before you choose?"
+      ? (listeningRetry(shape.listeningSkill) ??
+          "Listen again. Can you sing or tap what you heard before you choose?")
       : "Check the question again. What would you change about your answer?";
   }
   // A code step whose one finding is about the code, not the notes ("Nothing changed yet. Edit the highlighted

@@ -895,7 +895,7 @@ export const U03: UnitSpec = {
     {
       id: "U03.L09",
       author: "U03c",
-      idea: "A tune is a line of degrees that moves by step or by leap; written that way it can be sung from the page, and `.legato()` joins its notes.",
+      idea: "I can sing a line of degrees, hear its steps and leaps, join its notes with `.legato()` and change their loudness with `.gain()`.",
       hook: {
         hear: "Ode to Joy as degrees, notes joined, no Band: the tune from U02.L08 in its new spelling.",
         code: `${T(92)}mel: n("<[2 2 3 4] [4 3 2 1] [0 0 1 2] [2 1 1@2]>").scale("C4:major").s("piano").legato(.9)`,
@@ -904,7 +904,7 @@ export const U03: UnitSpec = {
       meter: "4/4",
       bpm: 92,
       canDo: ["cd.sing.sight"],
-      uses: [...DEGREE_TOOLS, "tb.n.range", "tb.mini.range", "tb.legato"],
+      uses: [...DEGREE_TOOLS, "tb.n.range", "tb.mini.range", "tb.legato", "tb.gain"],
       steps: [
         {
           kind: "listen",
@@ -946,11 +946,30 @@ export const U03: UnitSpec = {
           what: 'Sight-sing a new two-bar line from the staff, eight quarter notes with one small leap. Keep it out of the listening examples. The chords set home first (`mode: "sight"`, stimulus `showStaff: true`, `labels: "syllables"`, `octave: "global"`). Seeds `fam.mel.sight`.',
         },
         {
+          id: "S7",
+          kind: "compare",
+          exercise: "identify",
+          answer: ["choice"],
+          minutes: 0.5,
+          what: "Both cards play sol fa mi re on piano. Identify the crescendo while pitch falls.",
+          term: ["term.crescendo", "term.diminuendo"],
+        },
+        {
+          id: "S8",
+          kind: "modify",
+          exercise: "code-modify",
+          answer: ["code"],
+          minutes: 1.25,
+          graded: true,
+          what: "Give do re mi sol a diminuendo. The four gains must fall at each attack and finish at half the first gain or less.",
+        },
+        {
+          id: "S6",
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.5,
-          what: "A four-bar tune by numbers, mostly steps.",
+          what: "Write a four-bar tune by numbers, mostly steps. Try a different gain in each bar.",
         },
       ],
       wrapAt: 4,
@@ -1004,6 +1023,7 @@ export const U03: UnitSpec = {
         "Saints with the rest dropped: `melody.missing-note` / `rhythm` displaced onsets",
         "Saints written as degrees, not `n`: `melody.wrong-degree` per note (override with numbers before U03.L08 is no longer needed here)",
         "`.legato` left out: the durations differ (pin the code `--verbose` prints)",
+        "A gain pattern with two equal values, a late accent or a missing note fails `rubric.unmet`.",
         "the Make starter (an arpeggio): `rubric.unmet`",
       ],
       connects: {

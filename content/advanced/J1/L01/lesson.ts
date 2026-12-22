@@ -10,7 +10,7 @@
 //
 // The corrections-pass standard (AUTHORING §20.3), shown on both graded steps:
 // - every required rule checks what is HEARD: the ride's skip notes must really swing (`swung-offbeats`), the
-//   hi-hat must sound on 2 and 4 and NOT on 1 and 3 (`onsets` with `excludes`; a silent line has no onsets);
+//   hi-hat must sound on 2 and 4 and NOT on 1 and 3 (`onsets` with `equals`; a silent line has no onsets);
 // - each graded step pins at least one WRONG answer that uses the right function (`.swingBy(1/3, 8)`, which
 //   leaves eighths even; `.swingBy(0, 4)`; the right places at `.gain(0)`), and at least three OTHER right
 //   answers (the short form `.swing(4)`, the pattern written as eighths, the swing written on the triplet grid,
@@ -81,18 +81,15 @@ const SKIPS_SWING: RubricRule = {
 /** The hi-hat closes on 2 and 4 in every bar, and never on 1 or 3. */
 const TWO_AND_FOUR: RubricRule = {
   id: "two-and-four",
-  label: "The hi-hat plays on beats 2 and 4 of every bar, and not on 1 or 3",
+  label: "The closed hi-hat plays only on beats 2 and 4 of every bar",
   required: true,
   skills: ["R13"],
   rule: "onsets",
   track: "hats",
-  contains: [
+  drum: "hatClosed",
+  equals: [
     [1, 4],
     [3, 4],
-  ],
-  excludes: [
-    [0, 1],
-    [1, 2],
   ],
   perBar: true,
 };
@@ -106,7 +103,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J1.L01",
-  version: 5,
+  version: 6,
   title: "Swing Feel & the Ride",
   objective:
     "I can play a swing ride pattern with the hi-hat on 2 and 4, and make a jazz rhythm section swing.",
@@ -384,10 +381,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "hats-two-and-four",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Write the empty hi-hat line so it plays on beats 2 and 4 of every bar and rests on beats 1 and 3. Keep the other lines as they are.",
+          "Play the closed hi-hat on beats 2 and 4 only, in every bar. Keep the other lines as they are.",
         skills: [{ skill: "R13", w: 1 }],
         swing: SWUNG,
         code: { starter: HATS_STARTER },
@@ -432,6 +429,12 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
+          ...["~ sd ~ sd", "~ [hh hh] ~ hh"].map((pattern) => ({
+            name: `check the sound and spacing of ${pattern}`,
+            response: { code: hatsAnswer(hats(pattern)) },
+            expect: "fail" as const,
+            feedback: ["rubric.unmet" as const],
+          })),
           {
             name: "the right places, silent: .gain(0)",
             response: { code: hatsAnswer(hats("~ hh ~ hh", ".gain(0)")) },
@@ -454,11 +457,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-swing-pocket",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Swing pocket",
         prompt:
-          "Make the drums swing. Required: the ride cymbal (`rd`) plays the ride pattern, swung long-short. Also on the checklist: the hi-hat on beats 2 and 4 only, and a tempo of 110 to 180. For more, add a soft kick on every beat, a ghost-note snare or a vibes line on `.scale()`.",
+          "Play the ride cymbal (`rd`) on every beat. Add one short, swung hit inside beats 2 and 4 only, six hits per bar. Try a closed hi-hat on 2 and 4 at 110 to 180 BPM. For a variation, add a soft kick or a vibes line.",
         skills: [{ skill: "R13", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -467,12 +470,13 @@ export default defineLesson({
         rubric: [
           {
             id: "ride-swings",
-            label: "The ride cymbal swings: its pairs of hits are long-short, not even",
+            label: "Six ride hits per bar, one on each beat plus a late hit inside beats 2 and 4",
             required: true,
             skills: ["R13"],
             rule: "swing",
             track: ["drums", "@drums"],
             drums: ["ride"],
+            skipBeats: [2, 4],
             subdivision: 8,
             ratio: [1.45, 2.4],
           },
@@ -529,6 +533,12 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
+          ...["rd*8", "[rd rd] rd [rd rd] rd", "<[rd [rd rd] rd [rd rd]] [rd rd rd rd]>"].map((pattern) => ({
+            name: `swing with the wrong ride pattern ${pattern}`,
+            response: { code: code(ride(pattern), HATS) },
+            expect: "fail" as const,
+            feedback: ["rubric.unmet" as const],
+          })),
           {
             name: "eighths on the ride, straight",
             response: { code: code(ride("rd*8", ""), HATS) },

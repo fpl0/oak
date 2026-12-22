@@ -15,6 +15,7 @@ const LEAD = [
   "tb.n.range",
   "tb.scale",
   "scale.minor",
+  "tb.orbit",
   "tb.s.pitched",
   "snd.wave.sawtooth",
 ];
@@ -50,6 +51,7 @@ const BREAKDOWN = [
   "tb.mini.hold",
   "tb.scale",
   "scale.minor",
+  "tb.orbit",
   "tb.s.pitched",
   "snd.wave.sawtooth",
   "tb.delay",
@@ -57,20 +59,9 @@ const BREAKDOWN = [
   ...BASS_TOP_KICK,
 ];
 
-const UNCAT_LEAD = ["register", "rlpf", "trans", "o", "acidenv", "slider", "_pianoroll"];
+const UNCAT_LEAD = ["register", "rlpf", "trans", "acidenv", "slider", "_pianoroll"];
 const UNCAT_KICK = ["duck", "duckattack", "_scope"];
-const UNCAT_FULL = [
-  "register",
-  "rlpf",
-  "trans",
-  "o",
-  "acidenv",
-  "slider",
-  "fmwave",
-  "_pianoroll",
-  "att",
-  ...UNCAT_KICK,
-];
+const UNCAT_FULL = ["register", "rlpf", "trans", "acidenv", "slider", "fmwave", "_pianoroll", ...UNCAT_KICK];
 
 /** Lines 1–2 never scroll into view, and three of her sounds live only on her machine: said once per step. */
 const HIDDEN_START =
@@ -305,6 +296,7 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
         "tb.mini.hold",
         "tb.scale",
         "scale.minor",
+        "tb.orbit",
         "tb.s.pitched",
         "snd.wave.sawtooth",
         "tb.delay",
@@ -317,6 +309,7 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
         "tb.s",
         "snd.noise",
         "tb.mini.replicate",
+        "tb.adsr",
         "snd.drum.cp",
         "tb.bank",
         "snd.oak909",
@@ -350,6 +343,7 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
         "tb.add",
         "tb.scale",
         "scale.minor",
+        "tb.orbit",
         "tb.s.pitched",
         "snd.wave.sawtooth",
         "tb.delay",
@@ -361,6 +355,7 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
         "tb.s",
         "snd.noise",
         "tb.mini.replicate",
+        "tb.adsr",
         "snd.drum.cp",
         "tb.bank",
         "snd.oak909",

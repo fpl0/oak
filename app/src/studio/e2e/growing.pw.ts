@@ -220,6 +220,49 @@ for (const originId of ["U00.L01", "U00.L02"] as const) {
   });
 }
 
+test("move the note in bar four and hear both rhythms before saving", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const id = await createSketch(page, "Sketch 001", ONBOARDING_LOOP, {
+    bpm: 92,
+    originKind: "lesson-make",
+    originId: "U00.L01",
+    key: { tonic: "C", mode: "major" },
+  });
+  await openSketch(page, id);
+  const guide = page.getByTestId("first-notes");
+  await guide.getByRole("button", { name: "Select last note" }).click();
+  await page.keyboard.insertText("7");
+  await hear(page);
+  await page.getByTestId("play-toggle").click();
+  await guide.getByRole("button", { name: "Move the note" }).click();
+  const task = page.getByRole("region", { name: "Move the note" });
+  await expect(task).toContainText("7 on beat 1");
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("7 ~ ~ ~");
+  await page.keyboard.insertText("~ ~ 0 ~");
+  await expect(task).toContainText("pitch changed");
+  await task.getByRole("button", { name: "Select bar 4" }).click();
+  await page.keyboard.insertText("~ ~ 7 ~");
+  await expect(task).toContainText("beat 1 to beat 3");
+  await task.getByRole("button", { name: "Hear before" }).click();
+  expect(await rms(page, 1100)).toBeGreaterThan(0.001);
+  await task.getByRole("button", { name: "Hear mine" }).click();
+  expect(await rms(page, 1700)).toBeGreaterThan(0.001);
+  await page.screenshot({ path: info.outputPath("move-note.png") });
+  await task.getByRole("button", { name: "Stop mine" }).click();
+  await expect(page.getByTestId("save-state")).not.toContainText("Saved v3");
+  await task.getByRole("button", { name: "Restore rhythm" }).click();
+  await expect(page.locator(".cm-content")).toContainText("[7 ~ ~ ~]");
+  await task.getByRole("button", { name: "Select bar 4" }).click();
+  await page.keyboard.insertText("~ ~ ~ 7");
+  await hear(page);
+  await page.getByTestId("play-toggle").click();
+  await task.getByRole("button", { name: "Finish" }).click();
+  await expect(guide).toBeVisible();
+  await expect(page.getByTestId("save-state")).toContainText("Saved v3");
+  await page.reload();
+  await expect(page.locator(".cm-content")).toContainText("[~ ~ ~ 7]", { timeout: 30000 });
+});
+
 test("a bridge can change the harmony without changing the rhythm or instrumentation", async ({ page }) => {
   const id = await createSketch(
     page,

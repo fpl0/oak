@@ -23,6 +23,17 @@ const props = (o: Partial<TransportBarProps> = {}): TransportBarProps =>
   }) as TransportBarProps;
 
 describe("the minimal transport (onboarding's first loop)", () => {
+  test("the beginner count mirrors the meter without adding a metronome or changing pickups", () => {
+    const render = (o: Partial<TransportBarProps>) =>
+      renderToStaticMarkup(<TransportBar {...props({ minimal: true, playText: true, ...o })} />);
+    expect(render({})).toContain("Bar 1 · Beat 1 of 4");
+    expect(render({})).toContain("<i>1</i><i>2</i><i>3</i><i>4</i>");
+    expect(render({ meter: METERS["6/8"] })).toContain("<i>1</i><i>2</i></span>");
+    expect(render({})).not.toContain("metronome-toggle");
+    for (const other of [{ pickup: true }, { minimal: false }, { playText: false }])
+      expect(render(other)).not.toContain('data-testid="count-along"');
+  });
+
   test("keeps play, the bar counter and the mute chips; leaves out tempo, key, practice, solo and the badge", () => {
     const full = renderToStaticMarkup(<TransportBar {...props()} />);
     const min = renderToStaticMarkup(<TransportBar {...props({ minimal: true })} />);

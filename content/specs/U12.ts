@@ -505,11 +505,11 @@ export const U12: UnitSpec = {
           "Write a four- or eight-bar loop from the seventh chords of C major, by name: walk by step like the hook, or jump. Use at least one of each family the key has plenty of: a major seventh, a minor seventh and the dominant seventh on G. Add a bass on the roots and a tune.",
         required: {
           rule: "chord-qualities",
-          label: "A major seventh, a minor seventh and a dominant seventh chord in your loop",
-          why: '`chord-qualities` with `contains: ["maj7", "m7", "7"]` and `depth: "seventh"`: the starter is `<C^7 C^7 C^7 C^7>`.',
+          label: "Only seventh chords of C major, including a major seventh, a minor seventh and G7",
+          why: "The diatonic check compares each stack with the seventh chords built from C major. D7 has the same quality as G7, but its F♯ is outside the key.",
         },
         suggestions: [
-          'every chord note belongs to C major (`in-key`, `tracks: ["chords"]`, `minRatio: 1`): a C7 or a D7 would break it',
+          'every melody note belongs to C major (`in-key`, `tracks: ["mel"]`, `minRatio: 1`)',
           'the dominant seventh goes home (`contains-rn` `["V7"]`, `mustResolve`)',
           "a tune whose strong beats are chord notes (`chord-tones-strong`)",
         ],

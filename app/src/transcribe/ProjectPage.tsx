@@ -727,37 +727,35 @@ export function ProjectPage({
   const tooLongForSpectrogram =
     load.kind === "ready" && load.buffer !== null && load.buffer.duration > SPECTROGRAM_MAX_SEC;
   const spectrogram = spectrogramOn && !tooLongForSpectrogram;
-  const sections: Section[] = project.regions
+  // Form edits and named loops write the same list. Each queued edit must include
+  // the latest labels, even if an earlier save has just refetched the project.
+  const [regionDraft, setRegionDraft] = useState<typeof project.regions | null>(null);
+  const regions = regionDraft ?? project.regions;
+  const sections: Section[] = regions
     .filter((r) => r.kind === "section")
     .map((r) => ({ id: r.id, label: r.label, startS: r.startS, endS: r.endS }));
-  const saveRegions = (next: typeof project.regions, onError?: () => void) =>
-    patch.mutate(
-      { params: { id }, body: { regions: next } },
-      {
-        onError: (e) => {
-          onError?.();
-          toast.error("Couldn't save the sections", e.message);
-        },
-      },
-    );
+  const saveRegions = async (next: typeof project.regions) => {
+    setRegionDraft(next);
+    try {
+      await patch.mutateAsync({ params: { id }, body: { regions: next } });
+    } catch (e) {
+      toast.error("Couldn't save the sections", e instanceof Error ? e.message : undefined);
+    } finally {
+      setRegionDraft((current) => (current === next ? null : current));
+    }
+  };
 
   // Own audio (L7): the recording's form on a strip under the waveform, kept as the project's sections.
-  const [ownDraft, setOwnDraft] = useState<FormMap | null>(null);
-  const savedOwnMap = useMemo(
+  const ownMap = useMemo(
     () =>
       ownClock && ownBars > 0
-        ? (formMapOfRegions(project.regions, ownClock, ownBars) ?? emptyFormMap(ownBars))
+        ? (formMapOfRegions(regions, ownClock, ownBars) ?? emptyFormMap(ownBars))
         : null,
-    [project.regions, ownClock?.firstBarS, ownClock?.barSec, ownBars],
+    [regions, ownClock?.firstBarS, ownClock?.barSec, ownBars],
   );
-  useEffect(() => setOwnDraft(null), [savedOwnMap]);
-  const ownMap = ownDraft ?? savedOwnMap;
   const saveOwnMap = (m: FormMap) => {
     if (!ownClock) return;
-    setOwnDraft(m);
-    saveRegions(withFormRegions(project.regions, m, ownClock), () =>
-      setOwnDraft((cur) => (cur === m ? null : cur)),
-    );
+    void saveRegions(withFormRegions(regions, m, ownClock));
   };
   const ownMapped = ownMap !== null && (ownMap.cuts.length > 1 || Boolean(ownMap.labels[0]));
   const [formCursor, setFormCursor] = useState(1);
@@ -2269,8 +2267,8 @@ export function ProjectPage({
                   loop={state?.loop ?? null}
                   onAdd={(label) => {
                     if (!state?.loop) return;
-                    saveRegions([
-                      ...project.regions,
+                    void saveRegions([
+                      ...regions,
                       {
                         id: `s${Date.now().toString(36)}`,
                         label,
@@ -2280,7 +2278,7 @@ export function ProjectPage({
                       },
                     ]);
                   }}
-                  onRemove={(sid) => saveRegions(project.regions.filter((r) => r.id !== sid))}
+                  onRemove={(sid) => void saveRegions(regions.filter((r) => r.id !== sid))}
                   onLoop={(s) => transport?.setLoop({ startS: s.startS, endS: s.endS })}
                 />
                 <ChecklistCard

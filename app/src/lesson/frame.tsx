@@ -124,7 +124,7 @@ export interface StepHost {
   /** The step's prose (MDX) and the host's footer and banners. */
   prose: ReactNode;
   /** The footer: hints, Ask Claude and Continue, with the renderer's own actions placed before Continue. */
-  renderFooter(actions: ReactNode): ReactNode;
+  renderFooter(actions: ReactNode, listeningTip?: string): ReactNode;
   banner: ReactNode;
 }
 
@@ -199,6 +199,8 @@ export interface StepLayoutProps {
   actions?: ReactNode;
   /** Hide the exercise prompt (when the renderer shows it itself). */
   hidePrompt?: boolean;
+  /** The listening equivalent of a sung task has its own local help. */
+  listeningTip?: string | undefined;
   /** The prompt and the answer above the prose (the Make: the checklist matters more than the recap). */
   answerFirst?: boolean;
   /** After the first Check, Play can grade a revised code answer. */
@@ -212,6 +214,7 @@ export function StepLayout({
   answer,
   actions,
   hidePrompt,
+  listeningTip,
   answerFirst,
   questions,
   recheckOnEdit,
@@ -285,7 +288,7 @@ export function StepLayout({
   const kindLabel =
     h.mode === "checkpoint"
       ? "Checkpoint"
-      : h.step.kind === "sing" && h.voice.quiet
+      : listeningTip || (h.step.kind === "sing" && h.voice.quiet)
         ? "Listen"
         : STEP_KIND_LABEL[h.step.kind];
   const wide = stage !== undefined && stage !== null;
@@ -318,7 +321,7 @@ export function StepLayout({
               <span className="font-semibold tracking-wider text-accent uppercase">{kindLabel}</span>
               <span className="text-text-3">·</span>
               {h.mode === "checkpoint" ? "Item" : "Step"} {h.index + 1} of {h.total}
-              {h.step.graded ? <span className="ml-auto text-text-3">Graded</span> : null}
+              {h.step.graded && !listeningTip ? <span className="ml-auto text-text-3">Graded</span> : null}
               {h.reviewControls}
             </p>
             <h2
@@ -395,7 +398,7 @@ export function StepLayout({
               )}
             </div>
           )}
-          {h.renderFooter(actions ?? null)}
+          {h.renderFooter(actions ?? null, listeningTip)}
         </footer>
         {wide ? (
           <section

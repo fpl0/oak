@@ -6,8 +6,8 @@
 //
 // Every test starts from a named dev seed on the real server (wave4.md §6): "after U06.L10" (U05 and U06 through
 // L10 done: the stage D families open at the levels the course gives them, the chord lenses unlocked) and, for the
-// hub, "C2 released" (families graduated into Mixed harmony, melodic dictation below its mastery level in mixed
-// practice). Nothing is patched: what the page shows is the server's.
+// hub, "C2 released" with explicit levels and graduations for the three cards under test.
+// The server supplies the actual composite membership and the page renders its count.
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import type { DrillTrialRecord, Trial } from "@oak/api";
@@ -418,14 +418,24 @@ test("the Practice hub shows stage D honestly: levels, mixed practice and its co
   page,
 }) => {
   await seed(page, "C2 released");
-  // Where cadence stands after the seed is the seeded learner's own practice (since Oak 2.0 W2's longer core, 79% at
-  // level 2); the card under test is the one at its highest open level, so the family is put there, as the seed's
-  // own `setFamilyLevel` would.
+  // The simulated reviews up to C2 don't guarantee a particular graduation.
+  // Exercise both sides of the mastery threshold on the real Practice page.
   const db = new DatabaseSync(`${stack.dataDir}/oak.db`);
   try {
     db.prepare("UPDATE family_state SET level = 3, promo_day = NULL WHERE family_id = ?").run(
       "fam.har.cadence",
     );
+    const graduate = db.prepare(
+      "UPDATE family_state SET level = ?, promo_day = NULL, composite_id = ?, graduated_at = updated_at WHERE family_id = ?",
+    );
+    const suspend = db.prepare("UPDATE srs_cards SET status = 'graduated' WHERE card_id = ?");
+    for (const [family, level, mix] of [
+      ["fam.chd.quality-triad", 4, "fam.mix.harmony"],
+      ["fam.mel.dictation", 3, "fam.mix.pitch"],
+    ] as const) {
+      expect(graduate.run(level, mix, family).changes).toBe(1);
+      expect(suspend.run(family).changes).toBe(1);
+    }
   } finally {
     db.close();
   }

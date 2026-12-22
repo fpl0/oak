@@ -24,6 +24,7 @@ import U04L01 from "../core/U04/L01/lesson.ts";
 import U04L02 from "../core/U04/L02/lesson.ts";
 import U04L03 from "../core/U04/L03/lesson.ts";
 import U04L04 from "../core/U04/L04/lesson.ts";
+import { termById } from "../terms.ts";
 
 setDefaultTimeout(60_000);
 
@@ -259,6 +260,30 @@ describe("degree = n + 1, everywhere it is claimed", () => {
   test("U03.L09: the Saints is (rest) 1 3 4 | 5, twice", async () => {
     const r = refOf(exOf(U03L09, "saints-by-number"));
     expect(await midis(r.code, r.bars)).toEqual([1, 3, 4, 5, 1, 3, 4, 5].map((d) => degMidi(60, d)));
+  });
+
+  test("U03.L09: only the levels change in the two cards and the glossary, then the learner reverses the contour", async () => {
+    const e = exOf(U03L09, "lower-and-louder");
+    if (e.kind !== "identify" || e.answer.ui !== "choice") throw Error("missing comparison");
+    expect(e.answer.options.map((o) => o.label)).toEqual(["Card A", "Card B"]);
+    for (const card of e.answer.options) {
+      if (!card.audio || card.audioBars !== 1) throw Error(card.id);
+      const louder = e.correct.choice?.includes(card.id);
+      const term = termById.get(louder ? "term.crescendo" : "term.diminuendo");
+      if (!term) throw Error("missing glossary entry");
+      for (const code of [card.audio, term.example]) {
+        const { events, cps } = await evalHeadless(code, 1);
+        expect(cps).toBeCloseTo(92 / 240);
+        expect(events.map((n) => [n.s, n.midi, n.onset, rat(n.end)])).toEqual(
+          [67, 65, 64, 62].map((midi, i) => ["piano", midi, i / 4, (i + 1) / 4]),
+        );
+        expect(events.map((n) => n.value.gain)).toEqual(louder ? [0.2, 0.4, 0.6, 0.9] : [0.9, 0.6, 0.4, 0.2]);
+      }
+    }
+    const r = refOf(exOf(U03L09, "higher-and-softer"));
+    const { events } = await evalHeadless(r.code, r.bars);
+    expect(events.map((n) => n.midi)).toEqual([60, 62, 64, 67]);
+    expect(events.map((n) => n.value.gain)).toEqual([0.9, 0.6, 0.4, 0.2]);
   });
 
   test("U03.L09: the first sight read is a fresh, singable phrase and the staff matches the targets", async () => {

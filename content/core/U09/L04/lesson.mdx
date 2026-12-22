@@ -27,7 +27,7 @@ Keep the hats at sixteen hits a bar. Make that steady rhythm grow in volume.
 
 <Editor exercise="make-the-hats-rise" />
 
-<OnPass>`saw.range(.2, .9).slow(4)` stretches one rise over four bars. Inside `.gain()` it changes the level of each hit. The rhythm stays put.</OnPass>
+<OnPass>`saw.range(.2, .9).slow(4)` stretches one rise over four bars. Inside `.gain()` it changes the level of each hit. Remember the four piano notes getting louder in Tunes by Number? Here a single signal shapes all 64 hits.</OnPass>
 </Step>
 
 <Step id="S5">
@@ -63,9 +63,11 @@ Keep the first bar by writing its notes down. Remember that degree 1 starts at `
 </Step>
 
 <Step id="S7">
-Your band plays kick and snare. Tap the rhythm you want in the chorus and work backwards. Which part could grow across the build to prepare that rhythm? Listen from bar 4 all the way through bar 9.
+The first two drum lines give you a kick and snare. Tap the rhythm you want in the chorus and work backwards. Which part could grow across the build to prepare that rhythm? Listen from bar 4 all the way through bar 9.
 
 <Make exercise="make-the-chorus-land" />
+
+Try a second version. Let the hats grow louder while another part gets softer with `.gain(saw.range(.9, .2).slow(4))` on its four-bar build. Can you hear the hats take over before the chorus? Keep the entrance you prefer.
 
 <CanDo id="cd.compose.energy" />
 

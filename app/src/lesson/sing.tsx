@@ -378,6 +378,15 @@ export function SingRenderer(props: ExerciseRendererProps) {
       <StepLayout
         {...(visualStage ? { stage: visualStage } : {})}
         hidePrompt
+        listeningTip={
+          pitch !== undefined
+            ? "Hold your hand level through the silence. When the second note starts, move your hand up or down with the sound, or keep it still."
+            : ex.mode === "sight"
+              ? "Find the first note on the staff. Follow the line one move at a time. Does it repeat, step to a neighbour or skip a note?"
+              : fallback.kind === "identify"
+                ? "Keep the home note in mind. Find the first degree, then follow each move up, down or back to the same note."
+                : "Remember the first note. Imagine the phrase at the same speed, then replay it and compare the ending."
+        }
         answer={
           <>
             {chip}
@@ -422,6 +431,12 @@ export function SingRenderer(props: ExerciseRendererProps) {
   return (
     <StepLayout
       {...(visualStage ? { stage: visualStage } : {})}
+      hidePrompt={localQuiet}
+      listeningTip={
+        localQuiet
+          ? "Picture the first note. Trace the shape of the phrase with a finger, then imagine the same sounds in silence."
+          : undefined
+      }
       answer={
         <>
           {visualStage ? null : <StimulusView ex={ex} />}

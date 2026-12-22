@@ -2,7 +2,14 @@
 // unlocked, the condition that unlocks the rest (the session, START rows, the voicing gate, alternative
 // sites), which lessons use a tool (read from the generated examples by the one lint), and the small things
 // the tool page needs (the demo's meter and tempo). No DOM: tested in model.test.ts.
-import type { LintResult, MeterId, ToolEntry, UnlockableId } from "@oak/content-kit";
+import {
+  type KeySpec,
+  type LintResult,
+  type MeterId,
+  SCALE_MODES,
+  type ToolEntry,
+  type UnlockableId,
+} from "@oak/content-kit";
 import { shownConcept, shownToolLabel, shownToolMeaning } from "./label.ts";
 
 /** Kind order on the page: code first, then what it plays, then the app's own features. */
@@ -321,10 +328,11 @@ export function demoBars(code: string): number {
 }
 
 /** The demo's own key from its first `.scale("D4:major")`, for degree labels. */
-export function demoKey(code: string): { tonic: string; mode: string } | null {
-  const m = /\.scale\(\s*"([A-G][#b]?)-?\d?:([a-z:]+)/.exec(code);
-  if (!m) return null;
-  return { tonic: m[1] as string, mode: (m[2] as string).replace(/:/g, " ") };
+export function demoKey(code: string): KeySpec | null {
+  const match = /\.scale\(\s*["']([a-g])([#b]?)(?:-?\d+)?:([a-z: ]+)["']/i.exec(code);
+  if (!match?.[1] || !match[3]) return null;
+  const mode = SCALE_MODES.find((name) => name === match[3]?.toLowerCase().replace(/:/g, " "));
+  return mode ? { tonic: match[1].toUpperCase() + match[2], mode } : null;
 }
 
 /** A title for a sketch started from a tool page. */
@@ -358,7 +366,7 @@ export function toolSketchBody(tool: Pick<ToolEntry, "code">, code: string, mete
     code,
     bpm: null,
     meter: meter ?? demoMeter(code),
-    key: demoKey(code) as { tonic: string; mode: "major" } | null,
+    key: demoKey(code),
     analysis: null,
     note: `From the toolbox: ${tool.code}`,
     tutorAssisted: false,

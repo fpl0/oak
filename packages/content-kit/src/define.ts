@@ -494,8 +494,19 @@ function checkWave4(ex: Exercise, path: string, where: "lesson" | "capstone" | "
   for (const [i, r] of rules.entries()) {
     if (r.rule === "progression" && r.bars && r.bars[0] > r.bars[1])
       add(`.rubric[${i}].bars`, "rubric.bars-window", "bars is [from, to] with from ≤ to");
-    if (r.rule === "chord-qualities" && !r.contains && !r.anyOf && !r.subsetOf && r.min === undefined)
-      add(`.rubric[${i}]`, "rubric.chord-qualities", "say what is asked: contains, anyOf, subsetOf or min");
+    if (
+      r.rule === "chord-qualities" &&
+      !r.contains &&
+      !r.anyOf &&
+      !r.subsetOf &&
+      !r.diatonic &&
+      r.min === undefined
+    )
+      add(
+        `.rubric[${i}]`,
+        "rubric.chord-qualities",
+        "say what is asked: contains, anyOf, subsetOf, diatonic or min",
+      );
   }
   return issues;
 }

@@ -25,7 +25,7 @@ Six eighth notes can be grouped two ways, and the snare decides which.
 
 <Example id="two-threes" views="code,roll" />
 
-<OnPass>With the snare on the fourth eighth the bar falls into two groups of three: two beats, each a dotted quarter long. With the snare on the third and fifth it is a waltz, three beats of two. A meter whose beats each split into three is a **compound meter**: 6/8 has two such beats, 12/8 four. 4/4 and 3/4, whose beats split in two, are **simple meter**. In compound meter the tempo line counts the dotted-quarter beat, so `setcpm(60/2)` is 60 beats and 180 eighth notes a minute.</OnPass>
+<OnPass>With the snare on the fourth eighth the bar falls into two groups of three. Each beat lasts a dotted quarter. With the snare on the third and fifth it sounds like a waltz, three beats of two. In **compound meter** each beat splits into three. A bar of 6/8 has two such beats and 12/8 has four. In **simple meter**, like 4/4 or 3/4, each beat splits in two. In 6/8, `setcpm(60/2)` gives 60 dotted quarters and 180 eighth notes a minute.</OnPass>
 </Step>
 
 <Step id="S5">
@@ -37,11 +37,13 @@ On the staff, 6/8 shows its two beats. Eighths are beamed in threes, one beam to
 </Step>
 
 <Step id="S6">
-Slow blues and many soul ballads are written in 12/8: four beats a bar, each split in three. It is two bars of 6/8 joined into one, and in code each eighth note is now a twelfth of the bar.
+Slow blues and many soul ballads use 12/8, four beats a bar, each split in three. You can fit two bars of 6/8 into that space.
+
+Here is the opening kick and a new reply in 6/8, `s("<[bd ~ ~ ~ ~ bd] [bd ~ bd ~ ~ ~]>")`. Tap along. Can you keep the reply when both groups share one cycle?
 
 <Editor exercise="from-six-to-twelve" />
 
-<OnPass>Twelve steps in one cycle and `setcpm(60/4)`: the drums sound exactly as before, because the beat did not change, only how many of them a bar holds. The chords now change every four beats, since a bar of 12/8 is twice as long. The tempo line always divides by the beats in the bar.</OnPass>
+<OnPass>The kick on eighth 6 leads straight into the reply on 7 and 9. The snare lands on 4 and 10. With `setcpm(60/4)`, each beat still lasts one second. A chord held for the whole bar now lasts four seconds.</OnPass>
 </Step>
 
 <Step id="S7">
@@ -53,13 +55,15 @@ By ear now. Find the beat first, then listen inside one beat: does it split in t
 </Step>
 
 <Step id="S8">
-Four held chords, a bass, six even hats and a kick on 1: it ticks, but it does not sway yet. Give it its second beat, then make it the end of the night. Two earlier tools suit 6/8: `.velocity()` to lean on the first hat of each three, and a tune whose long notes last a dotted quarter, one whole beat here.
+Four held chords, a bass, six even hats and a kick on 1. Give the ballad its second beat. Try `.velocity("[1 .4 .4]*2")` on the hats. Each strong hat starts a group of three. Hum a tune over them and let a long note last one whole beat, a dotted quarter.
 
 <Make exercise="your-six-eight-ballad" />
 
 <CanDo id="cd.code.compound-meter" />
 
-You can now write a groove in 6/8 and in 12/8, and read a bar of 6/8 on the staff. Next: three to a beat inside a bar of four.
+After saving, try a dance in the Studio. Play just the bass and a tune of your own in six even notes. In 6/8 at `setcpm(60/2)`, give the bass `.struct("x ~ ~ x ~ ~")`. Switch to 3/4 at `setcpm(90/3)` and use `.struct("x ~ x ~ x ~")`. Both bars last two seconds. Which notes in your tune feel stronger now?
+
+Next, try three notes to a beat inside a bar of four.
 
 <Recap />
 </Step>

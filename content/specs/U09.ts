@@ -564,12 +564,14 @@ export const U09: UnitSpec = {
           what: 'The riser is a smooth curve and plays nothing (`fxBuild = n(saw.range(0, 8)⟪⟫.slow(4))`): step it into eight notes with `.segment(8)` (`events`, absolute, `tracks: ["fx"]`, 12 bars; `must-use tb.segment`). Equivalent: `saw.segment(8).range(0, 8)` (the same eight values, evaluated).',
         },
         {
+          id: "S8",
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
           what: 'Oak 2.0 W2 (DeSantis, "Repetition and Insistence"), S8: over drums only, `n(rand.range(0, 7).segment(8))` picks eight new notes every bar (4 bars), then its first bar, C4 A4 F4 F4 E4 D4 E4 F4, repeated eight times. Listen for the moment the repeated bar stops sounding random. Ungraded.',
         },
         {
+          id: "S9",
           kind: "modify",
           exercise: "code-modify",
           answer: ["code"],
@@ -578,11 +580,12 @@ export const U09: UnitSpec = {
           what: 'S9 "Freeze the bar" (optional): write bar 1 of the `rand` line as fixed numbers, `n("[0 5 3 3 2 1 2 3]")`, so the same bar plays every time. `rubric`: `matches` ≥ 0.82 against that bar looped (melody, absolute; Oak\'s loose call: a quarter of the notes may change) + custom `no-chance` `{ track: "mel" }` (no `rand`, `?`, `.degradeBy()`, `.sometimesBy()` left).',
         },
         {
+          id: "S7",
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Verse, build-up, chorus: shape the energy so the chorus lands.",
+          what: "Shape the build so the chorus lands. Try a crescendo in one part against a diminuendo in another.",
         },
       ],
       wrapAt: 4,
@@ -595,10 +598,9 @@ export const U09: UnitSpec = {
           why: "The direction matters twice. Listen across the two halves of the build, then from the verse to the chorus. Compare attacks, gain, melodic register and new parts.",
         },
         suggestions: ["Use a signal, such as `saw`, to shape the rise."],
-        band: "band.axis-4bar",
-        tracks: ["drums"],
+        band: false,
         flavours:
-          "Kick and snare from the Band in the flavour's kit; the learner's hats and chords are their own; jazz-soul swaps `piano` for `rhodes`.",
+          "The starter includes kick and snare. Jazz-soul swaps `piano` for `rhodes` and `ebass` for `upright`.",
       },
       srs: [{ family: "fam.frm.sections", mode: "review-if-due", level: 2 }],
       mistakes: [

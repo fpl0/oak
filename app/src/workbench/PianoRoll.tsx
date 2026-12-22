@@ -119,7 +119,7 @@ export interface PianoRollProps {
   minBars?: number;
   pickupStart?: number;
   /** Show the analysis is not what is playing. */
-  stale?: boolean;
+  stale?: false | string;
   /**
    * The loop region while the loop is on (0-based first bar, length in bars): the bars outside it are dimmed and an
    * accent bracket spans it on the ruler, so `[` `]` `Shift+[` `Shift+]` move something the learner can see.
@@ -1777,7 +1777,7 @@ export function PianoRoll(props: PianoRollProps) {
         ) : null}
         {props.stale ? (
           <span className="oak-badge" data-testid="roll-stale">
-            preview · not playing
+            {props.stale}
           </span>
         ) : null}
         {steps?.size ? (

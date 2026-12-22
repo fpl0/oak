@@ -145,6 +145,8 @@ export type RubricRuleBody =
       drums?: DrumRole[];
       subdivision: 8 | 16;
       ratio: [number, number];
+      /** Strike each beat, with a swung second attack only on these 1-based beats, in every bar. */
+      skipBeats?: number[];
     }
   | {
       rule: "syncopation";
@@ -411,6 +413,10 @@ export type RubricRuleBody =
       minDrumLines?: number;
       contains?: Rat[];
       equals?: Rat[];
+      /** With equals, allow these additional starts (for instance a pickup into the next bar). */
+      optional?: Rat[];
+      /** With perBar, repeat this sequence of bass pitch classes on successive downbeats. */
+      downbeatPcs?: number[];
       /**
        * Corrections gate (feature `onsets.excludes`): none of these places may hold an onset (a backbeat has no
        * snare on 1 and 3; "the snare marks beat 2" of 6/8 is not a snare on every eighth).
@@ -466,6 +472,8 @@ export type RubricRuleBody =
       contains?: ChordQuality[];
       anyOf?: ChordQuality[];
       subsetOf?: ChordQuality[];
+      /** Every chord must be a diatonic stack in this key at the requested depth. Inversions are welcome. */
+      diatonic?: KeySpec;
       min?: number;
       /**
        * Wave 5 (feature `chord-qualities.depth`): `seventh` reads each chord with its 7th (from the `chord()`

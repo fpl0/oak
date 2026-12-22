@@ -832,13 +832,6 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     keptDraft?.id === props.id && keptDraft.starter === boxedStarter && code === boxedStarter
       ? keptDraft.code
       : null;
-  useEffect(() => {
-    if (!handle || handle.disposed) return;
-    const live = targetRegions ? handle.editableRanges() : null;
-    const targets = live && live.length > 0 ? live : [];
-    handle.setMarks([...marks.code, ...targets.map((range) => ({ range, kind: "target" as const }))]);
-    setTargetText(targetRegions ? targets.map((r) => `${r.from}-${r.to}`).join(" ") : undefined);
-  }, [handle, marks, code, targetRegions]);
 
   // --- the editor (stable lifecycle: created once per ID, disposed on unmount) --------------------
   const id = editorId(props.id, props.n ?? 0);
@@ -978,18 +971,28 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     // The editor lives as long as its ID; everything else reaches it through refs and handle calls.
   }, [oak, id, bus, clock]);
 
-  // Prop changes reach the live editor without re-creating it.
+  // Creation already seeds the editor. Publishing its handle on the next render must
+  // not replay the seed over an edit made between registration and that render.
   useEffect(() => {
-    if (!handle || handle.disposed) return;
-    if (props.code !== handle.getCode()) {
-      handle.setCode(props.code);
+    const current = liveHandle.current;
+    if (!current || current.disposed) return;
+    if (props.code !== current.getCode()) {
+      current.setCode(props.code);
       setCode(props.code);
     }
     // `codeKey`: the host asks for `code` again although the prop's text did not change (d15).
-  }, [handle, props.code, props.codeKey]);
+  }, [props.code, props.codeKey]);
   useEffect(() => {
     if (handle && !handle.disposed) handle.setEditable(props.readOnly);
   }, [handle, props.readOnly]);
+  // Read the new permissions after switching from a listening screen to an editable one.
+  useEffect(() => {
+    if (!handle || handle.disposed) return;
+    const live = targetRegions ? handle.editableRanges() : null;
+    const targets = live && live.length > 0 ? live : [];
+    handle.setMarks([...marks.code, ...targets.map((range) => ({ range, kind: "target" as const }))]);
+    setTargetText(targetRegions ? targets.map((r) => `${r.from}-${r.to}`).join(" ") : undefined);
+  }, [handle, marks, code, targetRegions, boxedStarter]);
   useEffect(() => {
     if (handle && !handle.disposed) handle.setBand(props.band ?? null);
   }, [handle, props.band]);
@@ -1176,7 +1179,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     propsRef.current.onPlaybackChange?.(anyPlaying);
   }, [anyPlaying]);
   /**
-   * (Re)starts the loop player and records the code it now plays. The roll's "preview · not playing" badge compares
+   * (Re)starts the loop player and records the code it now plays. The roll's preview badge compares
    * the model with the played code, and only the editor's own Run reports that code: without this, a loop that is
    * the first thing played after the page loads leaves the badge up while the sound plays.
    */
@@ -2095,6 +2098,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const stale = anyPlaying
     ? model !== null && model.code !== playedCode
     : audibleDraft === null || model?.code !== audibleDraft;
+  const previewLabel = stale && (anyPlaying ? "Playing a different version" : "Score preview");
   const evalError = analysis.error && analysis.errorCode === code ? analysis.error : null;
   // The Run's own error wins (it is what Strudel said); otherwise the static analysis's, made friendly.
   const issue = runIssue && runIssue.code === code ? runIssue : null;
@@ -2314,7 +2318,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
             barMarks={marks.barMarks}
             silenced={silenced}
             onAudition={(e) => e.midi !== null && audition(e.midi)}
-            stale={!previewRoll && stale}
+            stale={!previewRoll && previewLabel}
             loop={loopOn && !previewRoll ? region : null}
             minBars={props.fullSpan || sections.length > 0 || props.pickup ? (previewRoll ?? model).bars : 1}
             height={variant === "mini" ? 60 : showBoth ? 140 : props.transport === "first" ? 234 : 180}
@@ -2415,7 +2419,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
           <StaffView
             model={model}
             bus={bus}
-            stale={stale}
+            stale={previewLabel}
             loopLabel={loopOn ? regionLabel(region, Boolean(props.pickup)) : null}
             loopFrom={loopOn ? region.from : null}
             loopBars={loopOn ? region.bars : null}

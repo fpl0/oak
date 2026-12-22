@@ -228,7 +228,8 @@ test("a U11 day: straight or swung opens in the warm-up; the hats alone and the 
   test.setTimeout(240_000);
   const problems = watch(page);
   const sent = wire(page);
-  const s = await seed(request, "after U11.L07");
+  // A 20-minute day can fill up with overdue sets before the new swing intro fits.
+  const s = await seed(request, "after U11.L07", { targetMinutes: 25 });
   expect(s.next).toBe("U11.L08");
   await useUiPrefs(page, { theme: "paper" });
   await startDay(page, "U11.L08");

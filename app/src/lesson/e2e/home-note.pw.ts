@@ -35,6 +35,14 @@ test("the first lesson after Quiet setup goes from a heard note to a chosen pian
   );
   await study("S1");
   await identify("S2", "The second group");
+  await stepIs(page, "S3");
+  const guide = page.getByRole("button", { name: "Read the code" });
+  await guide.click();
+  await page.locator('[data-tool="tb.mini.alt"]').click();
+  await expect(page.getByTestId("pattern-meaning")).toContainText("take turns");
+  await page.locator('[data-tool="tb.n"]').click();
+  await expect(page.getByTestId("pattern-meaning")).toContainText("Start counting at 0");
+  await guide.click();
   await study("S3");
   await identify("S4", "Higher");
   await stepIs(page, "S5");

@@ -169,6 +169,8 @@ export interface RepertoireSpec {
 }
 
 export interface StepSpec {
+  /** Preserve a published step ID when new activities precede it. Defaults to its position. */
+  id?: `S${number}`;
   kind: StepKind;
   /** The exercise kind (absent for concept, see, reflect). `all` lists its parts in `parts`. */
   exercise?: ExerciseKind;

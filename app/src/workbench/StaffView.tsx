@@ -35,7 +35,7 @@ import { colourHeads } from "./staff-colour.ts";
 export interface StaffViewProps {
   model: WorkbenchModel;
   bus: HighlightBus;
-  stale?: boolean;
+  stale?: false | string;
   /**
    * The loop region in words ("bars 1–2") while the loop is on. The engraving has no bar axis to shade, so the head
    * names the bars that repeat, as the roll's bracket shows them.
@@ -852,7 +852,7 @@ export function StaffView({
             looping {loopLabel}
           </span>
         ) : null}
-        {stale ? <span className="oak-badge">preview · not playing</span> : null}
+        {stale ? <span className="oak-badge">{stale}</span> : null}
         {sheet.score?.approximate ? (
           <span
             className="oak-badge"

@@ -385,3 +385,9 @@ test("the trial frame with lenses, both themes, both sizes; keyboard reaches the
   await names.click();
   await expect(page.getByTestId("trial-details")).not.toContainText(/[A-G][♭♯]?\d/);
 });
+
+// Completing a trial refreshes progress. Let the last intercepted response finish
+// before closing this page and seeding the next learner in the same worker.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});

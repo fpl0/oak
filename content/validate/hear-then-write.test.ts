@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { evalHeadless, type HeadlessEvent } from "@oak/grader/testing";
 import { loadLessons } from "../lib/load.bun.ts";
+import { grade } from "./harness.ts";
 
 const { lessons } = await loadLessons();
 
@@ -298,16 +299,74 @@ test("the learner's snare edit accents three pairs at exactly the same six-eight
 test("a new kick in bar two of 6/8 survives the rewrite to 12/8 at the same clock time", async () => {
   const twelve = step("U13.L04", "S6").exercise;
   if (twelve.kind !== "code-modify") throw Error("missing rewrite");
-  expect(lessons.find((l) => l.def.id === "U13.L04")?.def.meter).toBe("6/8");
+  const lesson = lessons.find((l) => l.def.id === "U13.L04");
+  expect(lesson?.def.meter).toBe("6/8");
   expect(twelve.meter).toBe("12/8");
+  const kick = lesson?.mdxSource?.match(/`(s\("<[^"]+>"\))`/)?.[1];
+  if (!kick) throw Error("Missing two-bar kick pattern in 6/8");
+  const original = await evalHeadless(`setcpm(60/2)\nkick: ${kick}`, 2);
   const code = twelve.reference.solutions[0];
   if (!code) throw Error(twelve.id);
   const played = await evalHeadless(code, 1);
   expect(played.cps).toBe(0.25);
+  expect(starts(played.events, "kick").map((x) => x / played.cps)).toEqual(
+    starts(original.events, "kick").map((x) => x / original.cps),
+  );
   const slots = (t: string) => starts(played.events, t).map((x) => (x / played.cps) * 3);
   expect(slots("kick")).toEqual([0, 5, 6, 8]);
   expect(slots("snare")).toEqual([3, 9]);
   expect(slots("hats")).toEqual(Array.from({ length: 12 }, (_, i) => i));
+});
+
+test("the ballad rewards hats grouped in threes, while the snare alone still meets the brief", async () => {
+  const lesson = lessons.find((l) => l.def.id === "U13.L04");
+  const ex = step("U13.L04", "S8").exercise;
+  const accent = lesson?.mdxSource?.match(/`(\.velocity\("[^"]+"\))`/)?.[1];
+  if (!lesson || ex.kind !== "code-make" || !accent) throw Error("Missing 6/8 ballad or hat example");
+  for (const [control, grouped] of [
+    [accent, true],
+    ['.velocity("[1 .4]*3")', false],
+    [".velocity(.4)", false],
+  ] as const) {
+    const code = `${ex.code.starter.replace('s("hh*6")', `s("hh*6")${control}`)}\nsnare: s("~ ~ ~ sd ~ ~")`;
+    const result = await grade(
+      ex,
+      { name: control, response: { code }, expect: "pass" },
+      lesson.def,
+      "U13.L04",
+    );
+    expect(result.passed).toBeTrue();
+    expect(result.rubric?.find((r) => r.ruleId === "hats-in-threes")).toMatchObject({
+      required: false,
+      ok: grouped,
+    });
+  }
+});
+
+test("the Studio change from 6/8 to 3/4 regroups the bass under the same six notes in two seconds", async () => {
+  const prose = lessons.find((l) => l.def.id === "U13.L04")?.mdxSource?.split('<Step id="S8">')[1];
+  const ex = step("U13.L04", "S8").exercise;
+  if (!prose || ex.kind !== "code-make") throw Error("Missing 6/8 ballad");
+  const tempos = prose.match(/setcpm\([\d/]+\)/g);
+  const bass = prose.match(/\.struct\("[^"]+"\)/g);
+  const play = async (i: number) => {
+    const tempo = tempos?.[i];
+    const rhythm = bass?.[i];
+    if (!tempo || !rhythm) throw Error("Missing tempo or bass rhythm");
+    const score = ex.code.starter
+      .split("\n")
+      .filter((line) => /^(const changes|bass:)/.test(line))
+      .join("\n")
+      .replace(/\.struct\("[^"]+"\)/, rhythm);
+    return evalHeadless(`${tempo}\n${score}\nmel: n("5 4 2 0 2 4").scale("C4:major").s("piano")`, 1);
+  };
+  const two = await play(0);
+  const three = await play(1);
+  expect([two.cps, three.cps]).toEqual([0.5, 0.5]);
+  expect(notes(two.events, "mel")).toHaveLength(6);
+  expect(shape(two.events, "bass")).toEqual(shape(three.events, "bass"));
+  expect(starts(two.events, "bass")).toEqual([0, 0.5]);
+  expect(starts(three.events, "bass")).toEqual([0, 1 / 3, 2 / 3]);
 });
 
 test("both 12/8 passes line up with the answer grid and the short Strudel pattern taught after it", async () => {

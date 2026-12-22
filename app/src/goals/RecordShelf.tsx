@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { ArrowUpRight, Loader2, Play, Square } from "lucide-react";
 import { usePreview } from "../lib/use-preview.ts";
 import { Callout } from "../ui/kit/Controls.tsx";
@@ -45,7 +46,7 @@ export function RecordShelf({
   choose?: (record: ProjectRecord) => void;
   exclude?: (string | null)[];
 }) {
-  const { playing, loading, toggle, stop, error } = usePreview();
+  const { playing, loading, toggle, stop, error, bar } = usePreview();
   const available = records.filter((r) => !exclude.includes(r.id));
   if (!available.length) return null;
   return (
@@ -71,7 +72,10 @@ export function RecordShelf({
           return (
             <article
               key={record.id}
-              className="flex min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface"
+              className={clsx(
+                "flex min-w-0 flex-col overflow-hidden rounded-card border bg-surface",
+                active ? "border-accent" : "border-border",
+              )}
             >
               <button
                 type="button"
@@ -83,7 +87,8 @@ export function RecordShelf({
               >
                 <span className="relative block">
                   <img alt="" className="aspect-[2.4] max-h-40 w-full object-cover" src={covers[record.id]} />
-                  <span className="absolute right-4 bottom-3 flex size-10 items-center justify-center rounded-full bg-surface text-text transition-colors group-hover:bg-accent group-hover:text-on-accent group-data-[state=playing]:bg-accent group-data-[state=playing]:text-on-accent">
+                  <span className="absolute right-3 bottom-3 flex h-10 items-center gap-2 rounded-full bg-surface px-3 text-sm font-medium text-text tabular-nums transition-colors group-hover:bg-accent group-hover:text-on-accent group-data-[state=playing]:bg-accent group-data-[state=playing]:text-on-accent">
+                    {active && <span>{loading ? "Loading…" : `Bar ${bar + 1} of ${record.bars}`}</span>}
                     <Icon
                       aria-hidden
                       className={loading && active ? "size-4 animate-spin reduced:animate-none" : "size-4"}

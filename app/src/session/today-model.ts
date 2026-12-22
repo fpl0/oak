@@ -153,6 +153,15 @@ export function onboardingPlace(
   return { n: n + 1, total: FLOW.length, label: STEP_META[o.step].label };
 }
 
+const RESUME_TITLE: Partial<Record<OnboardingState["step"], string>> = {
+  loop: "Back to the band",
+  edit: "Back to the band",
+  react: "Back to the band",
+  "first-sing": "Find your first note",
+  sketch: "Back to your sketch",
+  coda: "Finish your first session",
+};
+
 const WARMUP_LABEL: Record<WarmupItem["kind"] | "rhythm", [string, string]> = {
   anchor: ["sure-footed set", "sure-footed sets"],
   repair: ["repair set", "repair sets"],
@@ -389,8 +398,8 @@ function leadOf(state: TodayState, input: TodayInput): string | null {
     case "first-run": {
       const place = onboardingPlace(input.onboarding);
       return place
-        ? `Step ${place.n} of ${place.total}: ${place.label}. Everything you have set up so far is kept.`
-        : "Your first loop in a minute, then about ten minutes to set up sound and your voice.";
+        ? `Step ${place.n} of ${place.total}: ${place.label}.`
+        : "Learn music theory by writing music in Strudel. Hear the band come in one part at a time, then change the last piano note.";
     }
     case "in-session":
       return "Everything you did is saved. Carry on from the block you were in.";
@@ -567,8 +576,8 @@ export function todayView(input: TodayInput): TodayView {
         ? cft.fillsSlot
           ? "Transcription slot: your standard"
           : "Your standard"
-        : state === "first-run" && onboardingPlace(input.onboarding)
-          ? "Carry on setting up"
+        : state === "first-run" && input.onboarding && onboardingPlace(input.onboarding)
+          ? (RESUME_TITLE[input.onboarding.step] ?? "Carry on setting up")
           : HEADING[state]),
     lead:
       project && open?.directCapstone

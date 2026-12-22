@@ -81,6 +81,26 @@ describe("writing from memory", () => {
     expect(featureDestination("tb.feature.transcribe")?.link.to).toBe("/transcribe");
   });
 
+  test("each task names its own musical goal, with a shared comparison for drum kits", () => {
+    const prompts = new Set<string>();
+    for (const t of toolbox) {
+      const task = memoryPrompt(t);
+      if (!task || (t.kind === "sound" && t.catalog.signature.includes("bank("))) continue;
+      expect(prompts.has(task), t.id).toBe(false);
+      prompts.add(task);
+    }
+    expect(memoryPrompt(row("scale.dorian"))).toContain("natural 6");
+    expect(memoryPrompt(row("tb.mini.euclid"))).toContain("3, 3, 2");
+    expect(memoryPrompt(row("tb.compressor"))).toContain("accent");
+  });
+
+  test("a written key travels to Studio even from a tool with its own example key", () => {
+    const entry = row("snd.horns");
+    expect(startFromTool(entry, [], null).body.key).toEqual({ tonic: "C", mode: "major" });
+    const code = "mel: n('0 2 4').scale('eb4:minor').s('horns')";
+    expect(startFromTool(entry, [], null, code).body.key).toEqual({ tonic: "Eb", mode: "minor" });
+  });
+
   test("a longer edited pattern keeps its notes, tempo and span on the way to Studio", () => {
     const code = 'setcpm(100/4)\n\ndrums: s("<bd sd hh sd>")';
     const out = startFromTool(row("tb.s"), [], null, code);

@@ -907,6 +907,7 @@ function PlayerCore(props: CoreProps) {
 
   // --- keys --------------------------------------------------------------------------------------------
   const check = useRef<(() => void) | null>(null);
+  const listeningTip = useRef<HTMLElement>(null);
   const inPad = (chain: readonly string[]) =>
     chain.some((s) =>
       [
@@ -937,7 +938,13 @@ function PlayerCore(props: CoreProps) {
       group: "Lesson",
       description: "Next hint",
       when: (k) => !inPad(k.chain) && !k.inEditable,
-      run: () => actor.send({ type: "HINT", reveal: false }),
+      run: () => {
+        // A private listening task has no sung attempt or hint rung to record.
+        if (listeningTip.current) {
+          listeningTip.current.focus();
+          listeningTip.current.click();
+        } else actor.send({ type: "HINT", reveal: false });
+      },
     },
     {
       id: "lesson-continue",
@@ -1095,6 +1102,7 @@ function PlayerCore(props: CoreProps) {
           editor={editor}
           toolbox={bundle?.toolbox ?? []}
           unlocked={unlocked}
+          preview={ONBOARDING_PREVIEW.has(def.id) && ex?.kind === "listen" && s.example?.preview === true}
           starter={status !== "wrapping" && ex?.kind === "run-investigate" ? starterOf(ex).code : null}
           allowGuide={
             status === "wrapping" ||
@@ -1634,11 +1642,12 @@ function PlayerCore(props: CoreProps) {
       </MdxStepProvider>
     ) : null,
     banner,
-    renderFooter: (actions) => (
+    renderFooter: (actions, tip) => (
       <StepFooter
         step={step}
         exercise={ex}
-        ladder={ladder}
+        ladder={tip ? null : ladder}
+        listeningTip={tip ? { text: tip, toggle: listeningTip } : null}
         rung={rung}
         revealAvailable={st?.revealAvailable === true}
         attempts={st?.attempts ?? 0}
@@ -1669,7 +1678,7 @@ function PlayerCore(props: CoreProps) {
         onContinue={() => actor.send({ type: "CONTINUE" })}
         onAsk={focusTutor}
         tutorBusy={tutorBusy || tutorQueued}
-        onNudge={graded && !passedHere && ladder && rung < 4 ? () => void askHint() : null}
+        onNudge={!tip && graded && !passedHere && ladder && rung < 4 ? () => void askHint() : null}
         onReport={
           p.result && p.result.status !== "ungraded" && p.result.status !== "pass" && !p.disputed
             ? () => {

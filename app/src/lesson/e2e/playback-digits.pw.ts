@@ -46,6 +46,8 @@ test("a missed optional listening question keeps Skip deliberate and offers anot
   await page.getByRole("radio", { name: /The first group/ }).click();
   await page.getByTestId("check").click();
   await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "fail");
+  await expect(page.getByTestId("step-feedback-summary")).toContainText("Keep the first piano note");
+  await expect(page.getByTestId("step-feedback")).not.toContainText("The second group");
   await expect(skip).toHaveText("Skip", { timeout: 2000 });
   await expect(skip).toBeEnabled();
   await expect(page.getByTestId("result-retry")).toBeFocused({ timeout: 2000 });

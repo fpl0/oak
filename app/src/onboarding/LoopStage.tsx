@@ -9,15 +9,16 @@
 // No music lenses here (no "guide tones", no "avoid 11" on the second screen of the course), and the playback
 // highlights are hidden so that the only box drawn in the code is the one number to change.
 import type { OnboardingStep } from "@oak/api";
-import type { CodeRange } from "@oak/content-kit";
 import { type EvalOutcome, editorId } from "@oak/strudel";
 import { clsx } from "clsx";
-import { ArrowRight, AudioLines, Drum, Guitar, Piano, Play, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Play, Square, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { usePreview } from "../lib/use-preview.ts";
+import { IS_MAC, useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { Kbd } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
+import { UnitPrint } from "../ui/prints/UnitPrint.tsx";
 import { PartActions, type PartBack, PartFrame, StatusSlot } from "../voice/parts/common.tsx";
 import { useWorkbenchServices, Workbench } from "../workbench/index.ts";
 import {
@@ -34,19 +35,25 @@ import {
   playerName,
   REACTIONS,
   readEdit,
+  SLOT_NAMES,
   STARTER_VALUE,
+  slotName,
   withEdit,
 } from "./loop.ts";
+import bassPrint from "./low-end.webp";
 import { LOOP_LESSON_CTX, ONBOARDING_LINT } from "./services.ts";
+import keysPrint from "./soft-keys.webp";
 
 export const LOOP_EDITOR = "onb-loop";
 const EDITOR_ID = editorId(LOOP_EDITOR, 0);
-
-const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+// Anchor the box to the score. Restoring a saved ending replaces the whole document
+// after the build-up, and a bare range would grow to cover every line.
+const starterBox = editableRange(ONBOARDING_LOOP);
+const endingOnly = starterBox ? { starter: ONBOARDING_LOOP, editable: [starterBox] } : true;
 
 /**
- * On the edit and reaction screens the one box in the code is the number to change: Strudel's playback outlines
- * (drawn as inline styles on every token that plays) are hidden there, and the target box is drawn strongly.
+ * The only box in the code is the number to change. The musicians and the count carry the pulse,
+ * so hide Strudel's per-token outlines throughout the first listen, including the build-up.
  *
  * Day 1 asks only to listen and change one number: the transport keeps play/stop, the bar counter and the
  * musicians' mute chips. Tempo, metre, key, practice speed, solo and the read-only badge are terms and tools the
@@ -55,7 +62,7 @@ const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(n
  */
 const QUIET_CODE_CSS = `
 .onb-loop .cm-editor .cm-scroller { font-size: .825rem; }
-.onb-loop--edit .cm-content [style*="outline"] { outline: none !important; }
+.onb-loop .cm-content [style*="outline"] { outline: none !important; }
 .onb-loop--edit .oak-mark-target { outline: 2px solid var(--oak-accent) !important; outline-offset: 1px; border-radius: 2px; }
 `;
 
@@ -142,7 +149,12 @@ function useBuildUp(active: boolean) {
   return { bar, heard, playing, failed, restart: () => setEpoch((e) => e + 1) };
 }
 
-const layerIcon = { drums: Drum, bass: Guitar, chords: Piano, mel: AudioLines };
+const layerPrints = {
+  drums: <UnitPrint unit="U01" className="block" />,
+  bass: <img alt="" src={bassPrint} width={240} height={160} />,
+  chords: <img alt="" src={keysPrint} width={240} height={160} />,
+  mel: <UnitPrint unit="U02" className="block" />,
+};
 
 function LayerRow({
   bar,
@@ -156,12 +168,11 @@ function LayerRow({
   const muted = new Set(bar === null ? [] : mutedAt(bar));
   return (
     <ul
-      className="grid grid-cols-2 gap-2 md:grid-cols-4"
+      className="grid grid-cols-2 gap-2 @[42rem]:grid-cols-4"
       aria-label="The four musicians"
       data-testid="layers"
     >
       {LAYERS.map((l) => {
-        const Icon = layerIcon[l.id];
         const entered = bar !== null && !muted.has(l.id);
         const on = entered && playing && !silenced.has(l.id);
         const status = silenced.has(l.id)
@@ -176,17 +187,31 @@ function LayerRow({
         return (
           <li
             key={l.id}
+            aria-label={`${playerName(l.id)} · ${status}`}
             title={`You write ${l.tool} yourself from ${l.unlockLesson}`}
             data-layer={l.id}
             data-on={on ? "1" : "0"}
             className={clsx(
-              "flex flex-wrap items-center gap-2 rounded-control border px-3 py-2 text-sm transition-colors reduced:transition-none",
-              on ? "border-accent/50 bg-lane-in" : "border-border bg-surface",
+              "flex items-center gap-3 overflow-hidden rounded-control border bg-surface pr-2 text-sm transition-colors reduced:transition-none",
+              on ? "border-accent/60" : "border-border",
             )}
           >
-            <Icon className={clsx("size-4", on ? "text-accent" : "text-text-3")} aria-hidden />
-            <span className="font-medium">{playerName(l.id)}</span>
-            <span className={clsx("ml-auto tabular-nums", on ? "text-accent" : "text-text-2")}>{status}</span>
+            <span className={clsx("w-[4.875rem] max-w-[42%] shrink-0", !on && "opacity-55 grayscale")}>
+              {layerPrints[l.id]}
+            </span>
+            <span className="py-1">
+              <span className="block text-base font-medium">{playerName(l.id)}</span>
+              <span
+                className={clsx("flex items-center gap-1.5 tabular-nums", on ? "text-accent" : "text-text-2")}
+              >
+                {on ? (
+                  <Volume2 className="size-3.5" aria-hidden />
+                ) : silenced.has(l.id) ? (
+                  <VolumeX className="size-3.5" aria-hidden />
+                ) : null}
+                {status}
+              </span>
+            </span>
           </li>
         );
       })}
@@ -194,14 +219,55 @@ function LayerRow({
   );
 }
 
+function EndingNotes({ value, onPick }: { value: number | null; onPick: (n: number) => void }) {
+  const name = useId();
+  return (
+    <fieldset className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2" data-keyscope="answer-pad">
+      <legend className="sr-only">Last piano note</legend>
+      <div className="grid min-w-0 flex-[1_1_24rem] grid-cols-8 gap-1.5">
+        {SLOT_NAMES.map((note, n) => (
+          <label key={n} className="relative cursor-pointer">
+            <input
+              type="radio"
+              name={name}
+              value={n}
+              checked={value === n}
+              aria-label={`${n}, ${slotName(n)}${n === STARTER_VALUE ? ", original" : ""}`}
+              onChange={() => onPick(n)}
+              className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+            />
+            <span className="flex min-h-11 flex-wrap items-center justify-center gap-x-2 rounded-control border border-control-border bg-control px-1 text-text-2 peer-[:hover:not(:checked)]:bg-control-hover peer-checked:border-accent peer-checked:bg-accent peer-checked:text-on-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
+              <span className="font-mono font-semibold">{n}</span>
+              <span className="font-display">{note}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <span className="w-36 text-sm text-text-2" aria-live="polite">
+        {value === null
+          ? "Choose one note"
+          : value === STARTER_VALUE
+            ? "Original ending"
+            : value < STARTER_VALUE
+              ? `${slotName(value)} · lower than G`
+              : `${slotName(value)} · higher than G`}
+      </span>
+    </fieldset>
+  );
+}
+
 function CompareEndings({ value }: { value: number }) {
   const { oak } = useWorkbenchServices();
   const [solo, setSolo] = useState(false);
-  const { toggle, playing, loading, error } = usePreview();
+  const [current, setCurrent] = useState(value);
+  const { toggle, playing, loading, error, bar } = usePreview();
   const clip = (n: number, alone: boolean) => `ending-${n}-${alone ? "piano" : "band"}`;
-  const hear = (n: number, name: string, alone = solo) => {
+  const label = (n: number) => `${n === STARTER_VALUE ? "Original" : "Yours"} · ${n} ${slotName(n)}`;
+  const hear = (n: number, alone = solo) => {
     const h = oak.editors.get(EDITOR_ID);
     if (h?.playing) h.stop();
+    setCurrent(n);
+    const name = alone ? `${label(n)} · Piano alone` : label(n);
     void toggle({ id: clip(n, alone), name, bpm: LOOP_BPM, bars: 2, code: endingPreview(n, alone) });
   };
   return (
@@ -209,32 +275,39 @@ function CompareEndings({ value }: { value: number }) {
       {[STARTER_VALUE, value].map((n) => {
         const active = playing === clip(n, solo);
         const Icon = active ? Square : Play;
-        const name = `${n === STARTER_VALUE ? "Original" : "Yours"} · ${n}`;
         return (
           <Button
             key={n}
-            size="sm"
-            onClick={() => hear(n, name)}
+            onClick={() => hear(n)}
+            variant={active ? "primary" : "secondary"}
             aria-pressed={active}
             data-testid={`ending-${n}`}
-            icon={<Icon className="size-3.5" aria-hidden />}
+            icon={<Icon className="size-3.5" fill="currentColor" aria-hidden />}
           >
-            {active ? (loading ? "Cancel" : "Stop") : name}
+            <span className="sr-only">{active ? (loading ? "Cancel " : "Stop ") : "Play "}</span>
+            {label(n)}
           </Button>
         );
       })}
       <Button
-        size="sm"
+        className="min-w-[10rem]"
         variant="ghost"
         onClick={() => {
-          const n = playing === clip(STARTER_VALUE, solo) ? STARTER_VALUE : value;
           setSolo(!solo);
-          hear(n, solo ? "Piano with the band" : "Piano alone", !solo);
+          hear(current, !solo);
         }}
       >
         {solo ? "Bring back the band" : "Piano alone"}
       </Button>
-      <span className="text-sm text-text-2">Hear bar 4 lead back to bar 1.</span>
+      <span className="inline-flex items-center gap-2 text-sm text-text-2 tabular-nums">
+        <span className={clsx(playing && !loading && bar === 0 && "font-semibold text-accent")}>
+          Bar 4 · {slotName(current)}
+        </span>
+        <ArrowRight className="size-3.5" aria-hidden />
+        <span className={clsx(playing && !loading && bar === 1 && "font-semibold text-accent")}>
+          Bar 1 · G
+        </span>
+      </span>
       {error && <span role="alert">{error}</span>}
     </div>
   );
@@ -292,12 +365,6 @@ export function LoopStage(props: LoopStageProps) {
   // The one editable number: an editable region per mode (the editor maps it through the learner's edits, so an
   // emptied slot stays typeable); the Workbench redraws its box after every edit (`targetRegions`).
   const editMode = step === "loop" ? "listen" : "edit";
-  const ro = useRef<{ mode: string; value: true | { editable: CodeRange[] } } | null>(null);
-  if (ro.current?.mode !== editMode) {
-    const r = editableRange(code);
-    ro.current = { mode: editMode, value: editMode === "listen" || !r ? true : { editable: [r] } };
-  }
-  const readOnly = ro.current.value;
   useEffect(() => {
     const h = oak.editors.get(EDITOR_ID);
     if (!h || h.disposed) return;
@@ -342,6 +409,20 @@ export function LoopStage(props: LoopStageProps) {
     return h.view.contentDOM;
   };
 
+  // Dispatch a normal, undoable edit inside the same permission boundary as typing.
+  // Keep the focus on the radio group so the arrow keys can keep changing the note.
+  const pickEnding = (value: number) => {
+    const h = oak.editors.get(EDITOR_ID);
+    if (!h || h.disposed) return;
+    const range = editableRange(h.getCode());
+    if (!range) return;
+    h.view.dispatch({
+      changes: { ...range, insert: String(value) },
+      selection: { anchor: range.from, head: range.from + 1 },
+      scrollIntoView: true,
+    });
+  };
+
   const onEvaluated = (o: EvalOutcome) => {
     if (step === "loop") return;
     const { text, value } = readEdit(o.code);
@@ -351,7 +432,7 @@ export function LoopStage(props: LoopStageProps) {
         text:
           text === ""
             ? "The box is empty. Type a number from 0 to 7."
-            : `"${text}" isn't a number from 0 to 7. The melody uses eight notes, numbered 0 to 7.`,
+            : `"${text}" isn't a number from 0 to 7. For this edit, choose a note from low C (0) to high C (7).`,
       }));
       return;
     }
@@ -382,7 +463,19 @@ export function LoopStage(props: LoopStageProps) {
     await h.evaluate({ autostart: true });
   };
 
-  const mod = isMac() ? "⌘" : "Ctrl";
+  useHotkeys(
+    [
+      {
+        id: "onboarding.playEnding",
+        keys: "Mod+Enter",
+        scope: "answer-pad",
+        description: "Play my edit",
+        run: () => void run(),
+      },
+    ],
+    step === "edit",
+  );
+  const mod = IS_MAC ? "⌘" : "Ctrl";
   const changedAgain = step === "react" && readEdit(code).value !== ran;
   const reaction = ran !== null && !changedAgain ? REACTIONS[ran] : undefined;
   const lines = lineRanges(code);
@@ -412,7 +505,7 @@ export function LoopStage(props: LoopStageProps) {
           setSilenced(m.muted);
           if (step === "loop") oak.editors.get(EDITOR_ID)?.setMutes({ ...m, enterAt: ENTRANCES });
         }}
-        readOnly={readOnly}
+        readOnly={step === "loop" ? true : endingOnly}
         onChange={(next) => {
           setProblem(null);
           setCode(next);
@@ -425,43 +518,45 @@ export function LoopStage(props: LoopStageProps) {
   // One tree for the three screens: the Workbench keeps its place (and keeps playing) from screen to screen.
   const loop = step === "loop";
   const edit = step === "edit";
+  const listeningTip = !heard
+    ? "The grid shows all four parts. The piano joins on the second pass."
+    : !build.playing || silenced.has("mel")
+      ? "The grid shows all four parts, even when a player is silent."
+      : silenced.has("bass")
+        ? "Press Bass again. Listen for the low notes under the piano."
+        : "Try muting the bass for a bar. How does the piano sound without it?";
   return (
-    <div ref={stage} className="contents">
+    <div ref={stage} className="@container">
       <PartFrame
         testId={`screen-${step}`}
         context="onboarding"
         title={loop ? "Your first loop" : edit ? "Change one number" : "What you changed"}
         instruction={
-          loop ? (
-            "Tap with the drums. Listen for the low bass, then chords (notes played together), then the piano tune."
-          ) : edit ? (
-            <>
-              In the piano line (<code>mel</code>), replace the boxed <code>4</code> with a number from 0 to
-              7. A smaller number plays a lower note.
-            </>
-          ) : changedAgain ? (
-            "Play your new ending to keep it. Continue without playing to keep your last version."
-          ) : ran === STARTER_VALUE ? (
-            "You’re back at the original ending. Listen as the tune starts again."
-          ) : (
-            "Compare the endings. How does each one lead back to the first note?"
-          )
+          loop
+            ? "Tap four beats per bar with the drums. Listen for the low bass, then the chords (notes played together)."
+            : edit
+              ? "Pick a new ending for the piano. Listen for it at the start of bar 4."
+              : changedAgain
+                ? "Play your new ending to keep it. Continue without playing to keep your last version."
+                : ran === STARTER_VALUE
+                  ? "You’re back at the original ending. Listen as the tune starts again."
+                  : "Compare the endings. How does each one lead back to the first note?"
         }
         lead={
           loop ? (
-            "Count 1, 2, 3, 4 for each bar. After four bars the loop starts again and the piano joins. The grid shows all four parts, even before you hear them."
+            listeningTip
           ) : edit ? (
             <>
               <Button size="sm" variant="link" onClick={focusBox}>
                 Select the boxed number
               </Button>{" "}
-              and type a new one. Choose Play my edit or press <Kbd>{mod}</Kbd> <Kbd>Enter</Kbd>. Listen for
-              the piano at the start of bar 4.
+              in <code>mel</code> and type 0 to 7, or choose a note below.
             </>
           ) : null
         }
       >
         {loop ? <LayerRow bar={build.bar} silenced={silenced} playing={build.playing} /> : null}
+        {edit && <EndingNotes value={readEdit(code).value} onPick={pickEnding} />}
         {/* The result sits above the code: the roll is taller than the screen. */}
         <StatusSlot>
           {silenced.has("mel") && (
@@ -511,12 +606,17 @@ export function LoopStage(props: LoopStageProps) {
                 ref={continueRef}
                 variant={heard ? "primary" : "secondary"}
                 disabled={!heard}
-                title={heard ? undefined : "Waiting for the piano…"}
                 onClick={props.onContinue}
                 icon={heard ? <ArrowRight aria-hidden className="size-4" /> : undefined}
                 data-testid="loop-continue"
               >
-                {heard ? "Continue" : "Waiting for the piano…"}
+                {heard
+                  ? "Continue"
+                  : silenced.has("mel")
+                    ? "Unmute the piano to continue"
+                    : !build.playing && build.bar !== null
+                      ? "Play to hear the piano"
+                      : "Waiting for the piano…"}
               </Button>
             }
           />
@@ -536,8 +636,17 @@ export function LoopStage(props: LoopStageProps) {
             onContinue={null}
             testId="edit-actions"
             action={
-              <Button variant="primary" onClick={() => void run()} data-testid="edit-run">
+              <Button
+                variant="primary"
+                onClick={() => void run()}
+                data-testid="edit-run"
+                aria-keyshortcuts={IS_MAC ? "Meta+Enter" : "Control+Enter"}
+              >
                 Play my edit
+                <span aria-hidden className="inline-flex gap-1">
+                  <Kbd tone="onAccent">{mod}</Kbd>
+                  <Kbd tone="onAccent">Enter</Kbd>
+                </span>
               </Button>
             }
           />

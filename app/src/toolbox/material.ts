@@ -180,7 +180,7 @@ export function startFromTool(
   body.title = templateTitle(body.title, existing);
   body.bpm = tempoOfCode(code, meter);
   body.sessionId = sessionId;
-  if (source.demo?.key) body.key = source.demo.key;
+  if (source.demo?.key && !body.key) body.key = source.demo.key;
   if (source.band) {
     body.key = source.key;
     body.band = { ...VAMP, mutes: [] };

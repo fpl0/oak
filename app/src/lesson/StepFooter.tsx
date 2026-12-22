@@ -5,7 +5,7 @@
 
 import type { Exercise, HintLadder, HintRung, StepDef } from "@oak/api";
 import { ArrowRight, Lightbulb, MessageCircle } from "lucide-react";
-import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { useTutorName } from "../tutor/context.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { Kbd } from "../ui/kit/basics.tsx";
@@ -42,6 +42,7 @@ export interface StepFooterProps {
   step: StepDef;
   exercise: Exercise | undefined;
   ladder: HintLadder | null;
+  listeningTip?: { text: string; toggle: Ref<HTMLElement> } | null;
   rung: HintRung;
   revealAvailable: boolean;
   attempts: number;
@@ -199,6 +200,14 @@ export function StepFooter(p: StepFooterProps) {
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {p.listeningTip && (
+            <details key={p.step.id} className="text-sm">
+              <summary ref={p.listeningTip.toggle} className="cursor-pointer text-link">
+                Listening tip <Kbd>H</Kbd>
+              </summary>
+              <p className="mt-1 text-text-2">{p.listeningTip.text}</p>
+            </details>
+          )}
           {p.ladder && !p.passed ? (
             <>
               <span

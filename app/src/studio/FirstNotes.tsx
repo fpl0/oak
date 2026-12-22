@@ -2,7 +2,7 @@ import type { MeterId } from "@oak/content-kit";
 import type { EditorHandle } from "@oak/strudel";
 import { useNavigate } from "@tanstack/react-router";
 import { Music2, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { errorWords } from "../lib/error-words.ts";
 import { lintInBrowser } from "../lib/grader-client.ts";
 import { type DraftClock, usePreview } from "../lib/use-preview.ts";
@@ -20,6 +20,9 @@ import {
   FIRST_NOTES,
   firstLine,
   pianoEnding,
+  type RhythmStart,
+  rhythmChange,
+  rhythmStart,
   starterPhrase,
   starterPlan,
 } from "./studio-tools.ts";
@@ -101,12 +104,13 @@ export function FirstNotes({
   onMatch,
 }: Props) {
   const preview = usePreview();
+  const [rhythm, setRhythm] = useState<RhythmStart | null>(null);
   const plan = starterPlan(meter);
   const initial = opening ? pianoEnding(start) : null;
   const end = initial ? pianoEnding(code) : null;
   useEffect(() => {
     preview.stop();
-  }, [code]);
+  }, [code, rhythm]);
   const comparison = compareStarter(code, meter);
   const baseline = comparison?.original;
   const target = firstLine(code, meter);
@@ -140,10 +144,77 @@ export function FirstNotes({
             ? playing
               ? "Press Stop. "
               : ""
-            : "Press Play below the code. Listen for the piano in bar 4, then press Stop. ") +
+            : "Press Play. Listen for the piano in bar 4, then press Stop. ") +
           "Select the last note in mel, type " +
           end.next +
           " and press Play again. Will it sound higher or lower?");
+  const timing = meter === "4/4" && heard && newEnding && !playing ? rhythmStart(code) : null;
+  if (rhythm && meter === "4/4") {
+    const change = rhythmChange(rhythm, code);
+    const audition = (before: boolean) => {
+      if (!editor || editor.disposed || editor.getCode() !== code || playing) return;
+      void preview.toggle({
+        id: before ? "before" : "after",
+        name: before ? "Earlier rhythm" : "New rhythm",
+        draft: { ...editor.recordingSource(), code: before ? rhythm.code : code },
+        ...(!before && { follow }),
+        fromBar: 3,
+        bars: 2,
+      });
+    };
+    return (
+      <section
+        aria-label="Move the note"
+        className="flex flex-wrap items-center gap-2 rounded-card border border-accent/25 bg-lane-in px-4 py-3 text-sm"
+      >
+        <div className="min-w-[min(100%,16rem)] flex-1">
+          <h2 className="mb-1 font-sans font-semibold">Move the note</h2>
+          <p role="status">
+            {change?.text ?? "You changed more of the music. Choose Finish to keep working on this draft."}
+            {change?.moved && !heard && " Press Play to save your edit."}
+          </p>
+          {preview.error && (
+            <p role="alert" className="text-issue">
+              {preview.error}
+            </p>
+          )}
+        </div>
+        <Button size="sm" disabled={!editor || playing} onClick={() => audition(true)}>
+          {preview.playing === "before" ? "Stop before" : "Hear before"}
+        </Button>
+        {change && (
+          <>
+            <Button
+              size="sm"
+              disabled={!editor || playing || rhythm.code === code}
+              onClick={() => audition(false)}
+            >
+              {preview.playing === "after" ? "Stop mine" : "Hear mine"}
+            </Button>
+            <Button size="sm" disabled={!editor} onClick={() => select(change.range)}>
+              Select bar 4
+            </Button>
+            {rhythm.code !== code && (
+              <Button
+                size="sm"
+                disabled={!editor || playing}
+                onClick={() => {
+                  if (!editor || editor.disposed || editor.getCode() !== code) return;
+                  preview.stop();
+                  apply(rhythm.code);
+                }}
+              >
+                Restore rhythm
+              </Button>
+            )}
+          </>
+        )}
+        <Button size="sm" variant="link" onClick={() => setRhythm(null)}>
+          Finish
+        </Button>
+      </section>
+    );
+  }
   if (layers && phrase?.beat) {
     const from = code.lastIndexOf("~");
     return (
@@ -204,13 +275,13 @@ export function FirstNotes({
       baseline &&
       "Compare your saved ending with the original. Listen to the last note of each. Which one would you keep?") ||
     (empty
-      ? `The tempo sets the speed. Choose “Add ${plan.count} notes” for one note per ${plan.unit}, then press Play below the code.`
+      ? `The tempo sets the speed. Choose “Add ${plan.count} notes” for one note per ${plan.unit}, then press Play.`
       : target
         ? heard
           ? playing
             ? "Press Stop. Can you pick out the highest note? It’s the last one, g4."
             : "Make the last note lower. Select g4 in Strudel, type c4, then press Play."
-          : "Press Play below the code. Each name in the quotes is a note. Follow them from left to right, then press Stop."
+          : "Press Play. Each name in the quotes is a note. Follow them from left to right, then press Stop."
         : heard
           ? comparison
             ? playing
@@ -287,6 +358,18 @@ export function FirstNotes({
           <Button disabled={!editor} onClick={() => select(end)}>
             Select last note
           </Button>
+          {timing && (
+            <Button
+              disabled={!editor}
+              size="sm"
+              onClick={() => {
+                setRhythm(timing);
+                select(timing);
+              }}
+            >
+              Move the note
+            </Button>
+          )}
         </>
       ) : scaled ? (
         <Button

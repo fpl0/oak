@@ -169,8 +169,8 @@ export const R3: UnitSpec = {
           "The band plays drums and two chords, C then G7. The bass and the cowbell are yours. Put the bass on the tresillo, then make it your own: a cinquillo bell, a note on the last eighth that leads into the next bar, another sound, a tempo you like.",
         required: {
           rule: "onsets",
-          label: "The bass plays the tresillo in every bar",
-          why: "`onsets` on `@bass` with `contains` {0, 3/8, 3/4}, `excludes` {1/8, 1/4, 1/2, 5/8} and `perBar`: three heard attacks on the tresillo's places and none on the places it skips; 7/8 and the sixteenths stay free, so a pickup into the next bar passes. The starter (whole notes) fails; `<c2 g1>(3,8)`, the slots written out, degrees on `struct`, another sound and a pickup on the last eighth pass; `(3,4)` (the right call on four steps), `(5,8)` (the cinquillo in the bass) and the tresillo at `.gain(0)` fail.",
+          label: "Play the tresillo in every bar, starting on C then G in turn",
+          why: "Use `onsets` on `@bass` with `equals` {0, 3/8, 3/4}, `optional` {7/8}, `perBar` and `downbeatPcs` [0, 7]. The three starts are required. The player can add a pickup on the last eighth or use fifths between downbeats. The wrong root, an extra sixteenth, a cinquillo and a silent bass all fail.",
         },
         suggestions: [
           "a cinquillo on the cowbell (`onsets` on `perc` `equals` the cinquillo)",

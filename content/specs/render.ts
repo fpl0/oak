@@ -65,7 +65,7 @@ function lesson(l: LessonSpec): string {
     `**Skills.** Introduces: ${skills(m?.introduces ?? [])}. Practises: ${skills(m?.practises ?? [])}.`,
     "",
   );
-  const terms = l.steps.flatMap((s, i) => termsOf(s).map((t) => ({ t, step: `S${i + 1}` })));
+  const terms = l.steps.flatMap((s, i) => termsOf(s).map((t) => ({ t, step: s.id ?? `S${i + 1}` })));
   out.push(
     `**Terms (≤ 3, a pair counts once).** ${
       terms.length
@@ -100,7 +100,7 @@ function lesson(l: LessonSpec): string {
     const panels = s.panels?.length ? `; opens ${s.panels.join(", ")}` : "";
     const ex = `${kind}${w3}${w4}${panels}`;
     out.push(
-      `| S${i + 1}${i + 1 === l.wrapAt ? " (wrap)" : ""} | ${s.kind}${s.optional ? " (optional)" : ""} | ${ex} | ${(s.answer ?? []).join(", ") || "—"} | ${fmt(s.minutes)} | ${s.graded ? "yes" : ""} | ${cell(s.what)} | ${termsOf(s).join(", ")} |`,
+      `| ${s.id ?? `S${i + 1}`}${i + 1 === l.wrapAt ? " (wrap)" : ""} | ${s.kind}${s.optional ? " (optional)" : ""} | ${ex} | ${(s.answer ?? []).join(", ") || "—"} | ${fmt(s.minutes)} | ${s.graded ? "yes" : ""} | ${cell(s.what)} | ${termsOf(s).join(", ")} |`,
     );
   });
   out.push("");

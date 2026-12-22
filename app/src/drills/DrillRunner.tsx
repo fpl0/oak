@@ -196,6 +196,7 @@ import {
   leanLabels,
   leanText,
   meterLine,
+  modalStudy,
   modeLine,
   nearMissOf,
   outsideChordOf,
@@ -2378,7 +2379,7 @@ function factOf(
   const change = keyChangeOf(trial);
   if (change) return keyChangeLine(change);
   if (trial.family === "fam.key.mode") return modeLine(trial);
-  return pushLine(trial) ?? meterLine(trial);
+  return modalStudy(trial)?.fact ?? pushLine(trial) ?? meterLine(trial);
 }
 
 function FactLine(props: {

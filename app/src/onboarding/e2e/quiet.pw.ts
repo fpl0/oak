@@ -24,6 +24,23 @@ test.beforeEach(async ({ request }) => resetData(request, stack.apiURL));
 
 const H = { "x-oak": "1" };
 
+test("replaying the band keeps only the saved piano note editable", async ({ page, request }) => {
+  await noHmr(page);
+  await fromTheReaction(page, request, stack.apiURL, 2);
+  await page.getByRole("button", { name: "Back: Change one number" }).click();
+  await page.getByRole("button", { name: "Back: Your first loop" }).click();
+  await page.getByTestId("loop-continue").click({ timeout: 30000 });
+  await expectStep(page, "react");
+  await page.getByRole("button", { name: "Back: Change one number" }).click();
+  await expect(page.locator(".oak-mark-target")).toHaveText("2");
+  await page.getByRole("button", { name: "Select the boxed number" }).click();
+  await page.keyboard.type("6");
+  await expect(page.locator(".oak-mark-target")).toHaveText("6");
+  await expect(page.getByRole("textbox", { name: "Strudel code" })).toContainText("drums:");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByTestId("ending-6")).toBeVisible();
+});
+
 test("the first tutor question is an editable draft with no automatic send", async ({ page, request }) => {
   await noHmr(page);
   const sent: string[] = [];
@@ -49,9 +66,13 @@ test("all five styles play a preview, and coming back keeps the chosen band", as
   await noHmr(page);
   const problems = watchErrors(page);
   await fromTheReaction(page, request, stack.apiURL, 6);
-  for (const id of ["ending-4", "ending-6"]) {
+  for (const [id, label] of [
+    ["ending-4", "Original · 4 G"],
+    ["ending-6", "Yours · 6 B"],
+  ] as const) {
     await page.getByTestId(id).click();
-    await expect(page.getByTestId(id)).toHaveText("Stop", { timeout: 15_000 });
+    await expect(page.getByTestId(id)).toHaveAccessibleName(`Stop ${label}`, { timeout: 15_000 });
+    await expect(page.getByTestId(id)).toContainText(label);
   }
   await expect(page.getByTestId("ending-4")).toHaveAttribute("aria-pressed", "false");
 
@@ -186,6 +207,7 @@ test("Quiet mode: the whole onboarding without a microphone, keyboard only", asy
 
   await expectStep(page, "sketch");
   await expect(page.locator('[data-testid="workbench"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("screen-sketch")).toContainText("In mel, <…> plays one group per bar.");
   await shootAll(page, "11-sketch");
   await page.getByTestId("select-melody").focus();
   await page.keyboard.press("Enter");
@@ -286,7 +308,12 @@ test("a first edit works with visible controls alone, from the band to the isola
   const button = (label: string) => page.getByRole("button", { name: label, exact: true });
   await expect(transport.getByTestId("play-toggle")).toHaveText(/Stop/, { timeout: 20000 });
   await expect(page.getByTestId("bar-counter")).toHaveText(/Bar \d · Beat \d of 4/);
+  await expect(page.getByTestId("count-along").locator('[data-on="1"]')).toHaveCount(1);
   await expect(page.locator('[data-layer="mel"]')).toContainText("Next pass");
+  await expect(page.getByText(/Try muting the bass/)).toBeVisible({ timeout: 30000 });
+  await transport.getByTestId("mute-bass").click();
+  await expect(page.getByText(/Press Bass again/)).toBeVisible();
+  await transport.getByTestId("mute-bass").click();
   await page.getByTestId("loop-continue").click({ timeout: 30000 });
   await expectStep(page, "edit");
   await transport.getByTestId("play-toggle").click();
@@ -295,10 +322,16 @@ test("a first edit works with visible controls alone, from the band to the isola
   await expect(page.getByText("The piano is muted")).toBeVisible();
   await transport.getByTestId("mute-mel").click();
   await expect(page.getByText("The piano is muted")).toBeHidden();
+  await page.getByRole("radio", { name: "7, high C" }).check();
+  await expect(page.locator(".oak-mark-target")).toHaveText("7");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("radio", { name: "6, B" })).toBeChecked();
+  await expect(page.locator(".oak-mark-target")).toHaveText("6");
   await button("Select the boxed number").click();
   await expect(page.getByRole("textbox", { name: "Strudel code" })).toBeFocused();
   await page.keyboard.type("2");
   await expect(page.locator(".oak-mark-target")).toHaveText("2");
+  await expect(page.getByRole("radio", { name: "2, E" })).toBeChecked();
   await page.screenshot({ path: info.outputPath("first-note.png") });
   await button("Play my edit").click();
   await expectStep(page, "react");

@@ -207,6 +207,21 @@ describe("form-free rules", () => {
     const { row } = await fails(r, 'mel: note("c4 e4 f#4 g4")', 1, { key: C });
     expect(row.value).toBe(0.75);
   });
+  test("in-key needs pitched sound on the requested line, even with other music playing", async () => {
+    const r = rule({ rule: "in-key", key: { tonic: "D", mode: "minor" }, minRatio: 0.95, tracks: ["mel"] });
+    const backing = 'bass: note("d2 a1")\n';
+    for (const missing of [
+      "",
+      'mel: s("bd*4")',
+      'mel: note("d5").s("vibes").gain(0)',
+      'mel: note("d5").s("vibes").speed(0)',
+    ]) {
+      const { row, credit } = await fails(r, backing + missing);
+      expect(credit).toBe(0);
+      expect(row.diag?.params.detail).toContain("pitched note");
+    }
+    await passes(r, `${backing}mel: note("bb4 c#5 d5").s("vibes")`);
+  });
   test("range ≤ 15 semitones (C1); a two-octave leap fails with partial credit", async () => {
     const r = rule({ rule: "range", track: "mel", maxSpan: 15 });
     await passes(r, 'mel: note("c4 g4 c5 d5")');
@@ -731,4 +746,29 @@ describe("hand-voiced comping stabs and duplicate resolution in contains-rn", ()
     const res = await fails(r, code, 2, { pickup: { units: rat(1, 1) } });
     expect(res.row.diag?.where?.bar).toBe(1);
   });
+});
+
+test("a stopped hat cannot mark a backbeat, and a stopped ride cannot swing", async () => {
+  const hats = rule({
+    rule: "onsets",
+    track: "hats",
+    drum: "hatClosed",
+    perBar: true,
+    equals: [rat(1, 4), rat(3, 4)],
+  });
+  const hatLine = 'hats: s("~ hh ~ hh")';
+  await passes(hats, hatLine);
+  await fails(hats, `${hatLine}.speed(0)`);
+  const ride = rule({
+    rule: "swing",
+    track: "drums",
+    drums: ["ride"],
+    subdivision: 8,
+    ratio: [1.45, 2.4],
+    skipBeats: [2, 4],
+  });
+  const line = 'drums: s("rd [rd rd] rd [rd rd]").swingBy(1/3,4)';
+  await passes(ride, line, 2);
+  await fails(ride, `${line}.speed(0)`, 2);
+  await fails(ride, line.replace("1/3", '"<0.33 0>"'), 2);
 });

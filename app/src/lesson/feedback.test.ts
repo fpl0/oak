@@ -150,6 +150,27 @@ describe("answers picked, typed and sung are not 'notes that differ'", () => {
     expect(line).toBe("Listen again. Can you sing or tap what you heard before you choose?");
     expect(issueLines(viewFor(r, 0, false, render), { kind: "answer", listen: true })).toEqual([]);
   });
+  test("a first retry gives a listening strategy independently of the hidden correction", () => {
+    const r = slotted([1]);
+    const view = viewFor(r, 0, false, () => "SECRET");
+    for (const [skill, focus] of [
+      ["D01", "first piano note"],
+      ["R05", "Tap the beat"],
+      ["C05", "top note"],
+      ["D05", "gaps"],
+    ] as const) {
+      const shape = shapeOf({
+        kind: "identify",
+        stimulus: { src: "code", bars: 1, code: 'mel: note("f4")' },
+        answer: { ui: "choice", options: [] },
+        skills: [{ skill, w: 1 }],
+      } as unknown as IdentifyEx);
+      const line = summaryOf(view, r, shape);
+      expect(line).toContain(focus);
+      expect(line).not.toContain("SECRET");
+      expect(issueLines(view, shape)).toEqual([]);
+    }
+  });
   test("a missed pitch comparison gives a listening strategy without giving away the direction", () => {
     const r = slotted([1]);
     const shape = generated("fam.pit.compare");

@@ -272,6 +272,26 @@ const melodyShape: CorrectionRule = (n, ctx, p) => {
   // priority even when silent. Never splice in a second track to meet the goal.
   const track = n.byTrack.mel ? "mel" : (n.roles.melody ?? "mel");
   const fail = no(ctx, track);
+  if (part === "diminuendo") {
+    // The pitches and rhythm are given. Check the gain at each attack so a
+    // repeated level or a muted note cannot stand in for a softer note.
+    const notes = heard(n, track, 1);
+    let first = 0;
+    let previous = Infinity;
+    for (let beat = 0; beat < 4; beat++) {
+      const onset = rat(beat, 4);
+      const note = notes.find((e) => R.eq(e.onset, onset));
+      if (!note) return fail(`Give beat ${beat + 1} enough gain to hear its note`, onset);
+      if (note.gain > 1) return fail(`Lower the gain on beat ${beat + 1} to 1 or less`, onset);
+      if (note.gain >= previous)
+        return fail(`Make beat ${beat + 1} softer than beat ${beat}. Use a smaller number in .gain()`, onset);
+      if (beat === 0) first = note.gain;
+      previous = note.gain;
+    }
+    return previous <= first / 2
+      ? yes("Each note gets softer as the tune climbs")
+      : fail("All four levels fall. Lower beat 4 to half the gain on beat 1 or less", rat(3, 4));
+  }
   if (part === "eight" || part === "midpoint") {
     // The backing is the eight-bar phrase in C. Repeating a shorter pattern
     // to fill the analysis window doesn't turn it into a longer melody.

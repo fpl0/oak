@@ -220,10 +220,10 @@ test("a capstone review is a card whose bar links light the bars, by mouse and k
     capstoneId: "C0",
     code: 'setcpm(96/4)\n\ndrums: s("bd*4, ~ sd ~ sd, hh*8")',
   });
-  await panel(page).getByTestId("quick-actions").getByRole("button", { name: "Request review" }).click();
-  await waitDone(page);
-  const review = lastMessage(page).getByTestId("review");
+  const review = await requestSavedReview(page);
   await expect(review).toContainText("Claude's comments never affect pass or fail.");
+  // Exercise the bar links on the saved review. A live response is replaced
+  // when the thread history arrives.
   const barLinks = review.locator('[data-token="bars"]');
   expect(await barLinks.count()).toBeGreaterThanOrEqual(3);
   await barLinks.first().click();
@@ -259,8 +259,24 @@ for (const m of SCREENSHOT_MATRIX)
       capstoneId: "C0",
       code: 'setcpm(96/4)\n\ndrums: s("bd*4, ~ sd ~ sd, hh*8")',
     });
-    await panel(page).getByTestId("quick-actions").getByRole("button", { name: "Request review" }).click();
-    await waitDone(page);
-    await lastMessage(page).getByTestId("review").scrollIntoViewIfNeeded();
+    const review = await requestSavedReview(page);
+    await review.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/w4-review-${m.theme}-${m.width}x${m.height}.png` });
   });
+
+// Earlier screenshots can leave a completed review in this thread. Wait for
+// this request to finish and for the streamed reply to become a history entry.
+async function requestSavedReview(page: Page) {
+  const button = panel(page).locator('[data-action="review"]');
+  const response = page.waitForResponse("**/api/tutor/reviews/capstone");
+  await button.click();
+  const reply = await response;
+  expect(reply.ok()).toBe(true);
+  await reply.finished();
+  await expect(button).toHaveText("Request review");
+  await expect(lastMessage(page)).toHaveAttribute("data-status", "done");
+  await expect(lastMessage(page)).not.toHaveAttribute("aria-busy", /.+/);
+  const review = lastMessage(page).getByTestId("review");
+  await expect(review.getByTestId("review-revisions")).toBeVisible();
+  return review;
+}

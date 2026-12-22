@@ -54,7 +54,7 @@ export const TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
 drums: s("bd ~ sd ~")
 chords: chord("<C Am F G>").voicing().s("piano").gain(.55)
 bass: chord("<C Am F G>").rootNotes(2).s("sawtooth").lpf(600)`,
-    hint: "The bass plays the root of each chord, two octaves down. Change the chords in both lines and press Run: the bass follows.",
+    hint: "The bass plays each root in octave 2. Change a chord in both lines and listen for the new low note.",
   },
   "tb.const": {
     code: `setcpm(96/4)
@@ -162,7 +162,7 @@ bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(500)`,
 drums: s("bd ~ sd ~")
 chords: chord("<C Am F G>").anchor("g4").mode("below").voicing().s("piano").gain(.5)
 mel: n("<[0 1 2 4] [3 2 1 ~] [2 3 4 5] [4 ~ ~ ~]>").scale("C4:major:pentatonic").s("piano")`,
-    hint: "Five notes, no half steps: every note of C major pentatonic fits over every chord here. Change the numbers freely.",
+    hint: "C major pentatonic has five notes and no half steps. Hold E over the C chord, then over F. Can you hear the same note turn from a chord tone into a colour?",
   },
   "scale.minor-pentatonic": {
     code: `setcpm(96/4)
@@ -376,7 +376,7 @@ hats: s("hh*8").swing(4).gain(.35)
 chords: chord("<Dm7 G7 C^7 A7>").dict("lefthand").voicing().struct("~ x ~ x").s("piano").gain(.6)
 bass: chord("<Dm7 G7 C^7 A7>").rootNotes(2).s("fingerbass")`,
     key: { tonic: "C", mode: "major" },
-    hint: 'Left-hand voicings leave the root to the bass and keep the 3rd and the 7th close together in the middle of the piano. Delete .dict("lefthand") and press Run to hear the default voicing jump about.',
+    hint: 'Listen for the 3rd and 7th in the piano. The bass can carry the root on its own. Remove .dict("lefthand") and follow the top note again.',
   },
   "snd.jazzgtr": {
     code: `setcpm(116/4)

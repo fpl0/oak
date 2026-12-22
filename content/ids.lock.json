@@ -5628,7 +5628,15 @@
       "kind": "exercise"
     },
     {
+      "id": "U03.L09/higher-and-softer",
+      "kind": "exercise"
+    },
+    {
       "id": "U03.L09/join-the-notes",
+      "kind": "exercise"
+    },
+    {
+      "id": "U03.L09/lower-and-louder",
       "kind": "exercise"
     },
     {
@@ -15557,6 +15565,14 @@
       "kind": "step"
     },
     {
+      "id": "U03.L09/S7",
+      "kind": "step"
+    },
+    {
+      "id": "U03.L09/S8",
+      "kind": "step"
+    },
+    {
       "id": "U03.L10/S1",
       "kind": "step"
     },
@@ -18605,6 +18621,10 @@
       "kind": "term"
     },
     {
+      "id": "term.crescendo",
+      "kind": "term"
+    },
+    {
       "id": "term.cutoff",
       "kind": "term"
     },
@@ -18638,6 +18658,10 @@
     },
     {
       "id": "term.diminished-triad",
+      "kind": "term"
+    },
+    {
+      "id": "term.diminuendo",
       "kind": "term"
     },
     {

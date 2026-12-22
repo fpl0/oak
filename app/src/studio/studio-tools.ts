@@ -137,6 +137,60 @@ export function pianoEnding(code: string) {
 
 type PianoEnding = NonNullable<ReturnType<typeof pianoEnding>>;
 
+/** A rhythm exercise needs exactly one piano attack in the last four beats.
+ * The comparison belongs to this draft, including the learner's earlier edits. */
+export function rhythmStart(code: string) {
+  const end = pianoEnding(code);
+  if (end?.cell.match(/\d/g)?.length !== 1) return null;
+  const line = code.split("\n").find((s) => s.startsWith("mel:"));
+  if (!line || !/^mel:\s*n\("<[^"]+>"\)\.scale\("C4:major"\)\.s\("piano"\)\s*$/.test(line)) return null;
+  const from = end.from - end.cell.indexOf(String(end.value));
+  const to = from + end.cell.length;
+  const beat = end.cell.split(/\s+/).indexOf(String(end.value)) + 1;
+  return { code, from, to, beat, value: end.value };
+}
+
+export type RhythmStart = NonNullable<ReturnType<typeof rhythmStart>>;
+
+/** A simple edit is safe to select and undo. Never replace anything beyond
+ * the four slots, or claim to understand a new grouping, effect or part. */
+export function rhythmChange(start: RhythmStart, code: string) {
+  const before = start.code.slice(0, start.from);
+  const after = start.code.slice(start.to);
+  if (!code.startsWith(before) || !code.endsWith(after)) return null;
+  const range = { from: start.from, to: code.length - after.length };
+  const cell = code.slice(range.from, range.to);
+  if (!/^[~\d \t]*$/.test(cell)) return null;
+  const slots = cell.trim().split(/\s+/);
+  const notes = slots.filter((s) => s !== "~");
+  const beat = slots.indexOf(String(start.value)) + 1;
+  const prompt = `In bar 4, your piano plays ${start.value} on beat ${start.beat}. Tap a different beat. Move the same number there and use ~ for each of the other three beats.`;
+  if (slots.length !== 4)
+    return {
+      range,
+      moved: false,
+      text: "Keep four beats in the group. Write one number and three rests (~), separated by spaces.",
+    };
+  if (notes.length !== 1)
+    return {
+      range,
+      moved: false,
+      text: `The piano plays ${notes.length === 0 ? "no notes" : `${notes.length} notes`} in bar 4. Keep just one ${start.value} and three rests (~).`,
+    };
+  if (!beat)
+    return {
+      range,
+      moved: false,
+      text: `The pitch changed too. Keep ${start.value} so you can hear the rhythm change on its own.`,
+    };
+  if (beat === start.beat) return { range, moved: false, text: prompt };
+  return {
+    range,
+    moved: true,
+    text: `The same note moved from beat ${start.beat} to beat ${beat}. Listen with the band. Which ending leaves more space before the first note comes back?`,
+  };
+}
+
 export function describeEnding(original: PianoEnding, now: PianoEnding) {
   const pitch =
     now.value === 7

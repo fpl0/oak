@@ -775,6 +775,13 @@ function AllRenderer(props: ExerciseRendererProps) {
           ? { stage: leadStage }
           : {})}
       hidePrompt={quietSet}
+      listeningTip={
+        !quietSet
+          ? undefined
+          : quietHome
+            ? "Imagine the loop stopping. Which note could you hold to make it sound finished? Compare that note with the keys."
+            : "Try one call at a time. Tap its rhythm, then follow the pitch with your hand. Can you hear both together in your head?"
+      }
       answer={
         <>
           {quietSet && (

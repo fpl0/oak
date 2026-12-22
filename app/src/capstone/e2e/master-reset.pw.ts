@@ -12,7 +12,10 @@ test("CF-A forgets the previous reference level and credit after silence or edit
   await page.routeWebSocket(/.*/, () => {});
   await seedFirst(page, ["CF-A.S3 done"], false);
   await page.goto("/capstone/CF-A");
-  await setCode(page, "CF-A", CF_A_SINGLE.replace(/^([a-z]+: .+)$/gm, "$1.gain(.06)"));
+  const play = page.getByTestId("play-toggle");
+  await expect(play).toBeEnabled({ timeout: 30000 });
+  const quiet = CF_A_SINGLE.replace(/^([a-z]+: .+)$/gm, "$1.gain(.06)");
+  await setCode(page, "CF-A", quiet);
   const master = page.getByTestId("master-card");
   const limiter = master.getByRole("tab", { name: /The limiter/ });
   const reference = master.getByRole("tab", { name: /A reference listen/ });
@@ -25,7 +28,11 @@ test("CF-A forgets the previous reference level and credit after silence or edit
   const rms = () => page.evaluate(() => (globalThis as Sound).__oakStrudel.master.level().rms);
   const gain = () => page.evaluate(() => (globalThis as Sound).referenceGain?.value ?? -1);
   await limiter.click();
-  const play = page.getByTestId("play-toggle");
+  expect(
+    await page.evaluate(() =>
+      (globalThis as Sound).__oakStrudel.editors.get("oak_capstone-CF-A_0_")?.getCode(),
+    ),
+  ).toBe(quiet);
   await play.click();
   await expect.poll(rms, { timeout: 30000 }).toBeGreaterThan(0.001);
   await measure.click();
@@ -81,4 +88,30 @@ test("CF-A forgets the previous reference level and credit after silence or edit
   await limiter.click();
   await expect(reading).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("the first edit survives opening the mastering workbench", async ({ page }) => {
+  await page.routeWebSocket(/.*/, () => {});
+  await seedFirst(page, ["CF-A.S3 done"], false);
+  const quiet = CF_A_SINGLE.replace(/^([a-z]+: .+)$/gm, "$1.gain(.06)");
+  // Paste as soon as the editor is registered, before React publishes its handle to the transport.
+  await page.addInitScript((code) => {
+    const observer = new MutationObserver(() => {
+      const editor = (globalThis as Sound).__oakStrudel?.editors.get("oak_capstone-CF-A_0_");
+      if (!editor || editor.disposed) return;
+      observer.disconnect();
+      editor.view.dispatch({
+        changes: { from: 0, to: editor.view.state.doc.length, insert: code },
+        userEvent: "input.paste",
+      });
+    });
+    observer.observe(document, { subtree: true, childList: true });
+  }, quiet);
+  await page.goto("/capstone/CF-A");
+  await expect(page.getByTestId("play-toggle")).toBeEnabled({ timeout: 30000 });
+  await expect(page.getByTestId("workbench")).toHaveAttribute("data-analysis", "ready", { timeout: 30000 });
+  const draft = await page.evaluate(() =>
+    (globalThis as Sound).__oakStrudel.editors.get("oak_capstone-CF-A_0_")?.getCode(),
+  );
+  expect(draft).toBe(quiet);
 });

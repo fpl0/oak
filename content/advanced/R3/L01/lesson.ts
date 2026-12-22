@@ -77,14 +77,6 @@ const CINQUILLO_ONSETS: Rat[] = [
   [5, 8],
   [3, 4],
 ];
-/** The eighth-note places the tresillo leaves empty, beats 2 and 3 among them (the last one, 7/8, stays free). */
-const TRESILLO_GAPS: Rat[] = [
-  [1, 8],
-  [1, 4],
-  [1, 2],
-  [5, 8],
-];
-
 /** The bass plays the tresillo in every bar, and nothing else. */
 const BASS_TRESILLO: RubricRule = {
   id: "bass-tresillo",
@@ -167,16 +159,18 @@ const earPart = (id: string, prompt: string, pattern: string, answer: EarAnswer)
  */
 const MAKE_STARTER = code('bass: note("<c2 g1>").s("fingerbass")', 'perc: s("cb*4").gain(.5)');
 const make = (...lines: string[]) => code(...lines);
-/** The Make's one rule: three heard bass attacks on the tresillo's places, none on the places it skips. */
+/** The Make's one rule: the tresillo on the roots, with room for a pickup on the last eighth. */
 const MAKE_TRESILLO: RubricRule = {
   id: "bass-tresillo",
-  label: "The bass plays on eighths 1, 4 and 7 of every bar, and not on eighths 2, 3, 5 or 6",
+  label:
+    "Bass on eighths 1, 4 and 7, starting each bar on C then G in turn. Eighth 8 can lead into the next bar.",
   required: true,
   skills: ["R18"],
   rule: "onsets",
   track: "@bass",
-  contains: TRESILLO_ONSETS,
-  excludes: TRESILLO_GAPS,
+  equals: TRESILLO_ONSETS,
+  optional: [[7, 8]],
+  downbeatPcs: [0, 7],
   perBar: true,
 };
 
@@ -189,7 +183,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L01",
-  version: 6,
+  version: 7,
   title: "Tresillo & Cinquillo",
   objective: "I can write the tresillo and the cinquillo, by hand and with (k,n), and hear which is which.",
   key: { tonic: "C", mode: "major" },
@@ -484,11 +478,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-tresillo-groove",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Tresillo groove",
         prompt:
-          "Write the bass for both verses of your song, over C then G7: the tresillo, on C in one bar and G in the next. Done when it plays eighths 1, 4 and 7 of every bar, and not 2, 3, 5 or 6. Also on the checklist: a cinquillo on the cowbell, a tempo of 90 to 120.",
+          "Write the bass for both verses over C then G7. Start each pair of bars on C in the first bar and G in the second. Play eighths 1, 4 and 7 in every bar. You can add a pickup on eighth 8. Try a cinquillo on the cowbell at 90 to 120 BPM.",
         skills: [{ skill: "R18", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -560,6 +554,18 @@ export default defineLesson({
               ),
             },
             expect: "pass",
+          },
+          {
+            name: "the right rhythm on the wrong bass notes",
+            response: { code: make('bass: note("<c2 f1>(3,8)").s("fingerbass")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "an extra sixteenth between the tresillo hits",
+            response: { code: make('bass: note("<c2 g1>").struct("[x x] ~ ~ x ~ ~ x ~").s("fingerbass")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "the right call, three hits on four steps: (3,4)",

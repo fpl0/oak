@@ -105,6 +105,9 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       const v = view.current;
       scene.current?.setAttribute("transform", `translate(${v.tx} ${v.ty}) scale(${v.k})`);
       svg.current?.setAttribute("data-scale", v.k.toFixed(3));
+      // Keep the main branch names legible at whole-tree scale. Cap the size in tree
+      // coordinates so neighbouring leaves still have room in very short windows.
+      svg.current?.style.setProperty("--branch-title", `${Math.min(40, Math.max(22, 13 / v.k))}px`);
       // The branch sub-labels are 12 units tall: below 11 px on screen they are unreadable, so they wait for a zoom.
       svg.current?.setAttribute("data-details", 12 * v.k >= 11 ? "shown" : "hidden");
     });
@@ -317,9 +320,9 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       >
         <title>{description}</title>
         <rect x={-21} y={-23} width={42} height={46} rx={12} fill="transparent" />
+        {targets.has(n.id) && <circle r={23} className="illustrated-next" />}
         <rect className="illustrated-focus-gap" x={-22} y={-24} width={44} height={48} rx={13} />
         <rect className="illustrated-focus oak-focus" x={-22} y={-24} width={44} height={48} rx={13} />
-        {targets.has(n.id) && <circle r={23} className="illustrated-next" />}
         <g className="illustrated-glyph">{glyph}</g>
       </g>
     ),

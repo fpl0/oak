@@ -36,6 +36,12 @@ const BOTH = "<[2 2 3 4] [4 3 2 1] [0 0 1 2] [2 1 1@2] [~ 0 2 3] [4@4] [~ 0 2 3]
 
 const HOOK = deg(ODE, "C4:major", ".legato(.9)");
 
+// The same four pitches and attacks on both cards. Reverse only their levels.
+const shape = (notes: string, levels: string) => deg(notes, "C4:major", `.gain("${levels}")`);
+const SOFTER = shape("4 3 2 1", ".9 .6 .4 .2");
+const LOUDER = shape("4 3 2 1", ".2 .4 .6 .9");
+const climb = (levels: string) => shape("0 1 2 4", levels);
+
 /** The Band takes the key of the learner's `.scale()`, so a tune moved to another key keeps its backing. */
 const BAND = { band: "band.two-chord-vamp", followsLearnerKey: true } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -61,10 +67,10 @@ const MAKE_STARTER = deg("<[0 2 4 7] [5 3 5 7] [4 2 0 2] [5 3 5 ~]>");
 
 export default defineLesson({
   id: "U03.L09",
-  version: 8,
+  version: 9,
   title: "Tunes by Number",
   objective:
-    "I can write a known tune as degrees, tell its steps from its leaps, join its notes with .legato(), and sing a new tune from the staff.",
+    "I can write a tune in degrees, hear its steps and leaps, shape its length and loudness, and sing a new tune from the staff.",
   key: { tonic: "C", mode: "major" },
   meter: "4/4",
   bpm: BPM,
@@ -73,6 +79,8 @@ export default defineLesson({
   terms: [
     { id: "term.leap", step: "S3" },
     { id: "term.legato", step: "S4" },
+    { id: "term.crescendo", step: "S7" },
+    { id: "term.diminuendo", step: "S7" },
   ],
   canDo: ["cd.sing.sight"],
   wrapAt: "S4",
@@ -327,6 +335,139 @@ export default defineLesson({
           { family: "fam.not.read", mode: "review-if-due" },
         ],
         tests: [],
+      },
+    },
+    {
+      id: "S7",
+      kind: "compare",
+      title: "Lower and louder",
+      minutes: 0.5,
+      ui: { panels: { roll: false, staff: false, keyboard: false }, band: false },
+      exercise: {
+        kind: "identify",
+        id: "lower-and-louder",
+        version: 1,
+        role: "practice",
+        prompt:
+          "Play both cards. Each piano line steps down from sol to re. Which gets louder as the notes get lower?",
+        skills: [{ skill: "M01", w: 1 }],
+        hints: ladder(
+          "Hum the same four notes twice. Can you change how strongly you sing them?",
+          "Compare the first and last notes on each card. Which ends more strongly than it begins?",
+          "Listen to the two opening notes again. Find the card that starts softly and grows.",
+        ),
+        stimulus: { src: "code", code: LOUDER, bars: 1, showCode: false },
+        cue: { context: "none", countInBars: 0, click: false, replays: -1 },
+        answer: {
+          ui: "choice",
+          layout: "audio-cards",
+          options: [
+            { id: "softer", label: "Card A", audio: SOFTER, audioBars: 1 },
+            { id: "louder", label: "Card B", audio: LOUDER, audioBars: 1 },
+          ],
+        },
+        correct: { choice: ["louder"] },
+        feedbackText: {
+          "id.wrong": "Both lines go down in pitch. Listen for the one where the last note sounds strongest.",
+        },
+        tests: [
+          { name: "grows", response: { answer: { choice: ["louder"] } }, expect: "pass" },
+          {
+            name: "fades",
+            response: { answer: { choice: ["softer"] } },
+            expect: "fail",
+            feedback: ["id.wrong"],
+          },
+        ],
+      },
+    },
+    {
+      id: "S8",
+      kind: "modify",
+      title: "Higher and softer",
+      minutes: 1.25,
+      graded: true,
+      ui: { panels: ROLL, rollLabels: "degree+solfege", band: false },
+      exercise: {
+        kind: "code-modify",
+        id: "higher-and-softer",
+        version: 1,
+        role: "check",
+        prompt:
+          "Make a diminuendo as the tune climbs. Edit the four numbers in `.gain()`, one per beat. Let each be smaller than the one before. End at half the first value or less. Keep all four notes audible. Choose your own levels up to 1.",
+        skills: [{ skill: "M01", w: 1 }],
+        code: { starter: climb("⟪.6 .6 .6 .6⟫") },
+        reference: { solutions: [climb(".9 .6 .4 .2")], bars: 1 },
+        matcher: {
+          m: "rubric",
+          rules: [
+            {
+              id: "soften",
+              label: "Four successively softer notes, ending at half the opening gain or less",
+              required: true,
+              skills: ["M01"],
+              rule: "custom",
+              fn: "melody-shape",
+              params: { part: "diminuendo" },
+            },
+          ],
+        },
+        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        target: { audible: true, showRoll: false },
+        feedbackText: { "rubric.unmet": "{detail}." },
+        hints: ladder(
+          "Sing do re mi sol, letting your voice grow softer with each step. Which note starts strongest?",
+          "The first number sets the level of do. Lower the next number for re, and lower each one after that.",
+          "Try starting with `.8 .6`. Give mi a smaller number, then finish at .4 or below on sol.",
+        ),
+        tests: [
+          { name: "reference", response: { code: climb(".9 .6 .4 .2") }, expect: "pass" },
+          { name: "half at the end", response: { code: climb("1 .8 .65 .5") }, expect: "pass" },
+          { name: "a soft opening", response: { code: climb(".5 .45 .3 .2") }, expect: "pass" },
+          { name: "largest drop first", response: { code: climb(".8 .4 .3 .25") }, expect: "pass" },
+          {
+            name: "unchanged",
+            response: { code: climb(".6 .6 .6 .6") },
+            expect: "fail",
+            feedback: ["code.unchanged"],
+          },
+          {
+            name: "crescendo",
+            response: { code: climb(".2 .4 .6 .9") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two levels",
+            response: { code: climb(".8 .2") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "accent on mi",
+            response: { code: climb(".8 .5 .7 .2") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "narrow change",
+            response: { code: climb(".8 .7 .6 .5") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "missing sol",
+            response: { code: climb(".8 .6 .4 0") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "changed notes",
+            response: { code: SOFTER },
+            expect: "fail",
+            feedback: ["code.edit-outside"],
+          },
+        ],
       },
     },
     {

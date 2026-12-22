@@ -55,7 +55,7 @@ export const U07: UnitSpec = {
     {
       id: "U07.L01",
       author: "U07a",
-      idea: "A melody has a shape: it moves mostly by step with a few leaps, and it reaches its high point once, late, and comes home. The range lens shows the shape; you place the high point on purpose.",
+      idea: "I can place the highest note of a melody on purpose and listen for the effect of a crescendo elsewhere.",
       hook: {
         hear: "An eight-bar tune over the Band's phrase (I IV I V | I IV V I): it climbs by steps and small leaps, reaches its highest note, degree 4 an octave up (F), in bar 6, and steps home.",
         code: `${T(92)}mel: n("<[0 1 2 ~] [3 4 5 ~] [4 ~ 2 ~] [1@3 ~] [2 ~ 4 5] [10 9 7 ~] [6 5 4 ~] [2 1 0@2]>").scale("C4:major").s("piano")`,
@@ -104,7 +104,7 @@ export const U07: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Two audio cards: the same tune with its high point in bar 2, then again in bar 6. Which one goes somewhere?",
+          what: "Compare two four-bar phrases. Which saves the highest note for bar 3?",
           term: "term.climax",
         },
         {
@@ -121,6 +121,7 @@ export const U07: UnitSpec = {
           what: "The hook on the treble staff: the notes rise up the page to bar 6 and come down; the degree labels under them.",
         },
         {
+          id: "S9",
           kind: "modify",
           exercise: "code-modify",
           answer: ["code"],
@@ -130,11 +131,12 @@ export const U07: UnitSpec = {
           term: "term.gap-fill",
         },
         {
+          id: "S8",
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "An eight-bar tune over the Band's phrase with one high point.",
+          what: "Write an eight-bar tune with one high point. Try shifting the loudest bar without changing pitch.",
         },
       ],
       wrapAt: 4,

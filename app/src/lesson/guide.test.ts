@@ -30,6 +30,14 @@ describe("Read the code", () => {
     expect(patternTokens(example, toolbox, known).map((t) => t.name)).toEqual(["s"]);
     expect(patternTokens('s("bd', toolbox, unlocked)).toEqual([]);
   });
+  test("the opening listening preview explains the loop without unlocking other syntax", () => {
+    const known = new Set(toolbox.filter((t) => t.id === "tb.label").map((t) => t.id));
+    const code = 'mel: n("<[0 ~ 7] [7 4 0]>").scale("C4:major").rev().s("piano")';
+    const names = patternTokens(code, toolbox, known, true).map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["mel:", "n", "< >", "[ ]", "~", ".scale", "piano"]));
+    expect(names).not.toContain(".rev");
+    expect(patternTokens(code, toolbox, known).map((t) => t.name)).toEqual(["mel:"]);
+  });
 });
 
 describe("Beat by beat", () => {

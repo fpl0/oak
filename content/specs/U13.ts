@@ -558,13 +558,13 @@ export const U13: UnitSpec = {
           term: ["term.compound-meter", "term.simple-meter"],
         },
         {
-          kind: "modify",
-          exercise: "code-modify",
+          kind: "quiz",
+          exercise: "staff-read",
           answer: ["code"],
           features: ["meter.compound"],
           minutes: 1.25,
           graded: true,
-          what: "Take two bars of 6/8 down by ear. Keep the first kick, hear the snare repeat on the fourth eighth and place the second kick on the sixth eighth in bar 1 and the third in bar 2. Compare the kick and snare separately with the audible target.",
+          what: "Read two bars of 6/8 from the staff. Keep the written pitches, group the eighths in threes and give the dotted quarter, quarter notes and final rest their lengths in code. Compare pitch, starts and lengths on `mel`.",
         },
         {
           kind: "modify",
@@ -573,7 +573,7 @@ export const U13: UnitSpec = {
           features: ["meter.compound"],
           minutes: 0.75,
           graded: true,
-          what: "Join the same two bars in 12/8 at `setcpm(60/4)`. Two different kick groups side by side inside one cycle, two snare hits and twelve hats must sound at the same times as in 6/8. Compare all three drum parts and the tempo.",
+          what: "Join the opening kick and a new reply in 12/8 at `setcpm(60/4)`. The first group has kicks on eighths 1 and 6, the second on 1 and 3. Repeat the snare pattern and write twelve hats in one cycle. Compare all three drum parts and the tempo.",
         },
         {
           kind: "ear",
@@ -591,7 +591,7 @@ export const U13: UnitSpec = {
           features: ["meter.compound"],
           minutes: 2.75,
           panels: ["chords"],
-          what: "The learner's 6/8 ballad, from held chords and a kick on one.",
+          what: "The learner's 6/8 ballad, from held chords and a kick on one. After saving, regroup a tune in 3/4 in the Studio by changing only the bass rhythm, keeping both bars two seconds long.",
         },
       ],
       wrapAt: 5,
@@ -604,7 +604,7 @@ export const U13: UnitSpec = {
           why: "The `onsets` rule checks the snare on the fourth eighth in each bar and excludes the first three eighth-note positions. An answering snare after the backbeat is welcome.",
         },
         suggestions: [
-          'the hats are accented in threes: at least four quiet hats between the loud ones (`velocity-ghosts`, `track: "hats"`, `on: "any"`, `min: 4`; PLANNED)',
+          'accent eighths 1 and 4 on the hats in every bar (`grouping-accents` on `hats` with groups `["3", "3"]`)',
           "a tempo that sways, 50–72 dotted quarters a minute (`tempo-bpm`)",
           'the chords are arpeggiated (`uses`, `tool: "tb.arp"`)',
         ],
@@ -618,8 +618,8 @@ export const U13: UnitSpec = {
         { family: "fam.rhy.echo", mode: "review-if-due", level: 7 },
       ],
       mistakes: [
-        "first modify: the snare on the third and fifth eighths (`~ ~ sd ~ sd ~`, a waltz): `rhythm.displaced` and `rhythm.extra`; the snare on the fourth of eight steps (a 4/4 habit, `~ ~ ~ sd ~ ~ ~ ~`): `rhythm.displaced`; the unchanged starter: `code.unchanged`",
-        "second modify: `setcpm(60/2)` kept (twice too fast): `code.setcpm-form`; `setcpm(180/4)` (the eighth counted as the beat, three times too fast): `code.tempo`; only six steps in the twelve-step bar: `rhythm.missing`",
+        "Reading the dotted quarter as a plain quarter moves the preceding notes (`melody.extra-note`, `melody.missing-note`). Holding the last note through the rest changes its length (`rhythm.duration`).",
+        "Repeating the opening kick twice gives `rhythm.extra` and `rhythm.missing`. Restoring `setcpm(60/2)` doubles the speed (`code.setcpm-form`). Counting eighths as beats with `setcpm(180/4)` triples it (`code.tempo`).",
         "tap: six taps a bar or three: fail (`tap.extra`, `tap.missed`)",
         "investigate: the first version taken for the waltz, or 120 eighths: `investigate.wrong`",
         "Make: the starter, and a snare on the third and fifth eighths: `rubric.unmet`",
@@ -632,7 +632,7 @@ export const U13: UnitSpec = {
       epr: {
         enjoyment:
           "A slow 6/8 soul ballad that sways: the learner's own backbeat and kick under rolled seventh chords on the Rhodes. It sounds like the last dance of the night, and nothing they have written before moves like it.",
-        pace: "One idea: beats that divide in three. 6/8 carries the lesson; 12/8 is one small step (two bars joined). 9/8, tempo changes and the 3/4-against-6/8 play of hemiola are left out; the reading of compound meter on the staff is shown tomorrow beside triplets.",
+        pace: "Read 6/8 on the staff, then join two bars in 12/8. After saving, learners can try grouping six eighths into three pairs in their own music. Tomorrow puts compound meter beside triplets.",
         return:
           "The Coda says: you can now write a groove in 6/8 and in 12/8, and feel two beats where there are six notes. Next: three to a beat inside 4/4, the triplet.",
       },

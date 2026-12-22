@@ -25,6 +25,8 @@ test("U03.L02 S8 with the fake microphone: the take, per-target marks, stored, n
   await page.goto("/learn/U03.L02?step=S8");
   await stepIs(page, "S8");
   await expect(page.getByTestId("quiet-chip")).toHaveCount(0);
+  await expect(page.getByTestId("hint")).toBeVisible();
+  await expect(page.getByText("Listening tip", { exact: true })).toHaveCount(0);
   await expect(page.getByTestId("sing-targets").locator("li")).toHaveCount(5);
   await expect(page.getByTestId("sing-how")).toContainText("chords set home");
   await expect(page.getByTestId("continue")).toBeEnabled();
@@ -85,6 +87,8 @@ test("Quiet mode: a sight-sing with an identify fallback asks for the degrees in
   await stepIs(page, "S5");
   const box = page.getByTestId("sing-quiet-identify");
   await expect(box).toBeVisible();
+  await page.getByText("Listening tip").click();
+  await expect(page.getByText(/Find the first note on the staff/)).toBeVisible();
   // Read the staff first. The exact degrees and their sound come back after a check.
   await expect(page.getByTestId("sing-targets")).toHaveCount(0);
   await expect(box.getByTestId("hear-it")).toHaveCount(0);
@@ -131,6 +135,15 @@ test("Quiet mode plays both notes for pitch memory and counts each imagined call
   await page.goto("/learn/U02.L07?step=S2");
   await stepIs(page, "S2");
   await expect(page.getByTestId("step-task")).toHaveCount(0);
+  const footer = page.getByTestId("step-footer");
+  await expect(footer.getByTestId("hint")).toHaveCount(0);
+  await expect(footer.getByTestId("ask-nudge")).toHaveCount(0);
+  await page.getByTestId("step-title").focus();
+  await page.keyboard.press("h");
+  await expect(footer.getByText(/Hold your hand level/)).toBeVisible();
+  await expect(footer.getByTestId("hint-texts")).toHaveCount(0);
+  const tip = await api<{ rung: number }>(page, "GET", "/lessons/U02.L07/steps/S2");
+  expect(tip.body?.rung).toBe(0);
   const play = page.getByTestId("hear-it");
   const next = page.getByTestId("continue");
   const same = page.getByRole("button", { name: "Same", exact: true });
@@ -162,6 +175,8 @@ test("Quiet mode plays both notes for pitch memory and counts each imagined call
   await expect(page.locator("html")).not.toHaveAttribute("data-mic-requested", "yes");
   await page.goto("/learn/U02.L07?step=S4");
   await stepIs(page, "S4");
+  await footer.getByText("Listening tip").click();
+  await expect(footer.getByText(/Tap its rhythm/)).toBeVisible();
   const echo = page.getByTestId("quiet-play");
   const heard = page.getByRole("button", { name: "I heard it", exact: true });
   const unsure = page.getByRole("button", { name: "Not sure yet" });

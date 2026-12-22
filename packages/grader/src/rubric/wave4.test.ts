@@ -42,6 +42,23 @@ const fails = async (r: RubricRule, code: string, bars = 4, o: Partial<RubricCon
 const chords = (stacks: string) => `chords: n("<${stacks}>").scale("C3:major").s("piano")`;
 
 describe("chord-qualities (U05 Makes)", () => {
+  test("diatonic sevenths accept inversions and distinguish D7 in C from D7 in G", async () => {
+    const sept = (tonic: string) =>
+      rule({
+        rule: "chord-qualities",
+        depth: "seventh",
+        diatonic: { tonic, mode: "major" },
+        contains: ["maj7", "m7", "7"],
+      });
+    await passes(sept("C"), chords("[2,4,6,7] [1,3,5,7] [6,8,10,11] [0,2,4,6]"));
+    const candidate = 'chords: chord("<C^7 Am7 D7 C^7>").voicing().s("piano")';
+    await passes(sept("G"), candidate);
+    const bad = await fails(sept("C"), candidate);
+    expect(bad.detail).toContain("bar 3");
+    expect(bad.detail).toContain("D7");
+    expect(bad.detail).toContain("G7");
+    expect(bad.detail).toContain("Dm7");
+  });
   test("anyOf dim/aug (U05.L03): a loop with B° passes; four major and minor triads fail", async () => {
     const r = rule({ rule: "chord-qualities", anyOf: ["dim", "aug"], min: 1 });
     await passes(r, chords("[0,2,4] [3,5,7] [6,8,10] [0,2,4]"));

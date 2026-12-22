@@ -30,6 +30,24 @@ const WORDS: Record<string, string> = {
   "tb.mini.maybe": "?",
 };
 
+// The first two lessons play a whole band before the learner has studied scales or metre.
+const FIRST_LOOP: Readonly<Record<string, string>> = {
+  "tb.setcpm":
+    "This sets the speed. The first number tells you how many beats fit in a minute. Here four beats make one turn.",
+  "tb.n":
+    "Each number picks a note. Start counting at 0. Higher numbers play higher notes. Try tracing the numbers with your hand as the piano plays.",
+  "tb.scale":
+    "This gives the numbers their pitches. In `C4:major`, 0 plays middle C and 7 plays the next C up.",
+  "tb.mini.alt":
+    "The groups inside `< >` take turns. Listen for the next group when the four beats start again.",
+  "tb.mini.sub":
+    "Square brackets group sounds into one slot. A group can fill a whole turn inside `< >`, or share a single beat with two quick sounds.",
+  "tb.mini.seq":
+    "Spaces split the available time equally. Count the words in one group and tap once for each.",
+  "tb.mini.rest": "The `~` takes up time without starting a sound. Keep tapping through that space.",
+  "tb.s.pitched": "This chooses who plays the notes. Listen for that instrument in the band.",
+};
+
 // Experiments are for free exploration. A graded answer never gets a worked example from the guide.
 const EXPERIMENT: Record<string, string> = {
   "tb.setcpm": "Lower the first number and run again. Can you tap the same rhythm at the new speed?",
@@ -50,8 +68,13 @@ export function patternTokens(
   code: string,
   toolbox: readonly ToolEntry[],
   unlocked: ReadonlySet<UnlockableId>,
+  preview = false,
 ): Token[] {
-  const available = new Map(toolbox.filter((t) => unlocked.has(t.id)).map((t) => [t.id as string, t]));
+  const available = new Map(
+    toolbox
+      .filter((t) => unlocked.has(t.id) || (preview && t.preview?.includes("U00.L01")))
+      .map((t) => [t.id as string, t]),
+  );
   const tokens = new Map<string, Token>();
   for (const { id, range } of toolsUsed(code, toolbox)) {
     const entry = available.get(id);
@@ -81,12 +104,14 @@ export function PatternGuide({
   editor,
   toolbox,
   unlocked,
+  preview = false,
   starter,
   allowGuide,
 }: {
   editor: WorkbenchEditor;
   toolbox: readonly ToolEntry[];
   unlocked: ReadonlySet<UnlockableId>;
+  preview?: boolean;
   starter: string | null;
   allowGuide: boolean;
 }) {
@@ -97,8 +122,8 @@ export function PatternGuide({
   const id = useId();
   // Parsing is opt-in. The editor remains as fast while the guide is closed as a standalone Workbench.
   const tokens = useMemo(
-    () => (open ? patternTokens(editor.code, toolbox, unlocked) : []),
-    [open, editor.code, toolbox, unlocked],
+    () => (open ? patternTokens(editor.code, toolbox, unlocked, preview) : []),
+    [open, editor.code, toolbox, unlocked, preview],
   );
   const current = tokens.find((t) => t.key === selected) ?? tokens[0];
   const tryThis = current && starter && !editor.readOnly ? EXPERIMENT[current.entry.id] : null;
@@ -189,7 +214,7 @@ export function PatternGuide({
             </fieldset>
             <div aria-live="polite">
               <p className="max-w-[72ch] leading-relaxed" data-testid="pattern-meaning">
-                <InlineMd text={current.entry.catalog.meaning} />
+                <InlineMd text={(preview && FIRST_LOOP[current.entry.id]) || current.entry.catalog.meaning} />
               </p>
               {tryThis && (
                 <p className="mt-2 flex max-w-[72ch] items-start gap-2 text-text-2">

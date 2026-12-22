@@ -15,9 +15,11 @@ import {
   REACTIONS,
   readEdit,
   SLOT_MIDI,
+  SLOT_NAMES,
   STARTER_VALUE,
   secondGroup,
   sketchComparison,
+  slotName,
   withEdit,
 } from "./loop.ts";
 
@@ -107,6 +109,8 @@ describe("the reactions (verified against headless Strudel)", () => {
 
   test("each number plays the note its reaction names, over the G chord of bar 4", async () => {
     const names = ["C", "D", "E", "F", "G", "A", "B", "C"];
+    expect(SLOT_NAMES).toEqual(names);
+    expect(SLOT_NAMES.map((_, n) => slotName(n))).toEqual(["low C", "D", "E", "F", "G", "A", "B", "high C"]);
     for (let v = 0; v <= 7; v++) {
       const res = await evalHeadless(withEdit(ONBOARDING_LOOP, v), 4);
       const last = res.events.filter((e) => e.track === "mel" && e.onset >= 3);

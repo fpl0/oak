@@ -124,7 +124,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L02",
-  version: 8,
+  version: 9,
   title: "Minor ii–V–i",
   objective:
     "I can hear and write a minor ii–V–i: a half-diminished ii, a V with its 9th bent down, a minor home.",
@@ -443,11 +443,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-minor-ii-v-i",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Minor ii–V–i",
         prompt:
-          "Turn the bright starter into your song's bridge in D minor: a half-diminished ii, a dominant V and a minor home (`Dm7`, `Dm6` or `Dm^7`), and darken the vibes' `b5` and `f#5` to fit. Also on the checklist: the V's ♭9, a D-minor vibes line, and ending on D.",
+          "Write a bridge in D minor. Move from a half-diminished ii through a dominant seventh V to a minor home (`Dm7`, `Dm6` or `Dm^7`). For an extra challenge, try a ♭9 on the V. Lower the vibes’ B and F♯ by a half step and end on D over the home chord.",
         skills: [{ skill: "J06", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -467,7 +467,7 @@ export default defineLesson({
           },
           {
             id: "vibes-in-minor",
-            label: "The vibes line fits D minor (darkening `b5` and `f#5`)",
+            label: "At least 95% of the notes on the `mel` line fit D minor, including its raised 6 and 7",
             required: false,
             skills: ["J06"],
             rule: "in-key",

@@ -12,8 +12,8 @@
 // writes `changes` by name and is graded as chords, pitch classes and lowest note per onset (`pcset`, `bass:
 // true`), and the tune's bar 3, left out of the starter and read off the staff, note for note with its lengths
 // (`events`). The ear step is three trials of `fam.har.progression` at level 5 and is not one of the graded checks.
-// The Make's one required rule is `chord-qualities` at seventh depth with `contains: ["maj7", "m7", "7"]`: the
-// starter's four bars of Cmaj7 fail it, a loop without the dominant seventh fails it.
+// The Make requires three seventh qualities within the key. A D7 in place of G7 has the right quality
+// but introduces an F♯ from outside C major.
 import { defineLesson, type HintLadder, type LeadSheetSpec } from "@oak/content-kit";
 
 const BPM = 92;
@@ -89,7 +89,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U12.L04",
-  version: 8,
+  version: 9,
   title: "Diatonic Sevenths in Major",
   objective:
     "I can name the seventh chord on every degree of a major key, Imaj7 to viiø7, and write them by name.",
@@ -430,10 +430,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-staircase",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write your song's intro and outro: change the four bars of Cmaj7 in `changes` into a loop of C major's own seventh chords, by name. Walk by step like the hook, or jump. Use at least one major seventh, one minor seventh and the dominant seventh, G7. Four bars, or eight: the song plays the first four.",
+          "Write your song’s intro and outro. In `changes`, use only seventh chords built from C major. Include a major seventh, a minor seventh and G7. Walk by step like the hook, or jump. Try four or eight bars. The song plays the first four.",
         skills: [{ skill: "C08", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -442,22 +442,23 @@ export default defineLesson({
           {
             id: "three-kinds",
             label:
-              "On the chords line, at least one major seventh (`^7`), one minor seventh (`m7`) and one dominant seventh (`7`)",
+              "On the chords line, only C major’s seventh chords, including a major seventh (`^7`), a minor seventh (`m7`) and G7",
             required: true,
             skills: ["C08"],
             rule: "chord-qualities",
             track: "chords",
             contains: ["maj7", "m7", "7"],
             depth: "seventh",
+            diatonic: { tonic: "C", mode: "major" },
           },
           {
             id: "all-in-c",
-            label: "Every note on the chords line belongs to C major",
+            label: "The tune uses only notes from C major",
             required: false,
-            skills: ["C08"],
+            skills: ["S01"],
             rule: "in-key",
             key: { tonic: "C", mode: "major" },
-            tracks: ["chords"],
+            tracks: ["mel"],
             minRatio: 1,
           },
           {
@@ -496,6 +497,16 @@ export default defineLesson({
           },
           { name: "minimal: Cmaj7 Am7 Fmaj7 G7", response: { code: MAKE_MINIMAL }, expect: "pass" },
           {
+            name: "a half-diminished chord on degree 7",
+            response: { code: loop("<F^7 Bm7b5 Dm7 G7>") },
+            expect: "pass",
+          },
+          {
+            name: "a different order with the dominant in the middle",
+            response: { code: loop("<Em7 Dm7 G7 C^7>") },
+            expect: "pass",
+          },
+          {
             name: "beyond the brief: eight bars that walk and jump, comped, with a tune of its own",
             response: {
               code: code(
@@ -516,6 +527,30 @@ export default defineLesson({
           {
             name: "G as a plain triad",
             response: { code: loop("<C^7 Am7 F^7 G>", MAKE_TUNE) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a dominant seventh on D brings in F sharp",
+            response: { code: loop("<C^7 Am7 F^7 D7>", MAKE_TUNE) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "right qualities in the wrong key",
+            response: { code: loop("<Db^7 C#m7 A7 D7>", MAKE_TUNE) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "G7 present but Bm7 needs its lowered fifth",
+            response: { code: loop("<C^7 Bm7 F^7 G7>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the three kinds plus a plain triad",
+            response: { code: loop("<C^7 Am7 F G7>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

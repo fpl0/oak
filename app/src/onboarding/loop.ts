@@ -91,6 +91,14 @@ export const STARTER_VALUE = 4;
 
 /** Degree-1 numbers of the C major scale from C4: what `n(v).scale("C4:major")` plays (checked headless). */
 export const SLOT_MIDI: readonly number[] = [60, 62, 64, 65, 67, 69, 71, 72];
+export const SLOT_NAMES = ["C", "D", "E", "F", "G", "A", "B", "C"] as const;
+
+/** Distinguish the two Cs without asking a new learner to read octave numbers. */
+export function slotName(n: number) {
+  if (n === 0) return "low C";
+  if (n === 7) return "high C";
+  return SLOT_NAMES[n];
+}
 
 export interface Reaction {
   /** The learner's number and the note it plays, in words. */

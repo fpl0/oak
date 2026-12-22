@@ -6,11 +6,12 @@
 // screen has its name as the heading, one sentence of what to do, and the same footer, with "Back: <name>" at its
 // left and the primary at its right.
 import type { OnboardingStep, Profile } from "@oak/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMachine } from "@xstate/react";
 import { useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../lib/nav.ts";
-import { useBootstrap, useProfile, useProfileUpdate, useTutorStatus } from "../lib/queries.ts";
+import { apiKey, useBootstrap, useProfile, useProfileUpdate, useTutorStatus } from "../lib/queries.ts";
 import { browserStorage, EMPTY_BASELINE, saveEnded } from "../session/persist.ts";
 import { clearSubject, setSubject } from "../tutor/context.ts";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
@@ -58,6 +59,7 @@ export function OnboardingFlow({ param }: { param: string }) {
 
 function Flow({ param, profile }: { param: string; profile: Profile }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [snap, send] = useMachine(onboardingMachine);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -111,10 +113,14 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
     const key = JSON.stringify(patch);
     if (key === lastSaved.current) return;
     lastSaved.current = key;
-    onboardingStore.save(patch).catch((e: unknown) => {
-      toast.error("Your place wasn't saved", e instanceof Error ? e.message : undefined);
-    });
-  }, [loaded, ctx]);
+    onboardingStore.save(patch).then(
+      (state) => {
+        // Today can show the right print and Continue link before its background refresh.
+        if (key === lastSaved.current) qc.setQueryData(apiKey("onboarding.get"), state);
+      },
+      (e: unknown) => toast.error("Your place wasn't saved", e instanceof Error ? e.message : undefined),
+    );
+  }, [loaded, ctx, qc]);
 
   // URL → machine: Back/Forward and hand-typed URLs visit a reachable step; anything else is put right.
   // Deliberately keyed on the URL only
@@ -265,7 +271,7 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
     case "edit":
     case "react":
       body = (
-        <SoundGate>
+        <SoundGate step={step}>
           <LoopStage
             step={step}
             firstEdit={ctx.firstEdit}
@@ -339,7 +345,7 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
       break;
     case "sketch":
       body = (
-        <SoundGate>
+        <SoundGate step={step}>
           <SketchScreen
             code={code}
             onCode={setLiveCode}

@@ -77,6 +77,9 @@
   cursor: pointer;
 }
 .oak-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 36px;
   height: 32px;
   border-radius: 6px;
@@ -116,6 +119,40 @@
   font-family: var(--wb-font-code);
   font-variant-numeric: tabular-nums;
   min-width: 6ch;
+}
+/* The first loop's silent count follows the same audible beat as the metronome. */
+.oak-count-along {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  margin-inline: 4px auto;
+  white-space: nowrap;
+}
+.oak-count-along > span {
+  padding-right: 12px;
+  margin-right: 4px;
+  border-right: 1px solid var(--wb-text-3);
+}
+.oak-count-along i {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-style: normal;
+  color: var(--wb-text-2);
+}
+.oak-count-along i[data-on="1"] {
+  color: var(--wb-on-accent);
+  background: var(--wb-accent);
+  font-weight: 700;
+}
+.oak-mute-label {
+  align-self: center;
+  margin-right: 2px;
+  color: var(--wb-text-2);
 }
 .oak-chips {
   display: inline-flex;
@@ -193,6 +230,10 @@
   min-width: 24px;
   color: var(--wb-text);
   white-space: nowrap;
+}
+:where(.oak-transport:has(.oak-count-along)) .oak-track-chip button {
+  min-height: 28px;
+  padding-inline: 10px;
 }
 .oak-chip-role {
   font-size: 10px;

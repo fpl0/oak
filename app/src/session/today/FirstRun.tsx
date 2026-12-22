@@ -1,14 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Clock3, Headphones } from "lucide-react";
+import { ArrowRight, CircleCheck, Clock3, Headphones } from "lucide-react";
 import type { ReactNode } from "react";
 import oak from "../../goals/art/oak.webp";
 import { GoalGlance, useGoals } from "../../goals/GoalGlance.tsx";
 import { RecordShelf } from "../../goals/RecordShelf.tsx";
+import firstTurn from "../../ui/prints/first-turn.webp";
 import type { TodayView } from "../today-model.ts";
 
 export function FirstRun({ view, action }: { view: TodayView; action: ReactNode }) {
   const pin = useGoals().data?.items.find((g) => g.pinned);
   const returning = view.primary?.label === "Continue";
+  const DetailIcon = returning ? CircleCheck : Clock3;
   return (
     <div className="@container">
       <section
@@ -16,29 +18,30 @@ export function FirstRun({ view, action }: { view: TodayView; action: ReactNode 
         data-testid="today-card"
         data-state="first-run"
       >
-        <div className="flex flex-col items-start justify-center gap-5 p-6 @[46rem]:p-9 @[64rem]:p-11">
+        <div className="flex flex-col items-start justify-center gap-4 p-6 @[46rem]:px-9 @[64rem]:px-11">
           <p className="flex items-center gap-2 text-sm font-medium text-accent">
-            <Headphones className="size-4" aria-hidden />{" "}
-            {returning ? "Setup in progress" : "First session · Hello, Loop"}
+            <Headphones className="size-4" aria-hidden /> First session · Hello, Loop
           </p>
           <h1 className="text-[clamp(2rem,4.4cqw,3.125rem)] leading-[1.05] tracking-tight">{view.heading}</h1>
-          <p className="max-w-[40ch] text-base leading-relaxed text-text-2">
-            {returning
-              ? view.lead
-              : "Learn music theory by writing music in Strudel. Listen as each player joins the band, then change one note and hear what it does."}
-          </p>
+          <p className="max-w-[40ch] text-base leading-relaxed text-text-2">{view.lead}</p>
           <div className="mt-1 flex flex-wrap items-center gap-4">
             {action}
             <span className="flex items-center gap-1.5 text-sm text-text-2">
-              <Clock3 className="size-4" aria-hidden />
+              <DetailIcon className="size-4" aria-hidden />
               {returning ? "Progress saved" : "About 10 min"}
             </span>
           </div>
         </div>
-        <img src={oak} alt="" className="h-full max-h-52 w-full object-cover @[46rem]:max-h-none" />
+        <div className="relative aspect-[1.5] @[46rem]:aspect-auto @[46rem]:min-h-[clamp(32cqw,42vh,34.67cqw)]">
+          <img
+            src={returning ? firstTurn : oak}
+            alt=""
+            className="absolute inset-0 size-full object-cover object-[50%_14%]"
+          />
+        </div>
       </section>
       <GoalGlance onlyPinned />
-      <div className="mt-8">
+      <div className="mt-6">
         <RecordShelf exclude={[pin?.source ?? null]} />
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">

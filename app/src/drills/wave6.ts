@@ -14,7 +14,9 @@ import {
   beatGrid,
   borrowedReading,
   type ChordId,
+  characteristicTonesOf,
   chordNotes,
+  chordPcs,
   chordSpelling,
   chromaticDegree,
   chromaticLabel,
@@ -27,6 +29,7 @@ import {
   modeColour,
   outsideChordKind,
   romanText,
+  scaleNotes,
   scalePcs,
   seventhChord,
   seventhInfo,
@@ -609,6 +612,58 @@ export function modeLine(trial: Trial<unknown>): string | null {
   return `${name}: ${c.parent === "major" ? "major" : "natural minor"} with ${raised ? "a raised" : "a lowered"} ${c.tone.replace(/^[#b]/, "")} (${scale}).`;
 }
 
+/** Replay the changed pitch in the order heard (either scale may come first), or inside bar 2's chord. */
+export function modalStudy(trial: Trial<unknown>): (Listen & { fact: string }) | null {
+  const chord = trial.family === "fam.har.modal-chord";
+  if (!chord && trial.family !== "fam.key.modal-note" && trial.family !== "fam.key.modal-colour") return null;
+  const key = keyOf(trial);
+  if (!key || !(key.mode in MODE_CHARACTERISTIC)) return null;
+  const c = MODE_CHARACTERISTIC[key.mode as keyof typeof MODE_CHARACTERISTIC];
+  const tone = characteristicTonesOf(key)[0];
+  if (!tone) return null;
+  const other = scaleNotes({ ...key, mode: c.parent })[tone.n];
+  if (!other) return null;
+  const home = noteShown(key.tonic);
+  const name = noteShown(tone.name);
+  const degree = tone.n === 1 ? "2nd" : `${tone.n + 1}th`;
+  const direction = degreeSemitones(c.tone) > degreeSemitones(c.replaces) ? "higher" : "lower";
+  const parent = c.parent === "minor" ? "natural minor" : "major";
+  const fact = `In ${home} ${cap(key.mode)}, the ${degree} is a half step ${direction} than in ${home} ${parent}.`;
+  if (chord) {
+    const slot = chordSlotsOf(trial).find((s) => s.at === 1);
+    const midi = slot?.midis.findLast((m) => mod(m, 12) === tone.pc);
+    if (!slot?.reading || midi === undefined) return null;
+    const role = ["root", "third", "fifth"][chordPcs(slot.reading.chord).indexOf(tone.pc)];
+    if (!role) return null;
+    const sound = slot.sounds.chords;
+    return {
+      fact: `${fact} Listen for ${name}, the ${role} of the chord in bar 2.`,
+      label: "Colour note, then chord",
+      plan: {
+        events: [...chordEvents([midi], 0, sound, 1), ...chordEvents(slot.midis, 1.3, sound)],
+        durationSec: 2.9,
+        preload: [sound],
+      },
+    };
+  }
+  const otherPc = pcOfName(other);
+  const pair = trial.events.filter((e) => e.midi !== null && [tone.pc, otherPc].includes(mod(e.midi, 12)));
+  const [a, b] = pair;
+  if (pair.length !== 2 || a?.midi == null || b?.midi == null || Math.abs(a.midi - b.midi) !== 1) return null;
+  if (onsetOf(a) >= 1 || onsetOf(b) - onsetOf(a) !== 1) return null;
+  const [first, second] = mod(a.midi, 12) === tone.pc ? [name, noteShown(other)] : [noteShown(other), name];
+  const sound = a.s ?? "piano";
+  return {
+    fact: `${fact} Changing .scale() takes n(${tone.n}) from ${first} in bar 1 to ${second} in bar 2.`,
+    label: "The two pitches",
+    plan: {
+      events: [...chordEvents([a.midi], 0, sound, 0.8), ...chordEvents([b.midi], 1, sound, 0.8)],
+      durationSec: 2,
+      preload: [sound],
+    },
+  };
+}
+
 /** The mode a tune is most easily taken for: the learner's wrong pick, else the scale it is compared with. */
 export function nearModeOf(
   trial: Trial<unknown>,
@@ -1079,7 +1134,7 @@ export function wave6Alone(trial: Trial<unknown>): Listen | null {
     case "fam.rhy.subdivision":
       return plan("Hats alone", tracksPlan(trial, ["hats", "hatClosed", "hatOpen"]));
     default:
-      return null;
+      return modalStudy(trial);
   }
 }
 

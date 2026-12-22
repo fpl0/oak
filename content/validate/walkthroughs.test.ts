@@ -315,6 +315,20 @@ const localRoot = (id: string): string =>
 
 describe("the walkthroughs' committed facts", () => {
   const index = indexToolbox(toolbox);
+  test("the trance walkthrough links the short orbit and attack calls to their Toolbox entries", () => {
+    const pilot = walkthroughs.find((w) => w.id === "wt.switch-angel-trance-again");
+    expect(pilot?.steps).toHaveLength(7);
+    for (const step of pilot?.steps ?? []) {
+      const probe = step.n < 6 ? 's("bd").o(2)' : 's("bd").o(2).att(.03)';
+      const facts = stepFacts(probe, index, []);
+      for (const id of ["tb.orbit", "tb.adsr"]) {
+        expect(step.toolsUsed.includes(id), step.file).toBe(facts.toolsUsed.includes(id));
+      }
+      expect(step.uncatalogued).not.toContain("o");
+      expect(step.uncatalogued).not.toContain("att");
+    }
+  });
+
   // The sample's files are written by its fixture (tested above); the others are local only, in ~/.oak.
   for (const w of walkthroughs.filter((x) => x.id !== "wt.sample")) {
     const root = localRoot(w.id);

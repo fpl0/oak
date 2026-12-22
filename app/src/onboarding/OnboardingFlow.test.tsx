@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { OnboardingPatch, OnboardingState, Profile } from "@oak/api";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 GlobalRegistrator.register();
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -80,7 +81,10 @@ mock.module(new URL("../lib/queries.ts", import.meta.url).pathname, () => ({
 mock.module(new URL("./persist.ts", import.meta.url).pathname, () => ({
   onboardingStore: {
     load: async () => ({ state: CODA_STATE, source: "server" as const }),
-    save: (p: OnboardingPatch) => saveImpl(p),
+    save: async (p: OnboardingPatch) => {
+      await saveImpl(p);
+      return { ...CODA_STATE, ...p };
+    },
   },
 }));
 mock.module(new URL("../voice/sync.ts", import.meta.url).pathname, () => ({ useVoiceSync: () => {} }));
@@ -163,6 +167,25 @@ const settle = () =>
     for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
   });
 
+test("returning to Today can read the saved step before its next fetch", async () => {
+  const client = new QueryClient();
+  const key = realQueries.apiKey("onboarding.get");
+  client.setQueryData(key, CODA_STATE);
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <OnboardingFlow param="react" />
+      </QueryClientProvider>,
+    ),
+  );
+  await settle();
+  expect(client.getQueryData<OnboardingState>(key)?.step).toBe("react");
+  expect(client.getQueryData<OnboardingState>(key)?.firstEdit).toBe(2);
+  act(() => root.unmount());
+  client.clear();
+});
+
 describe("OnboardingFlow finish()", () => {
   test("saves once without a duplicate PUT and keeps learner on Coda when save fails", async () => {
     let fail = true;
@@ -172,7 +195,13 @@ describe("OnboardingFlow finish()", () => {
     };
 
     const root = createRoot(container);
-    act(() => root.render(<OnboardingFlow param="coda" />));
+    act(() =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <OnboardingFlow param="coda" />
+        </QueryClientProvider>,
+      ),
+    );
     await settle();
 
     // First attempt fails -> stays on CodaScreen (NOT onboarding-finished)

@@ -65,15 +65,18 @@ describe("Today states (ux §1.4)", () => {
     const begin = todayView(input({ boot: fresh, onboarding: { step: "welcome", completed: [] } }));
     expect(begin.heading).toBe("Welcome to Oak");
     expect(begin.primary).toEqual({ action: "onboarding", label: "Begin" });
-    expect(begin.lead).toBe(
-      "Your first loop in a minute, then about ten minutes to set up sound and your voice.",
+    expect(begin.lead).toContain("change the last piano note");
+    const edit = todayView(
+      input({ boot: fresh, onboarding: { step: "edit", completed: ["welcome", "loop"] } }),
     );
+    expect(edit.heading).toBe("Back to the band");
+    expect(edit.lead).toBe("Step 3 of 13: Change one number.");
     const mid = todayView(
       input({ boot: fresh, onboarding: { step: "mic", completed: ["welcome", "loop", "edit", "react"] } }),
     );
     expect(mid.state).toBe("first-run");
     expect(mid.heading).toBe("Carry on setting up");
-    expect(mid.lead).toBe(`Step 8 of 13: ${STEP_META.mic.label}. Everything you have set up so far is kept.`);
+    expect(mid.lead).toBe(`Step 8 of 13: ${STEP_META.mic.label}.`);
     expect(mid.primary).toEqual({ action: "onboarding", label: "Continue" });
     expect(onboardingPlace({ step: "welcome", completed: ["welcome"] })).toEqual({
       n: 1,

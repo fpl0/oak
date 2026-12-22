@@ -150,7 +150,12 @@ function makeHost(
     setCheck: () => {},
     prose: null,
     banner: null,
-    renderFooter: (actions: unknown) => <div data-testid="footer">{actions as never}</div>,
+    renderFooter: (actions: unknown, tip?: string) => (
+      <div data-testid="footer">
+        {actions as never}
+        {tip}
+      </div>
+    ),
     grade: async () => ({ status: "pass", score: 1, checks: [], summary: "ok" }),
     gradeQuiet: async () => ({ status: "pass", score: 1, checks: [], summary: "ok" }),
     preview: () => {},
@@ -190,6 +195,7 @@ test("local Can't sing now hides sing-how, avoids duplicate Targets, uses quiet-
   );
 
   expect(box.querySelector('[data-testid="sing-how"]')).not.toBeNull();
+  expect(box.querySelector('[data-testid="step-task"]')?.textContent).toContain("Sing 1 3 5");
   expect(box.querySelector('[data-testid="sing-targets"]')).not.toBeNull();
   // SingRenderer does not render a duplicate <Targets> row when SingCapture already displays targets.
   expect(box.querySelectorAll('ol[aria-label="What to sing"], ol[aria-label="Notes"]')).toHaveLength(1);
@@ -201,6 +207,8 @@ test("local Can't sing now hides sing-how, avoids duplicate Targets, uses quiet-
 
   expect(box.querySelector('[data-testid="sing-quiet"]')).not.toBeNull();
   expect(box.querySelector('[data-testid="sing-how"]')).toBeNull();
+  expect(box.querySelector('[data-testid="step-task"]')).toBeNull();
+  expect(box.querySelector('[data-testid="footer"]')?.textContent).toContain("in silence");
   // SingRenderer's outer <Targets> is hidden so only SingCapture's quiet box renders the degrees.
   expect(box.querySelector('[data-testid="sing-targets"]')).toBeNull();
   expect(box.querySelector('[data-testid="sing-quiet"] ol[aria-label="Notes"]')).not.toBeNull();
@@ -216,6 +224,8 @@ test("local Can't sing now hides sing-how, avoids duplicate Targets, uses quiet-
   act(() => singAfterAll?.click());
 
   expect(box.querySelector('[data-testid="sing-quiet"]')).toBeNull();
+  expect(box.querySelector('[data-testid="step-task"]')?.textContent).toContain("Sing 1 3 5");
+  expect(box.querySelector('[data-testid="footer"]')?.textContent).not.toContain("in silence");
   expect(box.querySelector('[data-testid="sing-how"]')).not.toBeNull();
   expect(box.querySelector('[data-testid="sing-targets"]')).not.toBeNull();
   expect(box.querySelectorAll('ol[aria-label="What to sing"], ol[aria-label="Notes"]')).toHaveLength(1);

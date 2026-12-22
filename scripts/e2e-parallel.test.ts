@@ -467,7 +467,9 @@ describe("budgets", () => {
     // offline renderer's and the illustrated Oak's specs, measured); 156.8 after Wave 7 (decision 79: the new specs'
     // measured minutes only); 160.7 after the Wave 7 gate (decision 85: the reviews' new specs, measured); 205.7
     // after the unit songs (d94f372: songs.pw.ts and every take lesson opening its unit song, measured).
-    expect(real.totalMinutes).toBe(205.7);
+    // 301.2 adds measured new browser coverage since that baseline (docs/reviews/course-practice.md).
+    expect(real.totalMinutes).toBe(301.2);
+    expect(real.budgets.reduce((sum, b) => sum + b.minutes, 0)).toBeCloseTo(real.totalMinutes, 6);
     const covered = new Set(real.budgets.flatMap((b) => b.projects));
     for (const p of [
       "lesson",
@@ -496,6 +498,7 @@ describe("budgets", () => {
       "voice",
       "transcribe",
       "workbench",
+      "walkthrough",
     ])
       expect(covered.has(p)).toBe(true);
   });
