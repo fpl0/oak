@@ -297,7 +297,7 @@ describe("fam.chd.voice-lead: hand voice leading written in review (U05.L07 S5)"
       }
   });
 
-  test("balanced: review sets at level 3 draw major and minor about equally, a set is 3 trials", () => {
+  test("balanced: review sets at level 3 draw major and minor about equally, a set is 4 trials", () => {
     const runtime = bindFamily(def);
     const cats: string[] = [];
     const lengths: number[] = [];
@@ -312,7 +312,7 @@ describe("fam.chd.voice-lead: hand voice leading written in review (U05.L07 S5)"
         blockedRemaining: 0,
         quiet: false,
       });
-      expect(plan.trials.length).toBe(3);
+      expect(plan.trials.length).toBe(4);
       for (const spec of plan.trials.filter((x) => x.level === 3)) {
         const t = generateTrial(runtime, spec, DEFAULT_PROFILE, open);
         cats.push(t.category);

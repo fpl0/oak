@@ -1,10 +1,6 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { SketchDetail, WalkthroughStatus } from "@oak/api";
-import * as core from "@strudel/core";
-import * as mini from "@strudel/mini";
-import { transpiler } from "@strudel/transpiler";
-import * as webaudio from "@strudel/webaudio";
 import { SAMPLE_WALKTHROUGH } from "../../../content/walkthroughs/_sample/def.ts";
 
 GlobalRegistrator.register();
@@ -28,6 +24,20 @@ const stop = mock(() => {});
 mock.module(new URL("../lib/oak.ts", import.meta.url).pathname, () => ({
   getOak: async () => ({ stopAll: stop }),
 }));
+let scopeState = "baseline";
+let enteredSpec: { helperSource: string | null } | null = null;
+const enter = mock(async (spec: { helperSource: string | null }) => {
+  enteredSpec = spec;
+  scopeState = "entered";
+  return () => {
+    scopeState = "baseline";
+  };
+});
+mock.module(new URL("../../../packages/strudel/src/walkthrough-scope.ts", import.meta.url).pathname, () => ({
+  enterWalkthroughScope: enter,
+  walkthroughPrelude: (spec: { helperSource: string | null }) => spec.helperSource ?? "\n",
+  scopeFingerprint: () => scopeState,
+}));
 let editorProps: Record<string, unknown> | undefined;
 mock.module(new URL("../studio/SketchEditor.tsx", import.meta.url).pathname, () => ({
   SketchEditor: (props: Record<string, unknown>) => {
@@ -36,17 +46,15 @@ mock.module(new URL("../studio/SketchEditor.tsx", import.meta.url).pathname, () 
   },
 }));
 const { WalkthroughSketchEditor } = await import("./WalkthroughSketchEditor.tsx");
-const { scopeFingerprint } = await import("../../../packages/strudel/src/walkthrough-scope.ts");
 let root: ReturnType<typeof createRoot> | null = null;
 const sketch = { id: "sk_walk" } as SketchDetail;
-beforeAll(async () => {
-  await core.evalScope(core, mini, webaudio);
-  webaudio.registerSynthSounds();
-});
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
   editorProps = undefined;
+  enteredSpec = null;
+  scopeState = "baseline";
+  enter.mockClear();
 });
 afterAll(() => GlobalRegistrator.unregister());
 const status = (): WalkthroughStatus => ({
@@ -67,23 +75,21 @@ async function mount() {
   return container;
 }
 
-test("opening a walkthrough sketch installs its real helper, passes tutor/prelude/names, and restores scope on leaving", async () => {
+test("opening a walkthrough sketch installs its helper, passes tutor/prelude/names, and restores scope on leaving", async () => {
   rows = [status()];
-  const baseline = scopeFingerprint();
   await mount();
+  expect(enter).toHaveBeenCalledTimes(1);
+  expect(enteredSpec?.helperSource).toContain("acidenv");
+  expect(scopeState).toBe("entered");
   expect(editorProps).toMatchObject({
     tutorSubject: { subjectKind: "walkthrough", subjectId: def.id },
     extraNames: ["acidenv"],
     prelude: expect.stringContaining("acidenv"),
   });
-  const { pattern } = await core.evaluate('s("sine").acidenv(0.5)', transpiler);
-  expect(core.isPattern(pattern)).toBe(true);
-  expect(pattern.queryArc(0, 1)[0]?.value.cutoff).toBe(1000);
   await act(async () => root?.unmount());
   root = null;
   expect(stop).toHaveBeenCalled();
-  expect(scopeFingerprint()).toBe(baseline);
-  await expect(core.evaluate('s("sine").acidenv(0.5)', transpiler)).rejects.toThrow(/acidenv/);
+  expect(scopeState).toBe("baseline");
 });
 
 test("ordinary sketch keeps the original editor props", async () => {

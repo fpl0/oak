@@ -392,7 +392,7 @@ function Track({
                 key={`${t.id}:${version.version}`}
                 trackId={t.id}
                 version={version.version}
-                walkthroughId={t.walkthroughId}
+                walkthroughId={t.walkthroughId ?? null}
               />
             )}
             {(version.hasAudio || version.takes?.some((x) => x.missing)) && (
@@ -449,7 +449,7 @@ function Track({
                 capstoneId={t.capstoneId}
                 song={songRelease !== null}
                 pickupStart={pad}
-                walkthroughId={t.walkthroughId}
+                walkthroughId={t.walkthroughId ?? null}
               />
             )}
           </section>

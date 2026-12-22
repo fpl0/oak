@@ -1784,7 +1784,7 @@ const chords: FamilyDef[] = [
       { categories: ["minor"], lengths: [3, 4] },
     ],
     mastery: 2,
-    n: 3,
+    n: 4,
     fastRt: 30000,
     est: 45,
     mix: null,

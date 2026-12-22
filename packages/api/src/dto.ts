@@ -2137,7 +2137,7 @@ export const AlbumTrackVersionSchema = z.object({
 export type AlbumTrackVersion = z.infer<typeof AlbumTrackVersionSchema>;
 /** `album_tracks` row. Side A: core capstones; side B: advanced capstones; Bside: promoted sketches. */
 export const AlbumTrackSchema = z.object({
-  walkthroughId: z.string().nullable(),
+  walkthroughId: z.string().nullable().optional(),
   id: z.string(),
   capstoneId: capstoneId.nullable(),
   sketchId: z.string().nullable(),

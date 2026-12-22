@@ -9,8 +9,8 @@ for (const [length, ids] of [
     2,
     `transpose resolution root chord-symbol slash-chord common-tone dominant predominant cadence
   authentic-cadence half-cadence deceptive-cadence plagal-cadence harmonic-rhythm seventh-chord comping
-  gap-fill motif retrograde melodic-inversion pitch-rotation chord-tone appoggiatura suspension
-  call-and-response pickup lead-sheet approach-tone relative-minor parallel-minor subtonic dominant-seventh
+  gap-fill motif retrograde melodic-inversion pitch-rotation chord-tone appoggiatura suspension tie
+  call-and-response pickup lead-sheet dotted-note approach-tone relative-minor parallel-minor subtonic dominant-seventh
   major-seventh-chord minor-seventh-chord interval-inversion compound-interval anticipation mode
   characteristic-tone dorian lydian phrygian sus-chord avoid-note quartal-voicing drop-2 close-position
   displacement laid-back grouping hemiola rotation montuno tumbao saturation vibrato

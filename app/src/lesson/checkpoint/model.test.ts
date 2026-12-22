@@ -146,7 +146,7 @@ describe("family items", () => {
     const open = family.def.categories.map((c) => c.id).filter((c) => c !== "mMaj7");
     const trial = generateTrial(
       family,
-      { index: 0, family: family.def.id, level: 5, category: "6", seed: 15 },
+      { index: 0, family: family.def.id, level: 6, category: "6", seed: 15 },
       NEUTRAL_PROFILE,
       open,
     );

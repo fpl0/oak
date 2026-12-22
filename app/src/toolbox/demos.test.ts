@@ -279,8 +279,9 @@ describe("the Wave 5 tool examples", () => {
       }
     }
     const modeRoot = toolbox.find((t) => t.id === "tb.mode.root");
-    expect(modeRoot?.catalog.signature).toBe('.mode("root:a3")');
-    expect(modeRoot?.catalog.demo).toContain('.mode("root:a3")');
+    // Strudel main `b8b59d9` takes the lowest root at or above the anchor (`root:c3` plays C3 G3 A3 A3).
+    expect(modeRoot?.catalog.signature).toBe('.mode("root:c3")');
+    expect(modeRoot?.catalog.demo).toContain('.mode("root:c3")');
     const rootNotes = (await evalHeadless(modeRoot?.catalog.demo ?? "", 4)).events
       .map((e) => e.midi)
       .filter((m): m is number => typeof m === "number");
