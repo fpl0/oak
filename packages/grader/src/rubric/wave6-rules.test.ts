@@ -313,6 +313,18 @@ describe("modulation: the key plan first, and the way in (U17.L01, U17.L03)", ()
 chords: chord("<C Am F G C Am D7 G>").voicing().s("piano")
 mel: n("<[0 2 4 2] [4 2 1 ~] [0 2 4 2] [4 2 1 ~] [0 2 4 2] [4 2 1 ~] [0 2 4 2] [4 2 0 ~]>").scale("<C4:major!6 G4:major!2>").s("piano")`;
   const viaPivot = { rule: "modulation", to: "dominant", via: "pivot" };
+  test("a pivot cadence must land at the requested bar, even if an earlier D7 reached G", async () => {
+    const cadence = { ...viaPivot, atBar: 7, cadence: true };
+    for (const ending of ["D7 G F C", "C Am D7 F", "C Am D7 ~", "C Am D7 Gm"]) {
+      const out = await run(cadence, PIVOT.replace("C Am D7 G", ending), C, 8);
+      expect(out.ok).toBe(false);
+      expect(out.where).toEqual({ bar: 8 });
+    }
+    const wrong = await run(cadence, PIVOT.replace("D7 G", "D7 F"), C, 8);
+    expect(wrong.detail).toContain("F");
+    expect(wrong.detail).toContain("G");
+    expect((await run(cadence, PIVOT.replace("Am D7 G", "Em D7 G^7"), C, 8)).ok).toBe(true);
+  });
   test("through a pivot chord to the dominant: the pivot is named in both keys", async () => {
     const out = await run(viaPivot, PIVOT, C, 8);
     expect(out.ok).toBe(true);

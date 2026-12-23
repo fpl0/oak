@@ -1124,11 +1124,42 @@ export function modulationRule(r: RuleOf<"modulation">, n: Normalized, ctx: Rubr
     const issue = keyChangeParts(n, trio, changeBar, total, target);
     if (issue) return issue;
   }
-  // Corrections pass (`cadence`): the chords arrive too: from the change on, the new key's V goes to its I or i.
-  if (r.cadence) {
+  // A pivot cadence at a named bar (U17.L01) asks for three specific bars.
+  // An earlier V–I is just a visit. Other modulations can keep playing after the move.
+  const pivotBar = r.cadence && r.via === "pivot" ? r.atBar : undefined;
+  let harmony = trio ?? pieceSlots(n);
+  if (pivotBar !== undefined) {
+    const lastIn = (bar: number) => harmony.findLast((s) => s.chord && R.floor(s.span[0]) + shift === bar);
+    const home = lastIn(pivotBar + 1);
+    const v = lastIn(pivotBar);
+    const shared = lastIn(pivotBar - 1);
+    const tonic = pcWord(pcOf(target.tonic), target) + (isMinorish(target.mode) ? "m" : "");
+    const dominant = `${pcWord(pcOf(target.tonic) + 7, target)}7`;
+    if (!home?.chord || !isHomeChordOf(home.chord, target)) {
+      const heard = home?.chord ? `lands on ${toLeadSheet(rootPos(home.chord))}` : "has no sounding chord";
+      return {
+        ok: false,
+        detail: `Bar ${pivotBar + 1} ${heard}. Resolve ${dominant} to ${tonic} there.`,
+        where: { bar: pivotBar + 1 },
+      };
+    }
+    if (!v?.chord || !isDominantOf(v.chord, target) || seventhFamily(v.chord) !== "dom")
+      return {
+        ok: false,
+        detail: `Play ${dominant} in bar ${pivotBar} to lead into ${tonic}.`,
+        where: { bar: pivotBar },
+      };
+    if (!shared)
+      return {
+        ok: false,
+        detail: `Play a chord both keys share in bar ${pivotBar - 1} before ${dominant}.`,
+        where: { bar: pivotBar - 1 },
+      };
+    harmony = [shared, v, home];
+  } else if (r.cadence) {
     const tonicPc = pcOf(target.tonic);
     const after: ChordSlot[] = [];
-    for (const s of trio ?? pieceSlots(n))
+    for (const s of harmony)
       if (s.chord && R.floor(s.span[0]) >= changeBar && R.floor(s.span[0]) < total)
         if (!coreEq(after[after.length - 1]?.chord, s.chord)) after.push(s);
     const arrives = after.some((s, i) => {
@@ -1174,7 +1205,7 @@ export function modulationRule(r: RuleOf<"modulation">, n: Normalized, ctx: Rubr
   }
   if (!r.via) return { ok: true, detail: r.cadence ? `${base}, and its V goes home there` : base };
   // The pivot: the last chord before the new key's first dominant, when both keys own it (U17.L01).
-  const slots = pieceSlots(n).filter((s) => s.chord);
+  const slots = harmony.filter((s) => s.chord);
   const merged: ChordSlot[] = [];
   for (const s of slots) if (!coreEq(merged[merged.length - 1]?.chord, s.chord)) merged.push(s);
   const domAt = merged.findIndex(

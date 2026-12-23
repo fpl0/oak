@@ -225,11 +225,29 @@ export function planDeckIntake(args: {
   const { open, items, today, cfg, newFacts } = args;
   const capacity = cfg.newPerDay.facts - newFacts;
   if (!open.length || args.deferredFacts || capacity <= 0) return { cards: [], heldSince: null };
+  // The fact share can have room even when sets last rated Hard or Again
+  // would take the whole warm-up. Give those reviews a day ahead of new
+  // deck cards. Reopening the plan must neither cancel nor renew the hold.
+  const heldSince = args.heldSince ?? today;
+  if (cfg.releaseAfterDays != null && heldSince === today) {
+    let difficultSec = 0;
+    for (const it of items) {
+      if (
+        it.cls === "fact" ||
+        (cfg.quiet && it.mic) ||
+        it.dueDay > today ||
+        (it.deferUntilDay ?? today) > today
+      )
+        continue;
+      const last = it.lastRatings?.at(-1);
+      if (last === 1 || last === 2) difficultSec += it.sec;
+      if (difficultSec > cfg.budgetSec) return { cards: [], heldSince };
+    }
+  }
   const used = new Map(Object.entries(args.newByDeck ?? {}));
   let queue = open;
   let room = deckRoom(items, today, cfg, newFacts);
   if (!room) {
-    const heldSince = args.heldSince ?? today;
     if (
       cfg.releaseAfterDays == null ||
       today - heldSince < cfg.releaseAfterDays ||

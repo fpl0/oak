@@ -476,6 +476,44 @@ describe("forecast and intake throttle", () => {
     expect(deckRoom([due, ...tomorrow], T, cfg, 0)).toBe(0);
   });
 
+  test("over-budget sets rated Hard or Again get one day ahead of new deck cards", () => {
+    const open = [{ cardId: "fact.1", deckId: "deck", newPerDay: 1 }];
+    const items = [
+      item({ sec: cfg.budgetSec, lastRatings: [2] }),
+      item({ sec: 60, mic: true, lastRatings: [3, 1] }),
+    ];
+    const batch = {
+      open,
+      items,
+      today: T,
+      cfg,
+      newFacts: 0,
+      deferredFacts: false,
+      deferredFamilies: false,
+      heldSince: null,
+    };
+    const held = planDeckIntake(batch);
+    expect(held).toEqual({ cards: [], heldSince: T });
+    expect(planDeckIntake({ ...batch, heldSince: T })).toEqual(held);
+    expect(planDeckIntake({ ...batch, heldSince: T, today: T + 1 }).cards).toEqual(open);
+    expect(
+      planDeckIntake({ ...batch, items: [item({ sec: cfg.budgetSec + 1, lastRatings: [3, 1] })] }),
+    ).toEqual(held);
+    expect(
+      planDeckIntake({ ...batch, items: [item({ sec: cfg.budgetSec + 1, lastRatings: [1, 3] })] }).cards,
+    ).toEqual(open);
+    expect(
+      planDeckIntake({
+        ...batch,
+        items: [item({ sec: cfg.budgetSec, lastRatings: [2] }), item({ lastRatings: [3] })],
+      }).cards,
+    ).toEqual(open);
+    expect(planDeckIntake({ ...batch, cfg: { ...cfg, quiet: true } }).cards).toEqual(open);
+    expect(
+      planDeckIntake({ ...batch, items: items.map((x) => ({ ...x, deferUntilDay: T + 1 })) }).cards,
+    ).toEqual(open);
+  });
+
   test("a stalled deck keeps its pace and yields to deferred work, first looks and old facts", () => {
     const due = item({ cls: "fact", perceptual: false, sec: 160 });
     const cards = (deckId: string, count: number, newPerDay: number) =>

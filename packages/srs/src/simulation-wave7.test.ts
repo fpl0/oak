@@ -121,6 +121,33 @@ describe("§7.4 over the whole course, 270 sessions, the tracks in every order",
     expect(TRACK_FAMILIES.size).toBeGreaterThanOrEqual(6);
   });
 
+  test("a crowded return keeps first reviews within a week, including when learning takes longer", () => {
+    // Reproduce a delayed bass-singing review and an aging queue in the early track order.
+    for (const [seed, asymptote] of [
+      ["oak-check-15", 0.95],
+      ["oak-check-22", 0.85],
+      ["oak-check-25", 0.85],
+    ] as const) {
+      const { summary: s } = simulate(srs, {
+        seed,
+        days: daysFor(20),
+        targetMinutes: 20,
+        calendar: "weekdays",
+        gaps: GAPS,
+        governor: recommendedGovernor(20),
+        learner: { ...DEFAULT_LEARNER, asymptote },
+        termsPerLesson: 0,
+        durationJitter: 0.12,
+        catalog: simCatalogOf(families, decks, EARLY),
+      });
+      expect(s.firstReviewWait.all.censored).toBe(0);
+      expect(s.firstReviewWait.all.max).toBeLessThanOrEqual(SIM_GATE.firstReviewWaitDays);
+      expect(s.oldestUndeliveredDays.p95).toBeLessThanOrEqual(SIM_GATE.p95OldestDueDays);
+      expect(s.plannedSec.p95).toBeLessThanOrEqual(SIM_GATE.p95WarmupSec[20]);
+      expect(s.maxActivePerceptual).toBeLessThanOrEqual(SIM_GATE.maxActive);
+    }
+  });
+
   test("every run reaches session 270 of its order", () => {
     for (const { order, t, seed, end, last } of runs)
       expect([order, t, seed, last, end >= 0]).toEqual([order, t, seed, last, true]);

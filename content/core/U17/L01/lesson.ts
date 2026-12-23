@@ -492,6 +492,8 @@ export default defineLesson({
             rule: "modulation",
             to: "dominant",
             via: "pivot",
+            atBar: 7,
+            cadence: true,
           },
           {
             id: "bass-on-roots",
@@ -517,6 +519,12 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           { name: "minimal: Am, D7, G and a key plan", response: { code: MAKE_MINIMAL }, expect: "pass" },
+          {
+            name: "D7 reaches G too soon and the verse comes home to C",
+            response: { code: loop("<C Am F G D7 G F C>", mel(MOVE_TUNE, PLAN)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "beyond the brief: Em as the door, organ stabs, a walking bass, a new tune",
             response: { code: MAKE_RICH },
