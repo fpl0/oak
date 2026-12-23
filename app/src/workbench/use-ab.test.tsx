@@ -57,6 +57,8 @@ function fakeEnv(opts: { loadOk?: boolean } = {}) {
   let aPlays = 0;
   let currentRate = 1;
   let transportCpsValue = 0;
+  let audible = 0;
+  let prepared = 0;
 
   const player = {
     playing: false,
@@ -97,6 +99,10 @@ function fakeEnv(opts: { loadOk?: boolean } = {}) {
 
   const handle = {
     id: "oak_edit_0_",
+    evaluate: async () => {
+      prepared++;
+      return { ok: true, cps: 0.5 };
+    },
     playing: false,
     play: async () => {
       handle.playing = true;
@@ -115,7 +121,7 @@ function fakeEnv(opts: { loadOk?: boolean } = {}) {
   const oak = {
     createPatternPlayer: () => player,
     recorder: { recording: false },
-    transport: { cycle: () => 0, cps: () => transportCpsValue },
+    transport: { audibleCycle: () => audible, cycle: () => 0, cps: () => transportCpsValue },
     stopAll: () => {
       const prev = activeStop;
       activeStop = null;
@@ -149,6 +155,10 @@ function fakeEnv(opts: { loadOk?: boolean } = {}) {
     setTransportCps: (cps: number) => {
       transportCpsValue = cps;
     },
+    setAudible: (cycle: number) => {
+      audible = cycle;
+    },
+    prepared: () => prepared,
     getRate: () => currentRate,
     counts: () => ({ aPlays, bPlays }),
   };
@@ -225,7 +235,8 @@ describe("useAB", () => {
     expect(api.active).toBeNull();
     expect(env.loads).toHaveLength(1);
     const snapshot = env.counts();
-    expect(snapshot.aPlays).toBe(1);
+    expect(env.prepared()).toBe(1);
+    expect(snapshot.aPlays).toBe(0);
     expect(snapshot.bPlays).toBe(0);
 
     // Waiting longer must not trigger another alternation tick.
@@ -281,12 +292,12 @@ describe("useAB", () => {
     });
     expect(env.oak.coordinator.get().activeId).toBe("plan:99");
     expect(externalStopped).toBe(false);
-    expect(env.counts()).toEqual({ aPlays: 1, bPlays: 0 });
+    expect(env.counts()).toEqual({ aPlays: 0, bPlays: 1 });
 
     act(() => root.unmount());
   });
 
-  test("passes practice tempo rate to Side B player and scales alternation bar duration", async () => {
+  test("the practice rate reaches the shared player and only the audible clock advances the labels", async () => {
     const env = fakeEnv();
     let api!: AB;
     function Harness(props: { rate: number }) {
@@ -313,7 +324,7 @@ describe("useAB", () => {
     act(() => root.render(<Harness rate={0.75} />));
     expect(env.rates.at(-1)).toBe(0.75);
 
-    // At 0.5x (100 ms/bar), alternating must NOT switch to B after just 60 ms.
+    // A new rate changes the clock. The label still follows the audible bar.
     act(() => root.render(<Harness rate={0.5} />));
     act(() => api.stop());
     act(() => api.alternate());
@@ -321,16 +332,18 @@ describe("useAB", () => {
       await new Promise((r) => setTimeout(r, 60));
     });
     expect(api.active).toBe("A");
+    env.setAudible(1.05);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80));
     });
-    expect(env.counts().bPlays).toBeGreaterThanOrEqual(2);
+    expect(api.active).toBe("B");
+    expect(env.counts()).toEqual({ aPlays: 0, bPlays: 2 });
 
     act(() => api.stop());
     act(() => root.unmount());
   });
 
-  test("forwards band and lessonCtx to load() and uses oak.transport.cps() for alternate() bar duration", async () => {
+  test("forwards band and lessonCtx and never restarts either side at the bar line", async () => {
     const env = fakeEnv();
     const band = {
       band: "band.test",
@@ -362,14 +375,15 @@ describe("useAB", () => {
     await settle();
     expect(env.loads).toEqual([{ code: 's("bd")', bars: 2, defaultCps: 2, band, lessonCtx }]);
 
-    // When oak.transport.cps() reports 25 cps (40 ms/bar), alternate() switches at ~40 ms rather than 500 ms.
+    // Even after several short bars, the same player owns both sides.
     env.setTransportCps(25);
     act(() => api.stop());
     act(() => api.alternate());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 110));
     });
-    expect(env.counts().bPlays).toBeGreaterThanOrEqual(2);
+    expect(env.counts()).toEqual({ aPlays: 0, bPlays: 2 });
+    expect(env.prepared()).toBe(1);
 
     act(() => api.stop());
     act(() => root.unmount());

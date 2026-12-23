@@ -166,3 +166,33 @@ describe("PatternPlayer load defaults, loop preloading, meter and stop warmAhead
     }
   });
 });
+
+test("a disposed preview releases the shared evaluation queue even if decoding never settles", async () => {
+  const { rt } = fakeRuntime();
+  const player = createPatternPlayer(rt);
+  let entered!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  rt.preloadPattern = () => {
+    entered();
+    return new Promise(() => {});
+  };
+  const loading = player.load('note("a4").s("piano")', { bars: 1 });
+  await waiting;
+  player.dispose();
+  const next = rt.mutex.run(async () => "ready");
+  expect((await loading).ok).toBe(false);
+  expect(await next).toBe("ready");
+});
+
+test("reloading a clip without a written tempo applies the practice rate once", async () => {
+  const { rt } = fakeRuntime();
+  const player = createPatternPlayer(rt);
+  player.setRate(0.5);
+  for (let i = 0; i < 3; i++) {
+    const clip = await player.load('s("bd")', { bars: 1 });
+    expect(clip.cps).toBeCloseTo(0.25, 9);
+  }
+  player.dispose();
+});

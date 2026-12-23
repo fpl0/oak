@@ -62,3 +62,61 @@ test("inside a walkthrough an editor runs at her tempo, a step's setcpm wins, an
   expect(result.after).toBeCloseTo(90 / 4 / 60, 9);
   expect(errors).toEqual([]);
 });
+
+test("practice rate never compounds across editor runs, hidden loops, or failed tempo changes", async ({
+  page,
+}) => {
+  await openPage(page);
+  const result = await page.evaluate(
+    async ([helper, step]) => {
+      const { oak, mountImperative, enterWalkthroughScope } = (window as unknown as W).__oak;
+      const lessonCtx = { key: null, meter: "4/4", defaultBpm: 90, loopBars: 1 };
+      const editor = mountImperative("oak_repeat_0_", step, { lessonCtx });
+      const leave = await enterWalkthroughScope({
+        publicRoot: "/api/walkthroughs/wt.tempo/files/",
+        sampleMaps: [],
+        helperSource: helper,
+        helperStubs: ["samples('http://localhost:5432')"],
+      });
+      editor.setCpsScale(0.5);
+      const rates = [];
+      for (let i = 0; i < 3; i++) {
+        const outcome = await editor.play();
+        rates.push([Math.round(outcome.cps * 240), oak.transport.get().bpm]);
+        editor.stop();
+      }
+      editor.setCode('setcpm(60/4)\nnote("h4")');
+      const invalid = await editor.play();
+      const player = oak.createPatternPlayer();
+      player.setRate(0.5);
+      const loop = await player.load(step, { bars: 1, cps: 0, lessonCtx, loop: { fromBar: 0, bars: 1 } });
+      editor.setCode(step);
+      editor.setCpsScale(1);
+      const normal = await editor.play();
+      editor.stop();
+      leave();
+      const after = await editor.evaluate({ autostart: false });
+      player.dispose();
+      editor.dispose();
+      return {
+        rates,
+        invalid: invalid.ok,
+        loop: Math.round(loop.cps * 240),
+        normal: Math.round(normal.cps * 240),
+        after: Math.round(after.cps * 240),
+      };
+    },
+    [HELPER, STEP] as const,
+  );
+  expect(result).toEqual({
+    rates: [
+      [140, 70],
+      [140, 70],
+      [140, 70],
+    ],
+    invalid: false,
+    loop: 70,
+    normal: 140,
+    after: 90,
+  });
+});

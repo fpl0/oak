@@ -213,6 +213,7 @@ export function Playground() {
           <Workbench
             key={example.id}
             id={`dev-${example.id.replace(/[^a-z0-9]/g, "")}`}
+            liveEditing
             code={example.code}
             lessonCtx={lessonCtx}
             lint={lint}

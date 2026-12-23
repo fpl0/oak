@@ -20,16 +20,22 @@ import {
 import { lintOak, sectionsFromAst } from "@oak/grader";
 import type { EditorHandle, EvalOutcome, MuteMap } from "@oak/strudel";
 import { cpsToBpm, METERS, tempoOfCode } from "@oak/theory";
+import "./sketch-editor.css";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
+  ArrowUp,
   BookOpen,
   ChevronDown,
   ChevronLeft,
   Disc3,
   Download,
+  History,
+  Maximize2,
+  Minimize2,
   Pencil,
   Save,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -216,7 +222,7 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
     [content.data?.syllabus],
   );
   const lenses = useStudioLenses(tools.all, allLessons);
-  usePageTitle(sketch.title);
+  usePageTitle(sketch.title, "Studio");
 
   const latest: SketchVersion =
     sketch.versions.find((v) => v.version === sketch.currentVersion) ??
@@ -889,7 +895,43 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
   );
 
   // --- keys -------------------------------------------------------------------------------------------
+  const [writing, setWriting] = useState(false);
+  const canWrite = !review && !jam && !focus && !band?.song;
+  const composing = writing && canWrite;
+  const desk = useRef<HTMLDivElement>(null);
+  const settings = useRef<HTMLDivElement>(null);
+  const versionsPane = useRef<HTMLDivElement>(null);
+  function visit(target: HTMLElement | null) {
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }
+  function returnToCode() {
+    desk.current?.scrollIntoView({ block: "start" });
+    if (editorHandle && !editorHandle.disposed) editorHandle.view.focus();
+  }
+  function toggleCompose() {
+    setWriting(!composing);
+    if (editorHandle && !editorHandle.disposed) editorHandle.view.focus();
+  }
   useHotkeys([
+    {
+      id: "studio:compose",
+      keys: "Mod+Shift+E",
+      scope: "studio",
+      group: "Studio",
+      description: "Toggle Compose view",
+      allowInInput: true,
+      when: () =>
+        canWrite &&
+        !naming &&
+        !exporting &&
+        !bsideOpen &&
+        !editingTitle &&
+        abandoning === null &&
+        pendingOpen === null &&
+        pendingBuild === null,
+      run: toggleCompose,
+    },
     {
       id: "studio:name-version",
       keys: "Mod+S",
@@ -1208,6 +1250,11 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
       />
     ) : null;
 
+  const firstControls = !layers && !tools.all && !jam && !review && !beatEdit && !band?.song;
+  function showSettings() {
+    if (!layers) setSettingsOpen(true);
+    requestAnimationFrame(() => visit(settings.current));
+  }
   const fitting = bandsForMeter(bands, meter, bandMeter);
   const availableHere = new Set([...displayTools, ...previewTools]);
   const liner = linerFlags(latest, toolbox, flavourLabel, availableHere);
@@ -1223,16 +1270,20 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
   return (
     <div
       {...keyScope("studio")}
+      ref={desk}
       data-studio-stage={stage}
-      className="@container mx-auto flex w-full max-w-[96rem] flex-col gap-3 px-6 py-4"
+      data-composing={composing || undefined}
+      className="@container mx-auto flex w-full max-w-[96rem] flex-col gap-3 px-5 py-3"
     >
       {/* header: title, save state, actions */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <header className="studio-title flex flex-wrap items-center gap-x-2 gap-y-2">
         <Link
           to="/studio"
-          className="inline-flex items-center gap-1 rounded-control text-sm text-text-2 hover:text-text"
+          aria-label="Studio"
+          title="Back to Studio"
+          className="inline-flex size-8 items-center justify-center rounded-full text-text-2 hover:bg-surface-2 hover:text-text"
         >
-          <ChevronLeft aria-hidden className="size-4" /> Studio
+          <ChevronLeft aria-hidden className="size-5" />
         </Link>
         <SketchCover seed={id} versions={sketch.currentVersion} flavour={band?.flavour ?? null} size={32} />
         {editingTitle ? (
@@ -1270,25 +1321,38 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
           draft={reviewEdited ? "review" : tabOnly ? "unsaved" : dirty ? "local" : null}
           onRetry={() => void retrySave()}
         />
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <StudioTools {...tools} />
-          {review === null && (production || jam) && <JamToggle jam={jam} onToggle={toggleJam} />}
-          {review === null && (harmony || !!focus) && (
-            <FocusToggle
-              focus={focus}
-              cursorLabel={cursorLabel}
-              onFocus={setFocus}
-              onNoLine={() => toast.info(JAM_WORDS.focusNoLine)}
+        <div className="studio-actions ml-auto flex flex-wrap items-center gap-1">
+          <div className={composing ? "hidden" : "contents"}>
+            <StudioTools {...tools} />
+            {!firstControls && (
+              <IconButton
+                label="Sketch settings and tools"
+                icon={<SlidersHorizontal aria-hidden className="size-4" />}
+                onClick={showSettings}
+              />
+            )}
+            <IconButton
+              label="Version history"
+              icon={<History aria-hidden className="size-4" />}
+              onClick={() => visit(versionsPane.current)}
             />
-          )}
-          {review === null ? slots("header") : null}
-          {independent && layers && (
+          </div>
+          {canWrite && (
             <Button
-              icon={<Disc3 aria-hidden className="size-4" />}
-              title="Add this sketch to your album to play it live, record or export audio"
-              onClick={() => setBsideOpen(true)}
+              variant="ghost"
+              icon={
+                composing ? (
+                  <Minimize2 aria-hidden className="size-4" />
+                ) : (
+                  <Maximize2 aria-hidden className="size-4" />
+                )
+              }
+              title={`Toggle Compose view · ${formatKeys("Mod+Shift+E", IS_MAC)}`}
+              data-testid="compose-view"
+              aria-pressed={composing}
+              onClick={toggleCompose}
             >
-              Make a B-side
+              <span className="studio-action-label">{composing ? "Exit Compose" : "Compose"}</span>
             </Button>
           )}
           <div className="flex items-center gap-1.5">
@@ -1297,425 +1361,147 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
               onClick={() => setNaming(true)}
               disabled={review !== null}
               data-testid="name-version"
+              title="Name version"
             >
-              Name version <Kbd>{formatKeys("Mod+S", IS_MAC)}</Kbd>
+              <span className="studio-action-label">Name version</span>{" "}
+              <span className="studio-action-key">
+                <Kbd>{formatKeys("Mod+S", IS_MAC)}</Kbd>
+              </span>
             </Button>
-            <IconButton
-              icon={<Download aria-hidden className="size-4" />}
-              label="Export"
-              onClick={() => setExporting(true)}
-            />
-            <ActionMenu
-              compact
-              label="Sketch actions"
-              disabled={del.isPending}
-              items={[
-                {
-                  label: "Rename",
-                  icon: <Pencil aria-hidden className="size-4" />,
-                  run: () => setEditingTitle(true),
-                },
-                {
-                  label: sketch.archived ? "Unarchive" : "Archive",
-                  icon: <Archive aria-hidden className="size-4" />,
-                  run: () => abandon("archive"),
-                },
-                {
-                  label: "Delete",
-                  icon: <Trash2 aria-hidden className="size-4" />,
-                  danger: true,
-                  run: () => abandon("delete"),
-                },
-              ]}
-            />
+            <div className={composing ? "hidden" : "contents"}>
+              <IconButton
+                icon={<Download aria-hidden className="size-4" />}
+                label="Export"
+                onClick={() => setExporting(true)}
+              />
+              <ActionMenu
+                compact
+                label="Sketch actions"
+                disabled={del.isPending}
+                items={[
+                  {
+                    label: "Rename",
+                    icon: <Pencil aria-hidden className="size-4" />,
+                    run: () => setEditingTitle(true),
+                  },
+                  {
+                    label: sketch.archived ? "Unarchive" : "Archive",
+                    icon: <Archive aria-hidden className="size-4" />,
+                    run: () => abandon("archive"),
+                  },
+                  {
+                    label: "Delete",
+                    icon: <Trash2 aria-hidden className="size-4" />,
+                    danger: true,
+                    run: () => abandon("delete"),
+                  },
+                ]}
+              />
+            </div>
           </div>
         </div>
       </header>
-      <SketchGoal sketchId={id} />
+      <div className={composing ? "hidden" : "contents"}>
+        <SketchGoal sketchId={id} />
 
-      {jam && review === null ? (
-        <JamBar sketchId={id} lastRunCode={lastRunCode} onSwitchToEditing={() => toggleJam(false)} />
-      ) : null}
-      {focus !== null && review === null ? (
-        <FocusPanel key={focus} label={focus} labels={labelsNow} onEnd={() => setFocus(null)} />
-      ) : null}
+        {jam && review === null ? (
+          <JamBar sketchId={id} lastRunCode={lastRunCode} onSwitchToEditing={() => toggleJam(false)} />
+        ) : null}
+        {focus !== null && review === null ? (
+          <FocusPanel key={focus} label={focus} labels={labelsNow} onEnd={() => setFocus(null)} />
+        ) : null}
 
-      {replying && !dismissed && !focus && !review && !jam && (
-        <AnswerGuide
-          code={liveCode}
-          editor={editorHandle}
-          onClose={() => dismiss(true)}
-          loop={activeLoop ? regionLabel(clampRegion(activeLoop, lessonCtx.loopBars), !!pickup) : null}
-          fromListening={
-            firstTake?.note?.startsWith("From the learning kit ")
-              ? firstTake.note.split("\n").slice(1).join("\n").trim()
-              : undefined
-          }
-          playing={playing}
-          explain={
-            firstTake?.code !== liveCode &&
-            (lastRunCode === liveCode || (latest.code === liveCode && latest.version > 1))
-              ? () => setNaming(true)
-              : null
-          }
-          reason={
-            latest.version > 1 && latest.code === liveCode
-              ? latest.note?.split("\n").slice(1).join("\n").trim()
-              : undefined
-          }
-        />
-      )}
-      {guide && endingTrial && endingTrial.meter === meter ? (
-        <MatchEnding
-          trial={endingTrial}
-          code={liveCode}
-          editor={editorHandle}
-          playing={playing}
-          lastPlayed={lastRunCode}
-          apply={applyCode}
-          finish={() => setEndingTrial(null)}
-          explain={() => setNaming(true)}
-        />
-      ) : (
-        (guide || beatEdit) && (
-          <FirstNotes
-            follow={listeningRef}
-            onMatch={() => {
-              if (!editorHandle || editorHandle.disposed || editorHandle.getCode() !== liveCode) return;
-              const recent = sketch.versions
-                .slice(-8)
-                .reverse()
-                .flatMap((v) => {
-                  const part = starterPhrase(v.code, meter);
-                  return part && !part.beat ? [part.pitch] : [];
-                });
-              if (priorExample.current) recent.unshift(priorExample.current);
-              const trial = newEnding(liveCode, meter, Math.random, recent);
-              if (trial) priorExample.current = trial.wanted;
-              setEndingTrial(trial);
-            }}
-            {...(beatEdit &&
-              independent &&
-              !pickup &&
-              !replying &&
-              length === 1 &&
-              pairEdit?.action === "repeat" && {
-                onReply: () => practiceBar.current?.(),
-              })}
-            start={practiceStart}
-            {...(growable && { onGrow: openEightBars, fourBars: length === 4 })}
-            meter={meter}
-            opening={opening}
-            layers={layers}
+        {replying && !dismissed && !focus && !review && !jam && (
+          <AnswerGuide
             code={liveCode}
             editor={editorHandle}
-            apply={applyCode}
-            playing={playing}
-            lastPlayed={lastRunCode}
-            savedEdit={!review && latest.version > 1 && liveCode === latest.code}
             onClose={() => dismiss(true)}
-          />
-        )
-      )}
-      {!tools.all && !jam && !review && !beatEdit && (
-        <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-sm text-text-2">
-          {!guide && !beatEdit && <span className="font-medium">{stageNames[stage]}</span>}
-          {!layers && (
-            <button
-              type="button"
-              className="rounded-control py-1 text-accent underline underline-offset-2"
-              aria-expanded={settingsOpen}
-              aria-controls="studio-settings"
-              onClick={() => {
-                if (settingsOpen) {
-                  writePair(false);
-                  tryChords(false);
-                }
-                setSettingsOpen((v) => !v);
-              }}
-            >
-              {settingsOpen ? "Hide settings" : "Band and timing"}
-            </button>
-          )}
-          {stage === "layers" && !beatEdit && (
-            <span>
-              {labelsNow.length > 1 || band
-                ? "Use S to hear one part alone. Press it again to hear the mix."
-                : "Try adding a second part on a new line."}{" "}
-              {length > 1 ? "Loop a bar to work on the timing." : ""}
-            </span>
-          )}
-          {stage === "harmony" && (
-            <span>
-              Listen for a note the melody shares with a chord. Try bringing it out in the next bar.
-            </span>
-          )}
-          {stage === "arrangement" &&
-            (sketch.originKind === "transcription" && !hasSections ? (
-              <span>
-                Try your answer an octave higher, vary the ending, then compare it with your transcription.
-              </span>
-            ) : (
-              <span>
-                Loop the end of one section into the next. Which part tells you the music has changed?
-              </span>
-            ))}
-          {growable && !guide && !settingsOpen && !layers && (
-            <Button size="sm" onClick={openEightBars}>
-              {length === 4 ? "Answer four bars" : "Turn two bars into eight"}
-            </Button>
-          )}
-          {stage === "notes" && !guide && !writingPair && !growable && !emptyScore(liveCode) && (
-            <span>Play to hear the code. Stop, change one sound and play again.</span>
-          )}
-        </div>
-      )}
-      {/* Keep the same editor and controls mounted as the learner changes views. */}
-      <div id="studio-settings" hidden={!layers && !settingsOpen}>
-        <fieldset className="m-0 min-w-0 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-border bg-surface px-3 py-2 text-sm">
-          <legend className="sr-only">Sketch settings</legend>
-          <span className="flex items-center gap-1.5">
-            <span className="text-text-2">Key</span>
-            <select
-              aria-label="Key: tonic"
-              value={keySpec?.tonic ?? ""}
-              onChange={(e) =>
-                setKeySpec(e.target.value ? { tonic: e.target.value, mode: shownKey?.mode ?? "major" } : null)
-              }
-              className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
-            >
-              <option value="" disabled={!!band && !fromScale}>
-                {fromScale ? `${fromScale.tonic} (from code)` : band ? "none (band uses C)" : "none"}
-              </option>
-              {shownKey && !TONICS.some((t) => t === shownKey.tonic) && (
-                <option value={shownKey.tonic}>{shownKey.tonic}</option>
-              )}
-              {TONICS.map((t) => (
-                <option key={t} value={t}>
-                  {t.replace("#", "♯").replace(/(?<=[A-G])b/, "♭")}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Key: mode"
-              value={shownKey?.mode ?? "major"}
-              disabled={!shownKey}
-              onChange={(e) =>
-                shownKey && setKeySpec({ ...shownKey, mode: e.target.value as KeySpec["mode"] })
-              }
-              className="h-8 rounded-control border border-border bg-surface px-1.5 text-text disabled:opacity-50"
-            >
-              {(tools.all
-                ? shownKey && !(SCALE_MODES as readonly string[]).includes(shownKey.mode)
-                  ? [...SCALE_MODES, shownKey.mode]
-                  : SCALE_MODES
-                : studioModes(displayTools, shownKey?.mode ?? null)
-              ).map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </span>
-          <label className="flex items-center gap-1.5">
-            <span className="text-text-2">Meter</span>
-            <select
-              value={meter}
-              title={meterWritingCue(counted)}
-              onChange={(e) => {
-                const m = e.target.value as MeterId;
-                setTempoChoice(meterTempoChoice(liveRef.current, meter, m));
-                setMeter(m);
-                bpmRef.current = tempoOfCode(liveRef.current, m) ?? bpmRef.current;
-                // A new meter rebuilds the editor (its lesson context) around the code as it is now.
-                setSeed((s) => ({ code: liveRef.current, n: s.n + 1 }));
-                if (band?.song) {
-                  // A fixed song form cannot follow a new meter. Keep the original in history.
-                  setBand(null);
-                  mutes.current = muteMapOf(null);
-                } else if (band && bandMeter(band.bandId) !== m) {
-                  const alt = bandsForMeter(bands, m, bandMeter)[0];
-                  setBand(alt ? { ...band, bandId: alt.id } : null);
-                }
-              }}
-              className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
-            >
-              {studioMeters(displayTools, meter).map((m) => (
-                <option key={m} value={m}>
-                  {meterLabel(m, ownMusic ? groups[m] : undefined)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {independent && (
-            <Button
-              size="sm"
-              aria-expanded={pianoOpen}
-              onClick={() => {
-                setPianoOpen(!pianoOpen);
-                if (!pianoOpen) {
-                  requestAnimationFrame(() => {
-                    const piano = editorPane.current?.querySelector(".oak-keyboard");
-                    piano?.querySelector<SVGElement>('[tabindex="0"]')?.focus();
-                    piano?.scrollIntoView({ block: "nearest" });
-                  });
-                }
-              }}
-            >
-              Piano keyboard
-            </Button>
-          )}
-          {!review && !jam && !focus && (
-            <EarPracticeLink
-              target={
-                independent &&
-                !replying &&
-                !band &&
-                !pickup &&
-                !activeLoop &&
-                editorHandle &&
-                length <= 2 &&
-                pairEdit?.action === "repeat"
-                  ? { title: sketch.title, meter, append: (line) => practiceBar.current?.(line) ?? false }
-                  : null
-              }
-              sketch={{
-                meter,
-                bpm: liveBpm,
-                firstNotes: !layers,
-              }}
-            />
-          )}
-          <label className="flex items-center gap-1.5">
-            <span className="text-text-2">Length</span>
-            <select
-              value={shownLength}
-              disabled={!!playingSong}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setSketchLength(n);
-                if (!harmony && !band && !pickup) writePair(n === 2);
-              }}
-              className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
-            >
-              {/* The loop's own length is always an option (a 12-bar Band's default, a stored 5, or a longer
-                written arrange() span), or the select would show the wrong length. */}
-              {[
-                ...new Set<number>([
-                  ...LENGTHS.map((n) => (pickup ? Math.min(64, n + 1) : n)),
-                  length,
-                  shownLength,
-                  ...(firstTake?.analysis?.bars ? [firstTake.analysis.bars] : []),
-                ]),
-              ]
-                .sort((a, b) => a - b)
-                .map((n) => (
-                  <option key={n} value={n}>
-                    {phraseLength(n, !!pickup)}
-                  </option>
-                ))}
-            </select>
-          </label>
-          {!replying && !band?.song && !pickup && !review && !focus && !jam && (
-            <TwoBars
-              follow={listeningRef}
-              practice={practiceBar}
-              independent={independent && !band}
-              growable={growable}
-              cut={!!lint?.diagnostics.some((d) => d.id === "form.section-period")}
-              code={liveCode}
-              editor={editorHandle}
-              meter={meter}
-              length={length}
-              apply={(code) => {
-                if (!applyCode(code)) return false;
-                setUsedTwoBars(true);
-                return true;
-              }}
-              setLength={setSketchLength}
-              open={writingPair}
-              onOpen={writePair}
-              reveal={() => setSettingsOpen(true)}
-              playing={playing}
-            />
-          )}
-          {independent && !band && !pickup && (
-            <Button size="sm" aria-expanded={tryingChords} onClick={() => tryChords(!tryingChords)}>
-              Try chords
-            </Button>
-          )}
-          <label className="flex items-center gap-1.5">
-            <span className="text-text-2">
-              {!band?.song && listeningCopy && labelsNow.length > 1 ? "Extra band" : "Band"}
-            </span>
-            <select
-              value={band?.song ? "unit-song" : (band?.bandId ?? "")}
-              onChange={(e) => {
-                const bid = e.target.value;
-                mutes.current = muteMapOf(null);
-                if (band?.song) setSeed((s) => ({ code: liveRef.current, n: s.n + 1 }));
-                if (!bid) setBand(null);
-                else {
-                  followsNow.current = false;
-                  setFollowing(false);
-                  setBand({
-                    bandId: bid as SketchBand["bandId"],
-                    flavour: band?.flavour ?? studioFlavour(null),
-                    mutes: [],
-                  });
-                  const nextBand = bands.find((b) => b.id === bid);
-                  if (!chosenLength.current && nextBand?.bars) setLength(Math.max(4, nextBand.bars));
-                }
-                if (bid && !keySpec) setKeySpec(fromScale ?? { tonic: "C", mode: "major" });
-              }}
-              className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
-              data-testid="band-select"
-            >
-              {band?.song && <option value="unit-song">Saved song</option>}
-              <option value="">None</option>
-              <BandOptions fitting={fitting} />
-            </select>
-          </label>
-          {band && !band.song ? (
-            <SegmentedControl
-              label="Band style"
-              size="sm"
-              value={band.flavour}
-              options={STUDIO_FLAVOURS.map((f) => ({ value: f.id, label: f.label }))}
-              onChange={(f) => setBand({ ...band, flavour: f })}
-            />
-          ) : null}
-          {band?.song ? (
-            <span className="text-text-3" role="status" data-testid="saved-song">
-              {playingSong?.draft.band?.song
-                ? `${previewRange(playingSong.fromBar, playingSong.bars, lessonCtx.loopBars)} in the saved song. Choose None or change meter to play your code on its own.`
-                : playingSong
-                  ? "Your sections didn’t fit this part of the song. Your sketch plays on its own."
-                  : song.pending
-                    ? "Loading the saved song…"
-                    : "The saved song is unavailable. You can play your code on its own."}
-            </span>
-          ) : band ? (
-            <span className="text-text-3">The Band follows your tempo and key. Press Play to hear it.</span>
-          ) : listeningCopy && labelsNow.length > 1 ? (
-            <span className="text-text-2">The backing is in your Strudel code.</span>
-          ) : null}
-        </fieldset>
-        {independent && !band && !pickup && tryingChords && (layers || settingsOpen) && (
-          <TryChords
-            anchors={anchors?.code === liveCode ? anchors.notes : {}}
-            bass={anchors?.code === liveCode ? anchors.bass : {}}
-            study={() => requestStudy((n) => n + 1)}
-            editor={editorHandle}
-            code={liveCode}
-            keySpec={shownKey}
+            loop={activeLoop ? regionLabel(clampRegion(activeLoop, lessonCtx.loopBars), !!pickup) : null}
+            fromListening={
+              firstTake?.note?.startsWith("From the learning kit ")
+                ? firstTake.note.split("\n").slice(1).join("\n").trim()
+                : undefined
+            }
             playing={playing}
-            apply={applyCode}
-            preview={slotProps.livePreview}
+            explain={
+              firstTake?.code !== liveCode &&
+              (lastRunCode === liveCode || (latest.code === liveCode && latest.version > 1))
+                ? () => setNaming(true)
+                : null
+            }
+            reason={
+              latest.version > 1 && latest.code === liveCode
+                ? latest.note?.split("\n").slice(1).join("\n").trim()
+                : undefined
+            }
           />
         )}
+        {guide && endingTrial && endingTrial.meter === meter ? (
+          <MatchEnding
+            trial={endingTrial}
+            code={liveCode}
+            editor={editorHandle}
+            playing={playing}
+            lastPlayed={lastRunCode}
+            apply={applyCode}
+            finish={() => setEndingTrial(null)}
+            explain={() => setNaming(true)}
+          />
+        ) : (
+          (guide || beatEdit) && (
+            <FirstNotes
+              follow={listeningRef}
+              onMatch={() => {
+                if (!editorHandle || editorHandle.disposed || editorHandle.getCode() !== liveCode) return;
+                const recent = sketch.versions
+                  .slice(-8)
+                  .reverse()
+                  .flatMap((v) => {
+                    const part = starterPhrase(v.code, meter);
+                    return part && !part.beat ? [part.pitch] : [];
+                  });
+                if (priorExample.current) recent.unshift(priorExample.current);
+                const trial = newEnding(liveCode, meter, Math.random, recent);
+                if (trial) priorExample.current = trial.wanted;
+                setEndingTrial(trial);
+              }}
+              {...(beatEdit &&
+                independent &&
+                !pickup &&
+                !replying &&
+                length === 1 &&
+                pairEdit?.action === "repeat" && {
+                  onReply: () => practiceBar.current?.(),
+                })}
+              start={practiceStart}
+              {...(growable && { onGrow: openEightBars, fourBars: length === 4 })}
+              meter={meter}
+              opening={opening}
+              layers={layers}
+              code={liveCode}
+              editor={editorHandle}
+              apply={applyCode}
+              playing={playing}
+              lastPlayed={lastRunCode}
+              savedEdit={!review && latest.version > 1 && liveCode === latest.code}
+              onClose={() => dismiss(true)}
+            />
+          )
+        )}
+        {firstControls && !guide && (
+          <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-sm text-text-2">
+            <span className="font-medium">{stageNames[stage]}</span>
+            {growable && !settingsOpen && (
+              <Button size="sm" onClick={openEightBars}>
+                {length === 4 ? "Answer four bars" : "Turn two bars into eight"}
+              </Button>
+            )}
+            {stage === "notes" && !writingPair && !growable && !emptyScore(liveCode) && (
+              <span>Play to hear the code. Stop, change one sound and play again.</span>
+            )}
+          </div>
+        )}
       </div>
-
       {tempoChoice && tempoChoice.code === liveCode && tempoChoice.meter === meter && !review && !jam ? (
         <Callout
           tone="info"
@@ -1812,112 +1598,470 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
         </Callout>
       ) : null}
 
-      <div className="grid gap-4 @min-[72rem]:grid-cols-[minmax(0,1fr)_17rem]">
-        <div ref={editorPane} className="flex min-w-0 flex-col gap-3">
-          {review ? (
-            <ReviewPanel
-              key={review.version}
-              code={review.code}
-              version={review.version}
-              meter={meter}
-              keySpec={keySpec}
-              onDirtyChange={setReviewEdited}
-              onCleared={(code) => {
-                setReview(null);
-                setReviewEdited(false);
-                const source = sketch.versions.find((v) => v.version === review.version);
-                setBand(source?.band ?? null);
-                mutes.current = muteMapOf(source?.band ?? null);
-                setSeed((s) => ({ code, n: s.n + 1 }));
-                setLiveCode(code);
-              }}
-            />
-          ) : band?.song && song.pending ? (
-            <p className="text-sm text-text-2">Opening your editor…</p>
-          ) : (
-            <ServicesGate load={appWorkbenchServices} auto>
-              <Workbench
-                key={seed.n}
-                id={`studio${id.replace(/[^a-z0-9]/gi, "").slice(-10)}`}
-                code={seed.code}
-                lessonCtx={lessonCtx}
-                pickup={pickup ?? null}
-                {...(prelude === undefined ? {} : { prelude })}
-                lint={lintCtx}
-                lenses={lenses}
-                displayTools={displayTools}
-                playText
-                exploreKeys
-                studyChords={independent}
-                chordStudyRequest={studyRequest}
-                {...(guide && !opening ? { roll: { labels: "note" as const } } : {})}
-                views={[
-                  "roll",
-                  ...(layers ? (["staff"] as const) : []),
-                  ...(independent && pianoOpen ? (["keyboard"] as const) : []),
-                ]}
-                transport={layers ? "full" : "first"}
-                {...(ownMusic &&
-                  METER_GROUPINGS[meter] && {
-                    countGuide: { meter: counted, ...(independent && { change: changeCount }) },
-                  })}
-                onPlaybackChange={setPlaying}
-                onLoopChange={({ on, region }) => setActiveLoop(on ? region : null)}
-                band={bandSetup}
-                {...(playingSong?.draft.band?.song && {
-                  trackLabel: savedSongTrackLabel,
-                  loopRequest: { seq: 0, region: { from: playingSong.fromBar, bars: playingSong.bars } },
+      <div ref={editorPane} className="studio-desk flex min-w-0 flex-col gap-3">
+        {review ? (
+          <ReviewPanel
+            key={review.version}
+            code={review.code}
+            version={review.version}
+            meter={meter}
+            keySpec={keySpec}
+            onDirtyChange={setReviewEdited}
+            onCleared={(code) => {
+              setReview(null);
+              setReviewEdited(false);
+              const source = sketch.versions.find((v) => v.version === review.version);
+              setBand(source?.band ?? null);
+              mutes.current = muteMapOf(source?.band ?? null);
+              setSeed((s) => ({ code, n: s.n + 1 }));
+              setLiveCode(code);
+            }}
+          />
+        ) : band?.song && song.pending ? (
+          <p className="text-sm text-text-2">Opening your editor…</p>
+        ) : (
+          <ServicesGate load={appWorkbenchServices} auto>
+            <Workbench
+              key={seed.n}
+              id={`studio${id.replace(/[^a-z0-9]/gi, "").slice(-10)}`}
+              code={seed.code}
+              lessonCtx={lessonCtx}
+              pickup={pickup ?? null}
+              {...(prelude === undefined ? {} : { prelude })}
+              lint={lintCtx}
+              lenses={lenses}
+              displayTools={displayTools}
+              playText
+              exploreKeys
+              liveEditing={!band?.song && !review}
+              {...(!band?.song && !review && { studio: composing ? "compose" : "default" })}
+              studyChords={independent}
+              chordStudyRequest={studyRequest}
+              {...(guide && !opening ? { roll: { labels: "note" as const } } : {})}
+              views={[
+                "roll",
+                ...(layers ? (["staff"] as const) : []),
+                ...(independent && pianoOpen ? (["keyboard"] as const) : []),
+              ]}
+              transport={layers ? "full" : "first"}
+              transportAction={
+                firstControls &&
+                !composing && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="ml-auto"
+                    icon={<SlidersHorizontal aria-hidden className="size-4" />}
+                    aria-controls="studio-settings"
+                    onClick={showSettings}
+                  >
+                    Band and timing
+                  </Button>
+                )
+              }
+              {...(ownMusic &&
+                METER_GROUPINGS[meter] && {
+                  countGuide: { meter: counted, ...(independent && { change: changeCount }) },
                 })}
-                initialMutes={mutes.current}
-                onMutes={onWorkbenchMutes}
-                // Oak 2.0 W4 (PLAN F5): a version is compared offline at matched loudness in the `matched-compare`
-                // slot, so the live A/B strip is off here.
-                target={null}
-                onChange={onChange}
-                onEvaluated={onEvaluated}
-                lintFloor={chrome.lintFloor}
-                soloLabel={focus}
-                onCursorLabel={setCursorLabel}
-                onHandle={setEditorHandle}
-                listeningRef={listeningRef}
-                {...(focusReadOnly === undefined ? {} : { readOnly: focusReadOnly, targetRegions: true })}
-                {...(toolbarSlots.length > 0 ? { toolbar: <>{toolbarSlots}</> } : {})}
-                onModel={(m) => {
-                  setAnchors((prev) =>
-                    prev?.code === m.code
+              onPlaybackChange={setPlaying}
+              onLoopChange={({ on, region }) => setActiveLoop(on ? region : null)}
+              band={bandSetup}
+              {...(playingSong?.draft.band?.song && {
+                trackLabel: savedSongTrackLabel,
+                loopRequest: { seq: 0, region: { from: playingSong.fromBar, bars: playingSong.bars } },
+              })}
+              initialMutes={mutes.current}
+              onMutes={onWorkbenchMutes}
+              // Oak 2.0 W4 (PLAN F5): a version is compared offline at matched loudness in the `matched-compare`
+              // slot, so the live A/B strip is off here.
+              target={null}
+              onChange={onChange}
+              onEvaluated={onEvaluated}
+              lintFloor={chrome.lintFloor}
+              soloLabel={focus}
+              onCursorLabel={setCursorLabel}
+              onHandle={setEditorHandle}
+              listeningRef={listeningRef}
+              {...(focusReadOnly === undefined ? {} : { readOnly: focusReadOnly, targetRegions: true })}
+              {...(toolbarSlots.length > 0 ? { toolbar: <>{toolbarSlots}</> } : {})}
+              onModel={(m) => {
+                setAnchors((prev) =>
+                  prev?.code === m.code
+                    ? prev
+                    : { code: m.code, notes: melodyAnchors(m.events), bass: bassStarts(m.events) },
+                );
+                const scale = sketchScale(m);
+                setHeardScale((prev) =>
+                  scale
+                    ? prev?.code === m.code && prev.key.tonic === scale.tonic && prev.key.mode === scale.mode
                       ? prev
-                      : { code: m.code, notes: melodyAnchors(m.events), bass: bassStarts(m.events) },
-                  );
-                  const scale = sketchScale(m);
-                  setHeardScale((prev) =>
-                    scale
-                      ? prev?.code === m.code &&
-                        prev.key.tonic === scale.tonic &&
-                        prev.key.mode === scale.mode
-                        ? prev
-                        : { code: m.code, key: scale }
-                      : null,
-                  );
-                  setOpeningFilled(pad > 0 && m.events.some((e) => !e.band && e.onset < pad - 1e-9));
-                  setHasChords(m.harmony !== null && m.harmony.source === "learner");
-                  setHasSections((m.lines?.sections.length ?? 0) > 0);
-                  const facts = musicFactsOf(m.colour);
-                  setMusicFacts((f) =>
-                    f.sevenths === facts.sevenths &&
-                    f.keyChange === facts.keyChange &&
-                    f.beatGrid === facts.beatGrid &&
-                    f.pushes === facts.pushes
-                      ? f
-                      : facts,
-                  );
-                  const tf = trackFactsOf(m.track);
-                  setTrackFacts((f) => (sameTrackFacts(f, tf) ? f : tf));
-                  onHarmony(m);
+                      : { code: m.code, key: scale }
+                    : null,
+                );
+                setOpeningFilled(pad > 0 && m.events.some((e) => !e.band && e.onset < pad - 1e-9));
+                setHasChords(m.harmony !== null && m.harmony.source === "learner");
+                setHasSections((m.lines?.sections.length ?? 0) > 0);
+                const facts = musicFactsOf(m.colour);
+                setMusicFacts((f) =>
+                  f.sevenths === facts.sevenths &&
+                  f.keyChange === facts.keyChange &&
+                  f.beatGrid === facts.beatGrid &&
+                  f.pushes === facts.pushes
+                    ? f
+                    : facts,
+                );
+                const tf = trackFactsOf(m.track);
+                setTrackFacts((f) => (sameTrackFacts(f, tf) ? f : tf));
+                onHarmony(m);
+              }}
+              tutorBars
+            />
+          </ServicesGate>
+        )}
+      </div>
+      <div
+        className={
+          composing
+            ? "hidden"
+            : "studio-library grid gap-5 @min-[56rem]:grid-cols-[minmax(0,1fr)_minmax(17rem,30%)]"
+        }
+      >
+        <div ref={settings} tabIndex={-1} className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-h3 mr-auto">Sketch tools</h2>
+            {firstControls && settingsOpen && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-controls="studio-settings"
+                onClick={() => {
+                  writePair(false);
+                  tryChords(false);
+                  setSettingsOpen(false);
+                  returnToCode();
                 }}
-                tutorBars
+              >
+                Hide settings
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<ArrowUp aria-hidden className="size-4" />}
+              onClick={returnToCode}
+            >
+              Back to code
+            </Button>
+          </div>
+          {/* Keep the same editor and controls mounted as the learner changes views. */}
+          <div id="studio-settings" hidden={!layers && !settingsOpen}>
+            <fieldset className="m-0 min-w-0 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-border bg-surface px-3 py-2 text-sm">
+              <legend className="sr-only">Sketch settings</legend>
+              <span className="flex items-center gap-1.5">
+                <span className="text-text-2">Key</span>
+                <select
+                  aria-label="Key: tonic"
+                  value={keySpec?.tonic ?? ""}
+                  onChange={(e) =>
+                    setKeySpec(
+                      e.target.value ? { tonic: e.target.value, mode: shownKey?.mode ?? "major" } : null,
+                    )
+                  }
+                  className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
+                >
+                  <option value="" disabled={!!band && !fromScale}>
+                    {fromScale ? `${fromScale.tonic} (from code)` : band ? "none (band uses C)" : "none"}
+                  </option>
+                  {shownKey && !TONICS.some((t) => t === shownKey.tonic) && (
+                    <option value={shownKey.tonic}>{shownKey.tonic}</option>
+                  )}
+                  {TONICS.map((t) => (
+                    <option key={t} value={t}>
+                      {t.replace("#", "♯").replace(/(?<=[A-G])b/, "♭")}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Key: mode"
+                  value={shownKey?.mode ?? "major"}
+                  disabled={!shownKey}
+                  onChange={(e) =>
+                    shownKey && setKeySpec({ ...shownKey, mode: e.target.value as KeySpec["mode"] })
+                  }
+                  className="h-8 rounded-control border border-border bg-surface px-1.5 text-text disabled:opacity-50"
+                >
+                  {(tools.all
+                    ? shownKey && !(SCALE_MODES as readonly string[]).includes(shownKey.mode)
+                      ? [...SCALE_MODES, shownKey.mode]
+                      : SCALE_MODES
+                    : studioModes(displayTools, shownKey?.mode ?? null)
+                  ).map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </span>
+              <label className="flex items-center gap-1.5">
+                <span className="text-text-2">Meter</span>
+                <select
+                  value={meter}
+                  title={meterWritingCue(counted)}
+                  onChange={(e) => {
+                    const m = e.target.value as MeterId;
+                    setTempoChoice(meterTempoChoice(liveRef.current, meter, m));
+                    setMeter(m);
+                    bpmRef.current = tempoOfCode(liveRef.current, m) ?? bpmRef.current;
+                    // A new meter rebuilds the editor (its lesson context) around the code as it is now.
+                    setSeed((s) => ({ code: liveRef.current, n: s.n + 1 }));
+                    if (band?.song) {
+                      // A fixed song form cannot follow a new meter. Keep the original in history.
+                      setBand(null);
+                      mutes.current = muteMapOf(null);
+                    } else if (band && bandMeter(band.bandId) !== m) {
+                      const alt = bandsForMeter(bands, m, bandMeter)[0];
+                      setBand(alt ? { ...band, bandId: alt.id } : null);
+                    }
+                  }}
+                  className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
+                >
+                  {studioMeters(displayTools, meter).map((m) => (
+                    <option key={m} value={m}>
+                      {meterLabel(m, ownMusic ? groups[m] : undefined)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {independent && (
+                <Button
+                  size="sm"
+                  aria-expanded={pianoOpen}
+                  onClick={() => {
+                    setPianoOpen(!pianoOpen);
+                    if (!pianoOpen) {
+                      requestAnimationFrame(() => {
+                        const piano = editorPane.current?.querySelector(".oak-keyboard");
+                        piano?.querySelector<SVGElement>('[tabindex="0"]')?.focus();
+                        piano?.scrollIntoView({ block: "nearest" });
+                      });
+                    }
+                  }}
+                >
+                  Piano keyboard
+                </Button>
+              )}
+              {!review && !jam && !focus && (
+                <EarPracticeLink
+                  target={
+                    independent &&
+                    !replying &&
+                    !band &&
+                    !pickup &&
+                    !activeLoop &&
+                    editorHandle &&
+                    length <= 2 &&
+                    pairEdit?.action === "repeat"
+                      ? { title: sketch.title, meter, append: (line) => practiceBar.current?.(line) ?? false }
+                      : null
+                  }
+                  sketch={{
+                    meter,
+                    bpm: liveBpm,
+                    firstNotes: !layers,
+                  }}
+                />
+              )}
+              <label className="flex items-center gap-1.5">
+                <span className="text-text-2">Length</span>
+                <select
+                  value={shownLength}
+                  disabled={!!playingSong}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setSketchLength(n);
+                    if (!harmony && !band && !pickup) writePair(n === 2);
+                  }}
+                  className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
+                >
+                  {/* The loop's own length is always an option (a 12-bar Band's default, a stored 5, or a longer
+                written arrange() span), or the select would show the wrong length. */}
+                  {[
+                    ...new Set<number>([
+                      ...LENGTHS.map((n) => (pickup ? Math.min(64, n + 1) : n)),
+                      length,
+                      shownLength,
+                      ...(firstTake?.analysis?.bars ? [firstTake.analysis.bars] : []),
+                    ]),
+                  ]
+                    .sort((a, b) => a - b)
+                    .map((n) => (
+                      <option key={n} value={n}>
+                        {phraseLength(n, !!pickup)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {!replying && !band?.song && !pickup && !review && !focus && !jam && (
+                <TwoBars
+                  follow={listeningRef}
+                  practice={practiceBar}
+                  independent={independent && !band}
+                  growable={growable}
+                  cut={!!lint?.diagnostics.some((d) => d.id === "form.section-period")}
+                  code={liveCode}
+                  editor={editorHandle}
+                  meter={meter}
+                  length={length}
+                  apply={(code) => {
+                    if (!applyCode(code)) return false;
+                    setUsedTwoBars(true);
+                    return true;
+                  }}
+                  setLength={setSketchLength}
+                  open={writingPair}
+                  onOpen={writePair}
+                  reveal={() => setSettingsOpen(true)}
+                  playing={playing}
+                />
+              )}
+              {independent && !band && !pickup && (
+                <Button size="sm" aria-expanded={tryingChords} onClick={() => tryChords(!tryingChords)}>
+                  Try chords
+                </Button>
+              )}
+              <label className="flex items-center gap-1.5">
+                <span className="text-text-2">
+                  {!band?.song && listeningCopy && labelsNow.length > 1 ? "Extra band" : "Band"}
+                </span>
+                <select
+                  value={band?.song ? "unit-song" : (band?.bandId ?? "")}
+                  onChange={(e) => {
+                    const bid = e.target.value;
+                    mutes.current = muteMapOf(null);
+                    if (band?.song) setSeed((s) => ({ code: liveRef.current, n: s.n + 1 }));
+                    if (!bid) setBand(null);
+                    else {
+                      followsNow.current = false;
+                      setFollowing(false);
+                      setBand({
+                        bandId: bid as SketchBand["bandId"],
+                        flavour: band?.flavour ?? studioFlavour(null),
+                        mutes: [],
+                      });
+                      const nextBand = bands.find((b) => b.id === bid);
+                      if (!chosenLength.current && nextBand?.bars) setLength(Math.max(4, nextBand.bars));
+                    }
+                    if (bid && !keySpec) setKeySpec(fromScale ?? { tonic: "C", mode: "major" });
+                  }}
+                  className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
+                  data-testid="band-select"
+                >
+                  {band?.song && <option value="unit-song">Saved song</option>}
+                  <option value="">None</option>
+                  <BandOptions fitting={fitting} />
+                </select>
+              </label>
+              {band && !band.song ? (
+                <SegmentedControl
+                  label="Band style"
+                  size="sm"
+                  value={band.flavour}
+                  options={STUDIO_FLAVOURS.map((f) => ({ value: f.id, label: f.label }))}
+                  onChange={(f) => setBand({ ...band, flavour: f })}
+                />
+              ) : null}
+              {band?.song ? (
+                <span className="text-text-3" role="status" data-testid="saved-song">
+                  {playingSong?.draft.band?.song
+                    ? `${previewRange(playingSong.fromBar, playingSong.bars, lessonCtx.loopBars)} in the saved song. Choose None or change meter to play your code on its own.`
+                    : playingSong
+                      ? "Your sections didn’t fit this part of the song. Your sketch plays on its own."
+                      : song.pending
+                        ? "Loading the saved song…"
+                        : "The saved song is unavailable. You can play your code on its own."}
+                </span>
+              ) : band ? (
+                <span className="text-text-3">
+                  The Band follows your tempo and key. Press Play to hear it.
+                </span>
+              ) : listeningCopy && labelsNow.length > 1 ? (
+                <span className="text-text-2">The backing is in your Strudel code.</span>
+              ) : null}
+            </fieldset>
+            {independent && !band && !pickup && tryingChords && (layers || settingsOpen) && (
+              <TryChords
+                anchors={anchors?.code === liveCode ? anchors.notes : {}}
+                bass={anchors?.code === liveCode ? anchors.bass : {}}
+                study={() => requestStudy((n) => n + 1)}
+                editor={editorHandle}
+                code={liveCode}
+                keySpec={shownKey}
+                playing={playing}
+                apply={applyCode}
+                preview={slotProps.livePreview}
               />
-            </ServicesGate>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {review === null && (production || jam) && <JamToggle jam={jam} onToggle={toggleJam} />}
+            {review === null && (harmony || !!focus) && (
+              <FocusToggle
+                focus={focus}
+                cursorLabel={cursorLabel}
+                onFocus={setFocus}
+                onNoLine={() => toast.info(JAM_WORDS.focusNoLine)}
+              />
+            )}
+            {review === null ? slots("header") : null}
+            {independent && layers && (
+              <Button
+                icon={<Disc3 aria-hidden className="size-4" />}
+                title="Add this sketch to your album to play it live, record or export audio"
+                onClick={() => setBsideOpen(true)}
+              >
+                Make a B-side
+              </Button>
+            )}
+          </div>
+          {layers && !tools.all && !jam && !review && !beatEdit && (
+            <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-sm text-text-2">
+              {!guide && <span className="font-medium">{stageNames[stage]}</span>}
+              {stage === "layers" && !beatEdit && (
+                <span>
+                  {labelsNow.length > 1 || band
+                    ? "Use S to hear one part alone. Press it again to hear the mix."
+                    : "Try adding a second part on a new line."}{" "}
+                  {length > 1 ? "Loop a bar to work on the timing." : ""}
+                </span>
+              )}
+              {stage === "harmony" && (
+                <span>
+                  Listen for a note the melody shares with a chord. Try bringing it out in the next bar.
+                </span>
+              )}
+              {stage === "arrangement" &&
+                (sketch.originKind === "transcription" && !hasSections ? (
+                  <span>
+                    Try your answer an octave higher, vary the ending, then compare it with your
+                    transcription.
+                  </span>
+                ) : (
+                  <span>
+                    Loop the end of one section into the next. Which part tells you the music has changed?
+                  </span>
+                ))}
+            </div>
           )}
+          <div className="studio-ideas grid gap-4 @min-[64rem]:grid-cols-2 empty:hidden">
+            {review === null ? slots("aside") : null}
+            {(layers || review || (sketch.originKind === "lesson-make" && !opening)) && (
+              <Facts
+                version={latest}
+                liner={liner}
+                originId={sketch.originKind === "lesson-make" ? sketch.originId : null}
+              />
+            )}
+          </div>
         </div>
         <aside className="flex min-w-0 flex-col gap-3">
           {sketch.originKind === "transcription" && sketch.originId && !review && !jam ? (
@@ -1947,17 +2091,19 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
               headingRef={takesHeading}
             />
           ) : null}
-          <VersionHistory
-            versions={sketch.versions}
-            current={sketch.currentVersion}
-            available={availableHere}
-            comparing={compare?.version ?? null}
-            onCompare={(v) => void onCompare(v)}
-            onOpen={openVersion}
-            showCut={showCut}
-            onShowCut={setShowCut}
-            compare={chrome.compare && !review}
-          />
+          <div ref={versionsPane} tabIndex={-1}>
+            <VersionHistory
+              versions={sketch.versions}
+              current={sketch.currentVersion}
+              available={availableHere}
+              comparing={compare?.version ?? null}
+              onCompare={(v) => void onCompare(v)}
+              onOpen={openVersion}
+              showCut={showCut}
+              onShowCut={setShowCut}
+              compare={chrome.compare && !review}
+            />
+          </div>
           {review === null && arranging && !jam && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">{slots("ideas")}</div>
           )}
@@ -2023,15 +2169,6 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
               </ul>
             </Callout>
           ) : null}
-
-          {review === null ? slots("aside") : null}
-          {(layers || review || (sketch.originKind === "lesson-make" && !opening)) && (
-            <Facts
-              version={latest}
-              liner={liner}
-              originId={sketch.originKind === "lesson-make" ? sketch.originId : null}
-            />
-          )}
         </aside>
       </div>
 

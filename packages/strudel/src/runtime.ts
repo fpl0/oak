@@ -3,13 +3,14 @@
 import type { LintContext, LintResult, ToolEntry } from "@oak/content-kit";
 import type { Vocabulary } from "./completion.ts";
 import type { CoordinatorInternals } from "./coordinator.ts";
+import type { InternalEditor } from "./editor.ts";
 import type { LiveBudget } from "./lru.ts";
 import type { MasterBusInternals } from "./master-bus.ts";
 import type { EvalMutex } from "./mutex.ts";
 import type { WarmAhead } from "./preload.ts";
 import type { ScopeTapInternals } from "./scope-tap.ts";
 import type { TransportInternals } from "./transport.ts";
-import type { EditorHandle, PreloadReport, PreloadSpec, StrudelLog } from "./types.ts";
+import type { PreloadReport, PreloadSpec, StrudelLog } from "./types.ts";
 
 export interface Runtime {
   readonly ctx: AudioContext;
@@ -27,7 +28,7 @@ export interface Runtime {
   readonly master: MasterBusInternals;
   readonly scope: ScopeTapInternals;
   readonly budget: LiveBudget<string>;
-  readonly editors: Map<string, EditorHandle & { evict(): void }>;
+  readonly editors: Map<string, InternalEditor>;
   preload(spec: PreloadSpec): Promise<PreloadReport>;
   /** Warms exactly what a pattern triggers in `[from, to)`. */
   preloadPattern(
@@ -36,7 +37,12 @@ export interface Runtime {
     to: number,
   ): Promise<PreloadReport>;
   /** Warms `[from, to)` cycles in the background, step by step, after the first bars are warm (long pieces). */
-  warmAhead(pattern: { queryArc(b: number, e: number): Strudel.Hap[] }, from: number, to: number): WarmAhead;
+  warmAhead(
+    pattern: { queryArc(b: number, e: number): Strudel.Hap[] },
+    from: number,
+    to: number,
+    cycle?: () => number,
+  ): WarmAhead;
   /** Warms exactly these hap values (a plan's events): the sound, bank, variant and pitch each triggers. */
   preloadValues(values: readonly Record<string, unknown>[]): Promise<PreloadReport>;
   /** Records the sound a scheduler is about to trigger (names the soundfont skip message). */

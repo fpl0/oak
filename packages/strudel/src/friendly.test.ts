@@ -7,6 +7,12 @@ const MINI =
   'pattern string: [mini] parse error at line 1: Expected "!", "(", "*", ",", ".", "..", "/", ":", "<", "?", "[", "]", "{", "|", [@_], a letter, a number, "-", "#", ".", "^", "_", or whitespace but "\\"" found.';
 
 describe("friendlyEvalError", () => {
+  test("a query error without a position never selects an arbitrary duplicate method", () => {
+    const code = 'a: note("c4").scaleTranspose(1)\nb: n("2").scale("C4:major").scaleTranspose(1)';
+    const error = friendlyEvalError("can only use scaleTranspose after .scale", code);
+    expect(error.range).toBeNull();
+    expect(error.message).toContain("semitones");
+  });
   test("an unclosed [ in a mini-notation string names the bracket and points at it", () => {
     const code = 'setcpm(90/4)\nmel: note("c e [g").s("piano")';
     const f = friendlyEvalError(MINI, code);

@@ -14,8 +14,6 @@ let end: number | null = null;
 let warming = Promise.resolve();
 const oak = {
   unlock: async () => true,
-  soundsIn: () => [],
-  preload: () => warming,
   recorder: { recording: false },
   coordinator: {
     get: () => ({ activeId: "test", kind: "pattern-player" }),
@@ -26,6 +24,8 @@ const oak = {
   createPatternPlayer: () => ({
     load: async (...args: Parameters<PatternPlayer["load"]>) => {
       loaded = args;
+      // The player warms its excerpt during load. Keep Cancel available until it settles.
+      await warming;
       return { ok: ready, diagnostics: [] };
     },
     setEnd: (at: number) => {

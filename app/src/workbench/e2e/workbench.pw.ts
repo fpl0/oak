@@ -313,3 +313,53 @@ test("early units show at most two of roll, staff and keyboard", async ({ page }
   await expect(page.locator("[data-testid=piano-roll]")).toBeVisible();
   await expect(page.locator("[data-testid=staff-view]")).toBeVisible();
 });
+
+test("Shift+A alternates from one player, follows the heard side, and stops from the transport", async ({
+  page,
+}) => {
+  await open(page, "?example=degrees-d&feedback=1&rung=2");
+  const button = page.getByTestId("ab-a");
+  const lines = page.locator(`${WB} .cm-content .cm-line`);
+  const before = await lines.allTextContents();
+  await button.press("Shift+A");
+  await expect(page.getByTestId("ab-now")).toContainText("A · yours");
+  await expect(page.getByTestId("play-toggle")).toHaveAccessibleName("Stop");
+  await expect(page.getByTestId("ab-now")).toContainText("B · target", { timeout: 8000 });
+  await expect(lines).toHaveText(before);
+  await page.getByTestId("play-toggle").click();
+  await expect(page.getByTestId("ab-now")).toHaveCount(0);
+  await expect(page.getByTestId("play-toggle")).toHaveAccessibleName("Play");
+});
+
+test("choosing a method defers the unfinished draft warning until dismissal", async ({ page }) => {
+  await open(page);
+  await page.locator(`${WB} .cm-content`).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText('setcpm(120/4)\nmel: note("c4")');
+  await page.keyboard.type(".");
+  const menu = page.locator(".cm-tooltip-autocomplete");
+  await expect(menu).toBeVisible();
+  // Pause long enough to read suggestions, well past the 300 ms analysis debounce.
+  await page.waitForTimeout(800);
+  await expect(menu).toBeVisible();
+  await expect(page.getByTestId("eval-banner")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId("eval-banner")).toBeVisible();
+});
+
+test("a runtime error selects its source and keeps the editor ready for the repair", async ({ page }) => {
+  await open(page);
+  const content = page.locator(`${WB} .cm-content`);
+  await content.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText('setcpm(120/4)\nmel: note("c4 h4").s("piano")');
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.getByTestId("eval-banner").getByRole("button", { name: "Select in code" }).click();
+  await expect(content).toBeFocused();
+  await page.keyboard.type("d4");
+  await expect(content).toContainText('note("c4 d4")');
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByTestId("eval-banner")).toHaveCount(0);
+  await expect(page.locator(WB)).toHaveAttribute("data-playing", "1");
+});

@@ -269,3 +269,30 @@ describe("playEvents done", () => {
     expect(h.interrupted).toBe(true);
   });
 });
+
+test("absolute cues keep their deadline and cancelling a relative plan during preparation stays silent", async () => {
+  const { rt, triggered } = fakeRuntime();
+  const gate = Promise.withResolvers<void>();
+  const warm = rt.preloadValues;
+  rt.preloadValues = async (values) => {
+    await gate.promise;
+    return warm(values);
+  };
+  const runtime = rt as unknown as Runtime;
+  const plan = {
+    events: [{ at: 0, dur: 0.1, value: { note: 60, s: "piano" } }],
+    preload: [],
+    durationSec: 0.1,
+  };
+  const waiting = playEvents(runtime, plan);
+  const click = playEvents(runtime, plan, { at: 0.05, exclusive: false });
+  await Bun.sleep(0);
+  expect(triggered).toHaveLength(1);
+  expect(click.startTime).toBe(0.05);
+  waiting.stop();
+  await waiting.done;
+  gate.resolve();
+  await click.done;
+  expect(waiting.interrupted).toBe(true);
+  expect(triggered).toHaveLength(1);
+});

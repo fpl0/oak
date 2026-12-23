@@ -95,3 +95,59 @@ test("a misspelled pitch is marked before playback and export, then a repaired l
   expect(result.repaired).toBe(true);
   expect(result.events).toBe(5);
 });
+
+test("failed stacked edits leave the good take playing, reject preview and export, then recover", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { seed, oak, renderPiece } = window.__offline;
+    const good = 'setcpm(112/4)\nmel: note("a4").s("sine")';
+    const bad = 'setcpm(84/4)\nmel: note("c4").s("sine")\nbass: note("e3").scaleTranspose(1).s("sine")';
+    const editor = await seed(good);
+    await editor.play();
+    editor.setCode(bad);
+    const first = await editor.play();
+    const again = await editor.play();
+    const error = first.diagnostics.find((d) => d.severity === "error");
+    const kept = {
+      playing: editor.playing,
+      bpm: oak.transport.get().bpm,
+      notes: editor.queryHaps(0, 1).map((h) => h.value.note),
+      draft: editor.getCode() === bad,
+    };
+    const player = oak.createPatternPlayer();
+    const preview = await player.load(bad, { bars: 1, lint: editor.recordingSource().lint });
+    const badScale = 'mel: n("0").scale("C4:notascale")';
+    const tonal = await player.load(badScale, {
+      bars: 1,
+      lint: editor.recordingSource().lint,
+    });
+    const scaleError = tonal.diagnostics.find((d) => d.severity === "error");
+    player.dispose();
+    const failure = await renderPiece({ code: bad, loopBars: 1 }).then(
+      () => null,
+      (e) => ({ code: e.code, message: e.message }),
+    );
+    editor.setCode(bad.replace("scaleTranspose", "transpose"));
+    const fixed = await editor.play();
+    const notes = editor.queryHaps(0, 1).length;
+    editor.setCode("silence");
+    const rest = await editor.evaluate({ autostart: false });
+    return {
+      ok: [first.ok, again.ok, preview.ok, tonal.ok, fixed.ok, rest.ok],
+      kept,
+      failure,
+      notes,
+      error,
+      marked: error && bad.slice(error.range.from, error.range.to),
+      scale: scaleError && badScale.slice(scaleError.range.from, scaleError.range.to),
+    };
+  });
+  expect(result.ok).toEqual([false, false, false, false, true, true]);
+  expect(result.kept).toEqual({ playing: true, bpm: 112, notes: ["a4"], draft: true });
+  expect(result.marked).toBe("scaleTranspose");
+  expect(result.scale).toBe("C4:notascale");
+  expect(result.error?.line).toBe(3);
+  expect(result.failure).toEqual({ code: "evaluation", message: result.error?.message });
+  expect(result.notes).toBe(2);
+});

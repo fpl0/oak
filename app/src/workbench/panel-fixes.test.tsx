@@ -12,6 +12,7 @@ import { HighlightBus } from "./highlight-bus.ts";
 import { Keyboard } from "./Keyboard.tsx";
 import { shouldAutoEnableTrackLens } from "./panels.ts";
 import { JazzRow, RegisterBands } from "./TrackStrips.tsx";
+import { rollHeight } from "./views.ts";
 
 mock.module("@oak/audio", () => ({
   harmonicLevels: () => [],
@@ -179,9 +180,14 @@ describe("workbench.css layout guards", () => {
     );
     const wbSrc = readFileSync(resolve(import.meta.dirname, "Workbench.tsx"), "utf8");
     expect(wbSrc).toContain('showBoth && "oak-wb-views--both"');
-    expect(wbSrc).toContain(
-      'height={variant === "mini" ? 60 : showBoth ? 140 : props.transport === "first" ? 234 : 180}',
-    );
+    expect(wbSrc).toContain("height={rollHeight(");
+    const regular = { mini: false, both: false, first: false };
+    expect(rollHeight(regular)).toBe(180);
+    expect(rollHeight({ ...regular, first: true })).toBe(234);
+    expect(rollHeight({ ...regular, both: true, first: true })).toBe(140);
+    expect(rollHeight({ ...regular, mini: true, both: true })).toBe(60);
+    expect(rollHeight({ ...regular, studioHeight: 852 })).toBe(446);
+    expect(rollHeight({ ...regular, studioHeight: 852, both: true })).toBe(140);
     // onToggle uses synchronous busyRef guard and loopRequest cancels cleanly after await oak.unlock().
     expect(wbSrc).toContain("if (!handle || handle.disposed || busyRef.current) return;");
     expect(wbSrc).toContain("if (cancelled || handle.disposed) return;");

@@ -23,6 +23,7 @@ export interface CompletionSite {
   /** Innermost call the cursor is an argument of: `s`, `bank`, `scale`, … or null. */
   callee: string | null;
   afterDot: boolean;
+  inComment?: boolean;
 }
 
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -86,11 +87,12 @@ export function completionSiteAt(text: string, pos: number): CompletionSite {
       else if (ch === quote) quote = null;
       continue;
     }
-    if (ch === "/" && text[i + 1] === "/") {
-      const end = text.indexOf("\n", i);
-      if (end < 0 || end >= pos)
-        return { from: pos, prefix: "", inString: false, callee: null, afterDot: false };
-      i = end;
+    if (ch === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
+      const block = text[i + 1] === "*";
+      const end = text.indexOf(block ? "*/" : "\n", i + 2);
+      if (end < 0 || end + Number(block) >= pos)
+        return { from: pos, prefix: "", inString: false, callee: null, afterDot: false, inComment: true };
+      i = end + Number(block);
     } else if (ch === '"' || ch === "'" || ch === "`") {
       quote = ch;
       stringStart = i + 1;
@@ -110,7 +112,45 @@ export function completionSiteAt(text: string, pos: number): CompletionSite {
   }
   const prefix = /[A-Za-z_$][A-Za-z0-9_$]*$/.exec(text.slice(0, pos))?.[0] ?? "";
   const from = pos - prefix.length;
-  return { from, prefix, inString: false, callee: calls.at(-1) ?? null, afterDot: text[from - 1] === "." };
+  const afterDot =
+    text[from - 1] === "." &&
+    /[\w$)"'`\]]\s*\.$/.test(text.slice(0, from)) &&
+    !/(?:^|[^\w$])\d+\.$/.test(text.slice(0, from));
+  return { from, prefix, inString: false, callee: calls.at(-1) ?? null, afterDot };
+}
+
+// Only create a call where the learner is building a pattern. In jux(rev)
+// and other higher-order arguments the name itself is the value.
+const QUOTED = new Set([
+  "note",
+  "n",
+  "s",
+  "sound",
+  "scale",
+  "bank",
+  "struct",
+  "mask",
+  "chord",
+  "arp",
+  "dict",
+  "mode",
+  "anchor",
+]);
+const NO_ARGUMENTS = new Set(["rev", "voicing", "scope", "fscope"]);
+
+export function completionCall(
+  label: string,
+  site: CompletionSite,
+  following: string,
+): { text: string; cursor: number } {
+  if (site.inString || (site.callee && !site.afterDot) || /^\s*\(/.test(following) || BARE_NAMES.has(label)) {
+    return { text: label, cursor: label.length };
+  }
+  const quoted = QUOTED.has(label);
+  return {
+    text: label + (quoted ? '("")' : "()"),
+    cursor: label.length + (quoted || NO_ARGUMENTS.has(label) ? 2 : 1),
+  };
 }
 
 const STRING_KINDS: Record<string, CompletionKind> = {
@@ -120,35 +160,22 @@ const STRING_KINDS: Record<string, CompletionKind> = {
   scale: "scale",
 };
 
-const STANDALONE_ONLY = new Set([
-  "setcpm",
-  "setCpm",
-  "setcps",
-  "setCps",
-  "arrange",
-  "stack",
-  "silence",
-  "sine",
-  "saw",
-  "perlin",
-  "cosine",
-  "tri",
-  "square",
-  "rand",
-]);
+const BARE_NAMES = new Set(["const", "silence", "sine", "saw", "perlin", "cosine", "tri", "square", "rand"]);
+const STANDALONE_ONLY = new Set([...BARE_NAMES, "setcpm", "setCpm", "setcps", "setCps", "arrange", "stack"]);
 
-/** Unlocked completions for a site, best match first. An empty prefix completes only on request (`explicit`). */
+/** Show unlocked completions on a prefix, a method dot, or an explicit request. */
 export function completionsFor(
   vocabulary: Vocabulary,
   unlocked: ReadonlySet<UnlockableId>,
   site: CompletionSite,
   explicit = false,
 ): OakCompletion[] {
+  if (site.inComment) return [];
   const wanted: CompletionKind | null = site.inString
     ? (STRING_KINDS[site.callee ?? ""] ?? null)
     : "function";
   if (wanted === null) return [];
-  if (site.prefix === "" && !explicit) return [];
+  if (site.prefix === "" && !explicit && !site.afterDot) return [];
   const prefix = site.prefix.toLowerCase();
   const seen = new Set<string>();
   return vocabulary.items

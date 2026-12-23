@@ -79,8 +79,8 @@ export function usePreview(onFinish?: (id: string) => void, onPosition?: (bars: 
               ...(clip.backing ? { band: await clip.backing() } : {}),
             };
       if (cancelled) return;
-      await oak.preload(oak.soundsIn(code));
-      if (cancelled) return;
+      // load() warms the actual pitches and variations in this excerpt.
+      // A name-only pass here would fetch the entire instrument for n().scale().
       player = oak.createPatternPlayer();
       const span = performanceWindow(
         clip.fromBar ?? 0,

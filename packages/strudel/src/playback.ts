@@ -4,6 +4,7 @@
 import type { AudioPlan } from "@oak/drills";
 import * as webaudio from "@strudel/webaudio";
 import * as WT from "worker-timers";
+import { withTimeout } from "./mutex.ts";
 import type { Runtime } from "./runtime.ts";
 import type { OakStrudel, PlaybackHandle, PlayEventsOptions, PreloadSpec } from "./types.ts";
 
@@ -12,6 +13,8 @@ export const LOOKAHEAD_S = 0.2;
 const TICK_MS = 25;
 /** Default lead before a plan's zero, so the first event is never late. */
 export const DEFAULT_LEAD_S = 0.08;
+/** A gesture with an unlocked clock and decoded voices can sound sooner. */
+export const PREPARED_LEAD_S = 0.02;
 /** Minimum lead when clamping a late event so async superdough does not drop it. */
 export const MIN_LEAD_S = 0.015;
 
@@ -89,10 +92,16 @@ export function playEvents(rt: Runtime, plan: AudioPlan, opts: PlayEventsOptions
   if (opts.exclusive ?? true) release = rt.coordinator.claim({ id, kind: "plan", stop });
   // Cues can overlap an editor, so they have no exclusive claim for panic to release.
   else stopSignal.addEventListener("abort", stop, { once: true });
-  // Warm exactly what the plan triggers (sound, bank, variant, pitch) as well as the named sounds: a caller that
-  // awaited `preload(names)` finds everything warm; one that did not gets the earliest possible start.
-  void rt.preloadValues(plan.events.map((e) => e.value as Record<string, unknown>));
-  if (plan.preload.length > 0) void rt.preload(preloadSpecOfNames(plan.preload));
+  // Prepare the actual voices, without fetching a whole piano for a single
+  // pitch. Retain any extra preload hints for sounds outside this plan.
+  const values = plan.events.map((e) => e.value as Record<string, unknown>);
+  const prepared = rt.preloadValues(values);
+  const names = new Set(values.map((v) => v.s));
+  const hints = preloadSpecOfNames(plan.preload).sounds.filter((v) => !names.has(v.s));
+  // These are opportunistic. A rejected prebake must not become an
+  // unhandled rejection when an absolute cue is already on the clock.
+  if (hints.length) void rt.preload({ sounds: hints }).catch(() => undefined);
+  if (opts.at !== undefined) void prepared.catch(() => undefined);
 
   const cps = typeof plan.cps === "number" && Number.isFinite(plan.cps) && plan.cps > 0 ? plan.cps : 0.5;
   const pump = (): void => {
@@ -114,14 +123,21 @@ export function playEvents(rt: Runtime, plan: AudioPlan, opts: PlayEventsOptions
     }
   };
 
-  void rt
-    .unlock()
-    .then((ok) => {
-      if (!ok) {
+  // An absolute cue belongs to an existing clock. Only a relative plan
+  // can move its origin. Stop releases the wait even on a stalled request.
+  const ready =
+    opts.at === undefined
+      ? withTimeout(Promise.race([prepared, done]), 4000, () => new Error("Sample loading timed out"))
+      : undefined;
+  void Promise.all([rt.unlock(), ready])
+    .then(([ok, report]) => {
+      if (state !== "playing") return;
+      if (!ok || report?.missing.length) {
+        if (report?.missing.length)
+          rt.emitLog({ tag: "sampler", message: `Couldn’t load ${report.missing.join(", ")}.` });
         stop();
         return;
       }
-      if (state !== "playing") return;
       if (opts.at === undefined) schedule(ctx.currentTime + DEFAULT_LEAD_S);
       pump();
       if (queue.length > 0) timer = WT.setInterval(pump, TICK_MS);
@@ -160,7 +176,7 @@ export function playNote(rt: Runtime, value: Parameters<OakStrudel["playNote"]>[
     .then(([ok, report]) => {
       if (!ok || stopSignal.aborted || value.signal?.aborted || rt.coordinator.get() !== owner) return;
       if (report.missing.length) return;
-      const t = rt.ctx.currentTime + 0.02;
+      const t = rt.ctx.currentTime + PREPARED_LEAD_S;
       for (const v of voices) {
         rt.noteTrigger(v);
         void Promise.resolve(webaudio.superdough(v, t, dur)).catch(() => undefined);

@@ -105,6 +105,18 @@ async function run(reopen) {
       await id("studio-tools").getByRole("radio", { name: "All tools" }).click();
       await expect(id("loop-control")).toBeVisible();
       await shot("studio-full");
+      const studioCode = id("editor-root").locator(".cm-content");
+      await id("compose-view").click();
+      await expect(studioCode).toBeFocused();
+      await page.keyboard.press("ControlOrMeta+End");
+      await page.keyboard.type(" // quiet take");
+      await page.keyboard.press("ControlOrMeta+Shift+e");
+      await expect(id("compose-view")).toHaveAttribute("aria-pressed", "false");
+      await expect(studioCode).toBeFocused();
+      await expect(studioCode).toContainText("// quiet take");
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect(studioCode).not.toContainText("// quiet take");
+      await expect(studioCode).toContainText("[0 ~ 2 ~]");
       console.log("Bundled audio, first edit, Quiet mode, save, Studio and header controls passed.");
     } else {
       await expect(page.getByRole("heading", { name: "Welcome to Oak" })).toHaveCount(0);

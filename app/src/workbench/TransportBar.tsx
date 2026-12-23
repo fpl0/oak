@@ -3,14 +3,15 @@
 // adapter's live mute: the code is never rewritten).
 import { type KeySpec, METER_GROUPINGS, type MeterSpec } from "@oak/content-kit";
 import type { MuteMap } from "@oak/strudel";
-import { Play, Square } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { AudioLines, Gauge, Play, Repeat2, Square, Timer } from "lucide-react";
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { meterWithCount, pulseName, pulseWeight, timeSignature } from "../lib/meter.ts";
 import { defaultTrackLabel } from "./chip-words.ts";
 import type { WorkbenchClock } from "./clock.ts";
 import { keyName } from "./key-tools.ts";
-import type { RegionStep } from "./loop-math.ts";
+import type { LoopRegion, RegionStep } from "./loop-math.ts";
 import { beatOf } from "./metronome.ts";
+import { studioPartInk } from "./palette.ts";
 import { barBeat, bpmText, chipState, type PracticeTempo } from "./transport-math.ts";
 
 /** The loop region control (`L`, `[`/`]`, `Shift+[`/`Shift+]`). */
@@ -20,6 +21,7 @@ export interface TransportLoop {
   label: string;
   onToggle(): void;
   onStep(step: RegionStep): void;
+  ruler?: { region: LoopRegion; select(region: LoopRegion): void };
   can: Record<RegionStep, boolean>;
 }
 
@@ -86,6 +88,9 @@ export interface TransportBarProps {
   mutes: MuteMap;
   onMute(label: string): void;
   playText?: boolean;
+  studio?: boolean;
+  showPartColors?: boolean;
+  transportAction?: ReactNode;
   onSolo(label: string): void;
   onClearSolo?(): void;
   practiceTempo: PracticeTempo;
@@ -191,10 +196,145 @@ function readPosition(p: TransportBarProps, cycle: number) {
   return `${bar}${unit} ${pos.beat} of ${p.meter.unitsPerBar}`;
 }
 
+/** One cell per written bar. The clock already maps a playing ribbon to score
+ * time. Only move the playhead on a frame, never render the editor on a beat. */
+function BarRuler({
+  clock,
+  meter,
+  count,
+  loop,
+}: {
+  clock: WorkbenchClock;
+  meter: MeterSpec;
+  count: number;
+  loop: TransportLoop & { ruler: NonNullable<TransportLoop["ruler"]> };
+}) {
+  const drag = useRef<{ from: number; to: number; left: number; width: number } | null>(null);
+  const [preview, setPreview] = useState<LoopRegion | null>(null);
+  const dragged = useRef(false);
+  const between = (start: number, end: number) => ({
+    from: Math.min(start, end),
+    bars: Math.abs(start - end) + 1,
+  });
+  const head = useRef<HTMLSpanElement>(null);
+  const anchor = useRef<number | null>(null);
+  const { region, select } = loop.ruler;
+  useEffect(() => {
+    const paint = () => {
+      const { playing, audibleCycle } = clock.get();
+      const el = head.current;
+      if (!el) return;
+      el.hidden = !playing;
+      if (playing) el.style.transform = `translateX(${((Math.max(0, audibleCycle) % count) * 100) / count}%)`;
+    };
+    paint();
+    return clock.subscribe(paint);
+  }, [clock, count]);
+  const choose = (index: number, extend: boolean) => {
+    // Re-anchor if the loop has since moved via a shortcut or a linked score.
+    const previous = anchor.current;
+    const start =
+      extend && loop.on
+        ? previous !== null && previous >= region.from && previous < region.from + region.bars
+          ? previous
+          : region.from
+        : index;
+    anchor.current = start;
+    select(between(start, index));
+  };
+  return (
+    <fieldset
+      style={{ "--bar-min": `${count * 24}px` } as CSSProperties}
+      className="studio-ruler"
+      data-compound={meter.tempoUnit === "dottedQuarter" || undefined}
+      aria-label="Loop bars"
+      aria-description="Click a bar to repeat it. Drag, Shift-click or use Shift and the arrow keys to select a range."
+      data-testid="bar-ruler"
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <button
+          key={index}
+          type="button"
+          title={`Loop bar ${index + 1} · Drag or Shift-click for a range`}
+          aria-label={`Repeat bar ${index + 1}`}
+          aria-pressed={loop.on && index >= region.from && index < region.from + region.bars}
+          data-preview={
+            (preview && index >= preview.from && index < preview.from + preview.bars) || undefined
+          }
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return;
+            dragged.current = false;
+            const rect = e.currentTarget.getBoundingClientRect();
+            drag.current = { from: index, to: index, left: rect.left, width: rect.width };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const to = Math.max(0, Math.min(count - 1, d.from + Math.floor((e.clientX - d.left) / d.width)));
+            if (to === d.to) return;
+            d.to = to;
+            dragged.current = true;
+            setPreview(between(d.from, to));
+          }}
+          onPointerUp={(e) => {
+            const d = drag.current;
+            if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            // Do not restart a playing loop for every intermediate bar.
+            if (dragged.current) {
+              anchor.current = d.from;
+              select(between(d.from, d.to));
+            }
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+            setPreview(null);
+          }}
+          onClick={(e) => {
+            if (!dragged.current || e.detail === 0) choose(index, e.shiftKey);
+            dragged.current = false;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && drag.current) {
+              drag.current = null;
+              dragged.current = true;
+              setPreview(null);
+              e.stopPropagation();
+              return;
+            }
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            e.stopPropagation();
+            const next = index + (e.key === "ArrowLeft" ? -1 : 1);
+            if (next < 0 || next >= count) return;
+            e.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
+            if (e.shiftKey) {
+              if (!loop.on) {
+                anchor.current = index;
+                select({ from: Math.min(index, next), bars: 2 });
+              } else choose(next, true);
+            }
+          }}
+        >
+          {index + 1}
+          <span aria-hidden>
+            {Array.from({ length: meter.unitsPerBar }, (_, beat) => (
+              <i key={beat} data-group={pulseWeight(meter, beat) === "group" || undefined} />
+            ))}
+          </span>
+        </button>
+      ))}
+      <span className="studio-needle" aria-hidden ref={head} hidden />
+    </fieldset>
+  );
+}
+
 export function TransportBar(p: TransportBarProps) {
+  const Row = p.studio ? "div" : Fragment;
   const counts = METER_GROUPINGS[p.meter.id];
   const counter = useRef<HTMLSpanElement>(null);
   const countAlong = p.minimal && p.playText && !p.pickup && !p.metronome;
+  const restingBar = p.loop?.on && p.loop.ruler ? p.loop.ruler.region.from : 0;
   const barLabel = useRef<HTMLSpanElement>(null);
   const [songMixOpen, setSongMixOpen] = useState(false);
   const songMixId = useId();
@@ -202,7 +342,7 @@ export function TransportBar(p: TransportBarProps) {
     let lastText = "";
     const paint = () => {
       const f = p.clock.get();
-      const cycle = f.playing ? f.audibleCycle : 0;
+      const cycle = f.playing ? f.audibleCycle : restingBar;
       const text = readPosition(p, cycle);
       if (text !== lastText && counter.current) {
         counter.current.textContent = text;
@@ -212,7 +352,7 @@ export function TransportBar(p: TransportBarProps) {
     };
     paint();
     return p.clock.subscribe(paint);
-  }, [p.clock, p.meter, p.loopBars, p.pickup, p.minimal, p.playText, countAlong]);
+  }, [p.clock, p.meter, p.loopBars, p.pickup, p.minimal, p.playText, countAlong, restingBar]);
 
   // The metronome's visual twin: one dot per tempo unit, the current beat lit while playing.
   const beats = useRef<HTMLSpanElement>(null);
@@ -290,7 +430,15 @@ export function TransportBar(p: TransportBarProps) {
           title={chipMuteTitle(label, userMuted ? "muted" : st, isOakBacking)}
           data-testid={`mute-${t}`}
         >
-          {userMuted ? <SpeakerOff /> : null}
+          {userMuted ? (
+            <SpeakerOff />
+          ) : p.studio ? (
+            <i
+              aria-hidden
+              className="studio-dot"
+              style={p.showPartColors ? { backgroundColor: studioPartInk(p.tracks.indexOf(t)) } : undefined}
+            />
+          ) : null}
           <span>{visibleName}</span>
           {meta?.role ? (
             <span className="oak-chip-role" aria-hidden="true">
@@ -338,187 +486,208 @@ export function TransportBar(p: TransportBarProps) {
       : `All ${p.loopBars} bars play. Turn on Loop to repeat the selected bars.`;
   return (
     <div className="oak-transport" role="toolbar" aria-label="Transport" data-testid="transport">
-      <button
-        type="button"
-        className={p.playText ? "oak-play oak-play-text" : "oak-play"}
-        // aria-disabled, not disabled: Chromium moves the focus of a disabled button to <body>, so a keyboard
-        // learner pressing Enter on Play would lose their place while the audio starts. While `busy` (preloading
-        // samples), clicking the button cancels the in-flight start instead of locking out Stop.
-        onClick={p.disabled ? undefined : p.onToggle}
-        aria-disabled={p.disabled || undefined}
-        aria-busy={p.busy || undefined}
-        aria-pressed={p.playing}
-        data-testid="play-toggle"
-        aria-label={p.playing || p.busy ? "Stop" : "Play"}
-      >
-        {p.playing || p.busy ? (
-          <Square aria-hidden size={13} fill="currentColor" />
-        ) : (
-          <Play aria-hidden size={14} fill="currentColor" />
-        )}
-        {p.playText && (p.busy && !p.playing ? "Starting…" : p.playing ? "Stop" : "Play")}
-      </button>
-      <span
-        className={countAlong ? "sr-only" : "oak-counter"}
-        ref={counter}
-        data-testid="bar-counter"
-        aria-live="off"
-      >
-        {readPosition(p, 0)}
-      </span>
-      {countAlong && (
-        <span aria-hidden className="oak-count-along" ref={beats} data-testid="count-along">
-          <span ref={barLabel}>Bar 1</span>
-          {Array.from({ length: p.meter.unitsPerBar }, (_, i) => (
-            <i key={i}>{i + 1}</i>
-          ))}
+      <Row {...(p.studio && { className: "studio-playback" })}>
+        <button
+          type="button"
+          className={p.playText ? "oak-play oak-play-text" : "oak-play"}
+          // aria-disabled, not disabled: Chromium moves the focus of a disabled button to <body>, so a keyboard
+          // learner pressing Enter on Play would lose their place while the audio starts. While `busy` (preloading
+          // samples), clicking the button cancels the in-flight start instead of locking out Stop.
+          onClick={p.disabled ? undefined : p.onToggle}
+          aria-disabled={p.disabled || undefined}
+          aria-busy={p.busy || undefined}
+          aria-pressed={p.playing}
+          data-testid="play-toggle"
+          aria-label={p.playing || p.busy ? "Stop" : "Play"}
+        >
+          {p.playing || p.busy ? (
+            <Square aria-hidden size={13} fill="currentColor" />
+          ) : (
+            <Play aria-hidden size={14} fill="currentColor" />
+          )}
+          {p.playText && (p.busy && !p.playing ? "Starting…" : p.playing ? "Stop" : "Play")}
+        </button>
+        <span
+          className={countAlong ? "sr-only" : "oak-counter"}
+          ref={counter}
+          title="Bar and beat / total bars"
+          data-testid="bar-counter"
+          aria-live="off"
+        >
+          {readPosition(p, restingBar)}
         </span>
-      )}
-      {p.minimal ? null : (
-        <>
-          <span className="oak-tempo" data-testid="tempo">
-            {/* No tempo until the code has run once: show the meter alone rather than a dash. */}
-            {bpm ? `${bpm} BPM · ` : ""}
-            {timeSignature(p.meter)}
-            {p.meter.tempoUnit !== "quarter" ? ` · ${pulseName(p.meter)}` : ""}
-            {p.cpsDefault ? (
+        {countAlong && (
+          <span aria-hidden className="oak-count-along" ref={beats} data-testid="count-along">
+            <span ref={barLabel}>Bar 1</span>
+            {Array.from({ length: p.meter.unitsPerBar }, (_, i) => (
+              <i key={i}>{i + 1}</i>
+            ))}
+          </span>
+        )}
+        {p.minimal ? null : (
+          <>
+            <span className="oak-tempo" data-testid="tempo">
+              {/* No tempo until the code has run once: show the meter alone rather than a dash. */}
+              {bpm ? `${bpm} BPM · ` : ""}
+              {timeSignature(p.meter)}
+              {p.meter.tempoUnit !== "quarter" ? ` · ${pulseName(p.meter)}` : ""}
+              {p.cpsDefault ? (
+                <span
+                  className="oak-muted"
+                  title="This music uses the editor’s tempo. Add setcpm to choose another."
+                >
+                  {" "}
+                  (default)
+                </span>
+              ) : null}
+            </span>
+            {keyText(p.keySpec) ? (
               <span
-                className="oak-muted"
-                title="This music uses the editor’s tempo. Add setcpm to choose another."
+                className="oak-key-name"
+                data-testid="transport-key"
+                title={
+                  p.lessonKey
+                    ? "The lesson uses this key as a reference. Individual chords can change."
+                    : undefined
+                }
               >
-                {" "}
-                (default)
+                {p.estimatedKey ? "Likely " : p.lessonKey ? "Lesson key · " : ""}
+                {keyText(p.keySpec)}
               </span>
             ) : null}
-          </span>
-          {keyText(p.keySpec) ? (
-            <span
-              className="oak-key-name"
-              data-testid="transport-key"
-              title={
-                p.lessonKey
-                  ? "The lesson uses this key as a reference. Individual chords can change."
-                  : undefined
-              }
+            <button
+              type="button"
+              className="oak-link-button"
+              onClick={p.onPracticeTempo}
+              title="Practice tempo (the code is untouched)"
             >
-              {p.estimatedKey ? "Likely " : p.lessonKey ? "Lesson key · " : ""}
-              {keyText(p.keySpec)}
+              {p.studio && <Gauge aria-hidden size={16} />}
+              {p.studio ? <span className="sr-only">Practice </span> : "Practice "}
+              {Math.round(p.practiceTempo * 100)}%
+            </button>
+          </>
+        )}
+        {p.loop?.ruler && (
+          <BarRuler
+            clock={p.clock}
+            meter={p.meter}
+            count={p.loopBars}
+            loop={{ ...p.loop, ruler: p.loop.ruler }}
+          />
+        )}
+        {p.loop ? (
+          <span className="oak-loop-step" data-testid="loop-control">
+            <button
+              type="button"
+              className="oak-toggle"
+              aria-pressed={p.loop.on}
+              aria-description={loopHelp}
+              aria-keyshortcuts="L"
+              onClick={p.loop.onToggle}
+              title={`${loopHelp} L toggles Loop. [ and ] change its length. Shift+[ and Shift+] move it.`}
+              data-testid="loop-toggle"
+            >
+              {p.studio && <Repeat2 aria-hidden size={16} />}
+              Loop {p.loop.label}
+              {p.loopBars > 1 && (
+                <span className={p.studio ? "sr-only" : undefined} aria-hidden>
+                  {" "}
+                  · {p.loop.on ? "On" : "Off"}
+                </span>
+              )}
+            </button>
+            <span className="oak-loop-buttons">
+              <button
+                type="button"
+                aria-label="Loop one bar shorter"
+                title="Shorter ([)"
+                disabled={!p.loop.can.shrink}
+                onClick={() => p.loop?.onStep("shrink")}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                aria-label="Loop one bar longer"
+                title="Longer (])"
+                disabled={!p.loop.can.extend}
+                onClick={() => p.loop?.onStep("extend")}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                aria-label="Move the loop one bar earlier"
+                title="Earlier (Shift+[)"
+                disabled={!p.loop.can.earlier}
+                onClick={() => p.loop?.onStep("earlier")}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                aria-label="Move the loop one bar later"
+                title="Later (Shift+])"
+                disabled={!p.loop.can.later}
+                onClick={() => p.loop?.onStep("later")}
+              >
+                ›
+              </button>
             </span>
-          ) : null}
-          <button
-            type="button"
-            className="oak-link-button"
-            onClick={p.onPracticeTempo}
-            title="Practice tempo (the code is untouched)"
-          >
-            Practice {Math.round(p.practiceTempo * 100)}%
-          </button>
-        </>
-      )}
-      {p.loop ? (
-        <span className="oak-loop-step" data-testid="loop-control">
+          </span>
+        ) : null}
+        {p.metronome ? (
           <button
             type="button"
             className="oak-toggle"
-            aria-pressed={p.loop.on}
-            aria-description={loopHelp}
-            aria-keyshortcuts="L"
-            onClick={p.loop.onToggle}
-            title={`${loopHelp} L toggles Loop. [ and ] change its length. Shift+[ and Shift+] move it.`}
-            data-testid="loop-toggle"
+            aria-pressed={p.metronome.on}
+            onClick={p.metronome.onToggle}
+            title={`Metronome (M) · ${meterWithCount(p.meter)} · one click per ${pulseName(p.meter)}. The first is strongest.`}
+            data-testid="metronome-toggle"
           >
-            Loop {p.loop.label}
-            {p.loopBars > 1 && <span aria-hidden> · {p.loop.on ? "On" : "Off"}</span>}
+            {p.studio && <Timer size={17} aria-hidden />}
+            <span className={p.studio ? "studio-click-label" : undefined}>Metronome</span>
+            {p.metronome.on ? (
+              <span className="oak-beats" ref={beats} aria-hidden data-testid="metronome-beats">
+                {Array.from({ length: Math.max(1, Math.round(p.meter.unitsPerBar)) }, (_, i) => (
+                  <i
+                    key={i}
+                    data-accent={i === 0 ? "1" : "0"}
+                    data-group={pulseWeight(p.meter, i) === "group" ? "1" : undefined}
+                    data-on="0"
+                  />
+                ))}
+              </span>
+            ) : null}
           </button>
-          <span className="oak-loop-buttons">
-            <button
-              type="button"
-              aria-label="Loop one bar shorter"
-              title="Shorter ([)"
-              disabled={!p.loop.can.shrink}
-              onClick={() => p.loop?.onStep("shrink")}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              aria-label="Loop one bar longer"
-              title="Longer (])"
-              disabled={!p.loop.can.extend}
-              onClick={() => p.loop?.onStep("extend")}
-            >
-              +
-            </button>
-            <button
-              type="button"
-              aria-label="Move the loop one bar earlier"
-              title="Earlier (Shift+[)"
-              disabled={!p.loop.can.earlier}
-              onClick={() => p.loop?.onStep("earlier")}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              aria-label="Move the loop one bar later"
-              title="Later (Shift+])"
-              disabled={!p.loop.can.later}
-              onClick={() => p.loop?.onStep("later")}
-            >
-              ›
-            </button>
-          </span>
-        </span>
-      ) : null}
-      {p.metronome ? (
-        <button
-          type="button"
-          className="oak-toggle"
-          aria-pressed={p.metronome.on}
-          onClick={p.metronome.onToggle}
-          title={`Metronome (M) · ${meterWithCount(p.meter)} · one click per ${pulseName(p.meter)}. The first is strongest.`}
-          data-testid="metronome-toggle"
-        >
-          Metronome
-          {p.metronome.on ? (
-            <span className="oak-beats" ref={beats} aria-hidden data-testid="metronome-beats">
-              {Array.from({ length: Math.max(1, Math.round(p.meter.unitsPerBar)) }, (_, i) => (
-                <i
-                  key={i}
-                  data-accent={i === 0 ? "1" : "0"}
-                  data-group={pulseWeight(p.meter, i) === "group" ? "1" : undefined}
-                  data-on="0"
-                />
-              ))}
-            </span>
-          ) : null}
-        </button>
-      ) : null}
-      {p.metronome && p.onGrouping && counts ? (
-        <label
-          className="flex items-center gap-1"
-          title="Move the click accents and the Roll’s group lines. Your notes and tempo stay the same."
-        >
-          Count
-          <select
-            className="rounded-control border border-control-border bg-control px-1 py-1 text-text"
-            aria-label="Group the count"
-            value={p.meter.grouping.join("+")}
-            onChange={(e) => {
-              const next = counts.find((g) => g.join("+") === e.target.value);
-              if (next) p.onGrouping?.([...next]);
-            }}
+        ) : null}
+        {p.metronome && p.onGrouping && counts ? (
+          <label
+            className="flex items-center gap-1"
+            title="Move the click accents and the Roll’s group lines. Your notes and tempo stay the same."
           >
-            {counts.map((g) => (
-              <option key={g.join("+")} value={g.join("+")}>
-                {g.join("+")}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
+            Count
+            <select
+              className="rounded-control border border-control-border bg-control px-1 py-1 text-text"
+              aria-label="Group the count"
+              value={p.meter.grouping.join("+")}
+              onChange={(e) => {
+                const next = counts.find((g) => g.join("+") === e.target.value);
+                if (next) p.onGrouping?.([...next]);
+              }}
+            >
+              {counts.map((g) => (
+                <option key={g.join("+")} value={g.join("+")}>
+                  {g.join("+")}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {p.transportAction}
+      </Row>
       {p.lenses ? (
-        <>
+        <Row {...(p.studio && { className: "studio-display", tabIndex: -1 })}>
           <SwitchGroup
             label="Labels"
             items={p.lenses.labels}
@@ -545,9 +714,14 @@ export function TransportBar(p: TransportBarProps) {
               {p.lenses.notice}
             </span>
           ) : null}
-        </>
+        </Row>
       ) : null}
       <span className={groupedChips ? "oak-chips oak-chips--grouped" : "oak-chips"}>
+        {p.studio && (
+          <span className="studio-mix-title">
+            <AudioLines aria-hidden size={17} /> {p.tracks.length ? "Mix" : "Score"}
+          </span>
+        )}
         {groupedChips ? (
           <>
             <span className="oak-chips-row">

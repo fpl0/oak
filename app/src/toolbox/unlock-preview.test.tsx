@@ -18,8 +18,6 @@ let pos = 0;
 let done = 0;
 const oak = {
   unlock: async () => true,
-  soundsIn: () => [],
-  preload: () => warm,
   ui: { play: (tone: { midi: number }[]) => notes.push(...tone.map((t) => t.midi)) },
   recorder: { recording: false },
   coordinator: { get: () => ({ activeId: "hidden" }) },
@@ -31,6 +29,7 @@ const oak = {
     return {
       async load(...args: Parameters<PatternPlayer["load"]>) {
         code = args[0];
+        await warm;
         return { ok: true, diagnostics: [] };
       },
       setEnd(value: number) {

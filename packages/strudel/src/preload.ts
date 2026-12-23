@@ -235,12 +235,14 @@ export async function warmAll(
   let done = 0;
   const queue = [...unique];
   const missing = new Set<string>();
+  const failed = new Set<string>();
   const worker = async (): Promise<void> => {
     for (let v = queue.shift(); v !== undefined; v = queue.shift()) {
       let result: WarmResult;
       try {
         result = await warmValue(v);
       } catch {
+        failed.add(soundKeyOf(v) ?? String(v.s));
         result = "missing";
       }
       if (result === "warmed") report.warmed++;
@@ -253,6 +255,7 @@ export async function warmAll(
   onProgress?.(0, unique.length);
   await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, unique.length)) }, worker));
   report.missing = [...missing].sort();
+  if (failed.size) report.failed = [...failed].sort();
   report.ms = Math.round(performance.now() - t0);
   return report;
 }
@@ -266,6 +269,12 @@ export function preloadSpec(
 
 interface QueryablePattern {
   queryArc(begin: number, end: number, controls?: Record<string, unknown>): Strudel.Hap[];
+}
+
+/** Match the scheduler's tempo for .loopAt and .splice without identifying
+ * the read as a scheduler tick, which can mutate a timeline. */
+export function atTempo(pattern: QueryablePattern, cps: number): QueryablePattern {
+  return { queryArc: (from, to) => pattern.queryArc(from, to, { _cps: cps }) };
 }
 
 /**
@@ -322,17 +331,34 @@ export function warmAhead(
   pattern: QueryablePattern,
   from: number,
   to: number,
-  opts: { chunk?: number; warm?: (values: readonly HapValue[]) => Promise<PreloadReport> } = {},
+  opts: {
+    chunk?: number;
+    cycle?: () => number;
+    warm?: (values: readonly HapValue[]) => Promise<PreloadReport>;
+  } = {},
 ): WarmAhead {
   const chunk = Math.max(1, opts.chunk ?? WARM_AHEAD_CHUNK);
   const warm = opts.warm ?? ((values: readonly HapValue[]) => warmAll(values));
   let cancelled = false;
+  let wake: (() => void) | null = null;
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
   const seen = new Set<string>();
   const done = (async () => {
     const t0 = performance.now();
     const total = { warmed: 0, synths: 0, missing: new Set<string>(), cycles: 0 };
     for (let c = from; c < to && !cancelled; c += chunk) {
-      await new Promise<void>((r) => setTimeout(r, 0));
+      // Free-running sketches can be edited every bar. Prepare one chunk
+      // now, then top up when half is left. Explicit songs warm in full.
+      await wait(0);
+      while (!cancelled && opts.cycle && c > from && c - opts.cycle() > chunk / 2) await wait(250);
+      wake = null;
       if (cancelled) break;
       let values: HapValue[] = [];
       try {
@@ -365,6 +391,7 @@ export function warmAhead(
   return {
     cancel() {
       cancelled = true;
+      wake?.();
     },
     done,
   };

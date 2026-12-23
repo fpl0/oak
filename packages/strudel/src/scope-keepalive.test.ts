@@ -138,7 +138,10 @@ mock.module("./preload.ts", () => ({
     preloadCalls.push({ spec, afterPrebake: prebakeFinished });
     return { warmed: 0, synths: 0, missing: [], ms: 0 };
   },
-  warmAll: async () => ({ warmed: 0, synths: 0, missing: [], ms: 0 }),
+  warmAll: async (values: unknown) => {
+    preloadCalls.push({ spec: { values }, afterPrebake: prebakeFinished });
+    return { warmed: 0, synths: 0, missing: [], ms: 0 };
+  },
 }));
 
 const GLOBALS = [
@@ -246,7 +249,7 @@ describe("track scope ConstantSourceNode keepalives", () => {
 });
 
 describe("runtime prebake ordering and autoUnlock re-attachment", () => {
-  test("cold-start playEvents waits for prebakeOnce() before preloadSpec runs", async () => {
+  test("cold-start playEvents waits for prebake before warming pitches and extra hints", async () => {
     preloadCalls.length = 0;
     let releasePrebake = () => {};
     prebakeGate = new Promise<void>((resolve) => {
@@ -264,20 +267,26 @@ describe("runtime prebake ordering and autoUnlock re-attachment", () => {
     const h = oak.playEvents({
       events: [{ at: 0, dur: 0.1, value: { s: "piano", note: 60 } }],
       durationSec: 0.1,
-      preload: ["piano"],
+      preload: ["piano", "hh"],
     });
-    await Bun.sleep(10);
-    // preloadSpec must NOT have fired before prebake finished.
-    expect(preloadCalls).toEqual([]);
-    releasePrebake();
-    await oak.ready;
-    await Bun.sleep(10);
-    expect(preloadCalls).toEqual([{ spec: { sounds: [{ s: "piano" }] }, afterPrebake: true }]);
-    h.stop();
-    await h.done;
-    oak.dispose();
-    prebakeGate = Promise.resolve();
-    resetOakStrudelForTests();
+    try {
+      await Bun.sleep(10);
+      expect(preloadCalls).toEqual([]);
+      releasePrebake();
+      await oak.ready;
+      await Bun.sleep(10);
+      expect(preloadCalls).toEqual([
+        { spec: { values: [{ s: "piano", note: 60 }] }, afterPrebake: true },
+        { spec: { sounds: [{ s: "hh" }] }, afterPrebake: true },
+      ]);
+    } finally {
+      releasePrebake();
+      h.stop();
+      await h.done;
+      oak.dispose();
+      prebakeGate = Promise.resolve();
+      resetOakStrudelForTests();
+    }
   });
 
   test("autoUnlock re-attaches gesture listeners after AudioContext suspension and removes them on dispose()", async () => {

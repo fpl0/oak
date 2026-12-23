@@ -8,6 +8,8 @@ export interface CoordinatorInternals extends PlaybackCoordinator {
   stopAll(): void;
   /** Capture at Play, before the source has a claim. Stop All invalidates those starts too. */
   readonly stopSignal: AbortSignal;
+  /** Reserve a pending exclusive start. Passive loads and cues don't compete. */
+  requestStart(id: string): AbortSignal;
   readonly sources: ReadonlyMap<string, PlaybackSource>;
 }
 
@@ -16,6 +18,7 @@ export function createCoordinator(onPanic: () => void = () => {}): CoordinatorIn
   /** Everything that claimed and has not released: normally one, briefly two while a claim stops the others. */
   const sources = new Map<string, PlaybackSource>();
   let stops = new AbortController();
+  let pending: { id: string; controller: AbortController } | null = null;
 
   const publish = (): void => {
     const last = [...sources.values()].at(-1);
@@ -37,6 +40,8 @@ export function createCoordinator(onPanic: () => void = () => {}): CoordinatorIn
     sources.clear();
     const previous = stops;
     stops = new AbortController();
+    pending?.controller.abort();
+    pending = null;
     previous.abort();
     for (const s of all) safeStop(s);
     publish();
@@ -49,7 +54,15 @@ export function createCoordinator(onPanic: () => void = () => {}): CoordinatorIn
     get stopSignal() {
       return stops.signal;
     },
+    requestStart(id) {
+      pending?.controller.abort();
+      pending = { id, controller: new AbortController() };
+      return pending.controller.signal;
+    },
     claim(source) {
+      // An immediate plan can win while an earlier editor is still decoding.
+      if (pending?.id !== source.id) pending?.controller.abort();
+      pending = null;
       const others = [...sources.values()].filter((s) => s.id !== source.id);
       // Register first: a stop() below may synchronously release, and must not clear the new claim.
       sources.delete(source.id);

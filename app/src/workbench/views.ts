@@ -42,3 +42,21 @@ export function layoutFor(width: number, availableHeight = Number.POSITIVE_INFIN
 
 /** The tab strip: Roll and Staff, plus Both (the stack) when the tabs are there because of height. */
 export type ViewTab = MusicView | "both";
+
+/** The pitch target leaves the meter, control row and live tools in view. */
+export function rollHeight({
+  mini,
+  both,
+  first,
+  studioHeight,
+}: {
+  mini: boolean;
+  both: boolean;
+  first: boolean;
+  studioHeight?: number;
+}): number {
+  if (mini) return 60;
+  if (both) return 140;
+  if (studioHeight !== undefined) return Math.min(472, Math.max(208, studioHeight - 406));
+  return first ? 234 : 180;
+}

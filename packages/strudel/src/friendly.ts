@@ -101,7 +101,13 @@ function prefixed(line: string, body: string): string {
   return line ? `${line}${body}` : body.charAt(0).toUpperCase() + body.slice(1);
 }
 
-function findWord(code: string, word: string, before: RegExp | null, after: RegExp | null): CodeRange | null {
+function findWord(
+  code: string,
+  word: string,
+  before: RegExp | null,
+  after: RegExp | null,
+  unique = false,
+): CodeRange | null {
   const text = stripComments(code);
   const escaped = escapeRe(word);
   const re = new RegExp(
@@ -110,6 +116,7 @@ function findWord(code: string, word: string, before: RegExp | null, after: RegE
   );
   let last: CodeRange | null = null;
   for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (unique && last) return null;
     const at = m.index + (m[1] as string).length;
     last = { from: at, to: at + word.length };
   }
@@ -148,6 +155,31 @@ export function friendlyEvalError(raw: string, code: string, offset?: number | n
         line,
         `a pattern in quotes has a typo the mini-notation can't read${found && found !== '\\"' ? ` (near "${found}")` : ""}. Check its brackets and symbols.`,
       ),
+      range,
+      detail,
+    };
+  }
+
+  const scale = /Scale name (.+?) is incomplete\./.exec(detail)?.[1];
+  if (scale) {
+    // The pinned tonal package reports "C4 bogus" even for a correctly
+    // punctuated argument like "C4:bogus". Select only a unique literal.
+    const matches = stringLiterals(code).filter((lit) => lit.body.replaceAll(":", " ") === scale);
+    const lit = matches.length === 1 ? matches[0] : undefined;
+    const range = lit ? at(lit.from + 1, lit.to - 1) : null;
+    const line = range ? `Line ${lineAt(code, range.from)}: ` : "";
+    return {
+      message: `${line}Check the root and scale name. Try .scale("C4:major") or .scale("D4:minor").`,
+      range,
+      detail,
+    };
+  }
+
+  if (/can only use scaleTranspose after \.scale/.test(detail)) {
+    const range = findWord(code, "scaleTranspose", /\./, /\s*\(/, true);
+    const line = range ? `Line ${lineAt(code, range.from)}: ` : "";
+    return {
+      message: `${line}Add .scale("C4:major") before .scaleTranspose() to move by scale steps. For semitones, use .transpose() instead.`,
       range,
       detail,
     };

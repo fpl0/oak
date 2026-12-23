@@ -60,12 +60,12 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 
 /** Sets the top-bar and document title while the page is mounted. */
-export function usePageTitle(title: string): void {
+export function usePageTitle(title: string, heading = title): void {
   const setTitle = useShell((s) => s.setTitle);
   useEffect(() => {
-    setTitle(title);
+    setTitle(heading);
     document.title = title === "Oak" ? "Oak" : `${title} · Oak`;
-  }, [title, setTitle]);
+  }, [title, heading, setTitle]);
 }
 
 // Where "back" goes from a focus page (a lesson, a checkpoint, a drill, a session): the last ordinary page the

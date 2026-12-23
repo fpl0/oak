@@ -2283,10 +2283,13 @@ ul.oak-jazz-cells {
   min-height: clamp(9rem, 19vh, 14rem);
 }
 
-/* A first arrangement can wrap to twice as many lines beside Versions.
+/* First arrangements outside the full writing surface can wrap beside lesson tools.
  * Keep the playback controls near the notes, including on laptop screens.
  * CodeMirror scrolls the active line into view when a selection changes. */
-:is([data-studio-stage="notes"], [data-studio-stage="layers"]) .oak-wb-editor .cm-scroller {
+:is([data-studio-stage="notes"], [data-studio-stage="layers"])
+  :where(.oak-workbench:not([data-studio-workbench]))
+  .oak-wb-editor
+  .cm-scroller {
   max-height: clamp(9rem, 100dvh - 31rem, 30rem);
 }
 

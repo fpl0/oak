@@ -115,3 +115,143 @@ test("panic cancels both queued editor and pattern starts before they own the sp
   expect(result.replay).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("a later exclusive plan wins even while the older editor waits for its piano sample", async ({
+  page,
+}) => {
+  const errors = await openPage(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requested = false;
+  await page.route("**/sounds/**", async (route) => {
+    if (!requested) {
+      requested = true;
+      await page.evaluate(() => {
+        const { oak } = (window as unknown as TestPage).__oak;
+        oak.playEvents({
+          events: [{ at: 0, dur: 2, value: { s: "sine", note: "a3" } }],
+          preload: [],
+          durationSec: 2,
+        });
+      });
+    }
+    await held;
+    await route.continue();
+  });
+  try {
+    const result = await page.evaluate(async () => {
+      const { oak, mountImperative } = (window as unknown as TestPage).__oak;
+      const e = mountImperative("oak_claim_0_", 'mel: note("c4").s("piano")');
+      await e.play();
+      const state = { playing: e.playing, owner: oak.coordinator.get().kind };
+      e.dispose();
+      return state;
+    });
+    expect(requested).toBe(true);
+    expect(result).toEqual({ playing: false, owner: "plan" });
+  } finally {
+    release();
+  }
+  expect(errors).toEqual([]);
+});
+
+test("event inspection uses the playback rate for tempo-sensitive sample speeds", async ({ page }) => {
+  await openPage(page);
+  const result = await page.evaluate(async () => {
+    const { oak, mountImperative } = (window as unknown as TestPage).__oak;
+    const e = mountImperative("oak_speed_0_", 'setcpm(90/4)\ndrums: s("brk").loopAt(1)');
+    await e.evaluate({ autostart: false });
+    const full = e.queryHaps(0, 1)[0]?.value.speed;
+    e.setCpsScale(0.5);
+    const half = oak.transport.haps(0, 1)[0]?.value.speed;
+    e.dispose();
+    return { full, half };
+  });
+  expect(result.full).toBeCloseTo(0.375);
+  expect(result.half).toBeCloseTo(0.1875);
+});
+
+test("a cold one-shot starts after decode and shares one retry with a concurrent piano request", async ({
+  page,
+}) => {
+  await openPage(page);
+  const files: string[] = [];
+  await page.route("**/sounds/**", async (route) => {
+    files.push(route.request().url());
+    if (files.length === 1) return route.abort();
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    return route.continue();
+  });
+  const result = await page.evaluate(async () => {
+    const { oak, maxLevel } = (window as unknown as TestPage).__oak;
+    await oak.unlock();
+    const start = oak.ctx.currentTime;
+    const h = oak.playEvents({
+      events: [{ at: 0, dur: 0.14, value: { s: "piano", note: "c4" } }],
+      preload: ["piano"],
+      durationSec: 0.14,
+    });
+    const [report, level] = await Promise.all([
+      oak.preload({ sounds: [{ s: "piano", notes: ["c4"] }] }),
+      maxLevel(850),
+      h.done,
+    ]);
+    return { report, level, lead: h.startTime - start, interrupted: h.interrupted };
+  });
+  expect(files).toHaveLength(2);
+  expect(new Set(files).size).toBe(1);
+  expect(result.report.missing).toEqual([]);
+  expect(result.interrupted).toBe(false);
+  expect(result.lead).toBeGreaterThan(0.3);
+  expect(result.level.rms).toBeGreaterThan(0.005);
+});
+
+test("a failed edit keeps the audible pattern and tempo and the same pitch can recover on Run", async ({
+  page,
+}) => {
+  await openPage(page);
+  let requests = 0;
+  await page.route("**/sounds/**", async (route) => {
+    requests++;
+    if (requests === 1) return route.fulfill({ status: 503, body: "unavailable" });
+    if (requests === 2) return route.fulfill({ status: 200, body: "invalid audio" });
+    return route.continue();
+  });
+  const result = await page.evaluate(async () => {
+    const { oak, mountImperative, maxLevel } = (window as unknown as TestPage).__oak;
+    const e = mountImperative("oak_retry_0_", 'setcpm(30)\nmel: note("e4*4").s("triangle")');
+    try {
+      await e.play();
+      e.setCode('setcpm(60)\nmel: note("c4*4").s("piano")');
+      const failed = await e.evaluate({ nextBar: true });
+      const previous = {
+        playing: e.playing,
+        cps: oak.transport.get().cps,
+        s: oak.transport.haps(0, 1)[0]?.value.s,
+      };
+      const oldSound = await maxLevel(500);
+      const retry = await e.play();
+      return {
+        failed: failed.ok,
+        message: failed.diagnostics[0]?.message,
+        previous,
+        oldSound,
+        retry: retry.ok,
+        s: oak.transport.haps(0, 1)[0]?.value.s,
+        cps: oak.transport.get().cps,
+      };
+    } finally {
+      e.dispose();
+    }
+  });
+  expect(result.failed).toBe(false);
+  expect(result.message).toMatch(/load piano.*retry/i);
+  expect(result.previous).toEqual({ playing: true, cps: 0.5, s: "triangle" });
+  expect(result.oldSound.rms).toBeGreaterThan(0.005);
+  expect(result.retry).toBe(true);
+  expect(result.s).toBe("piano");
+  expect(result.cps).toBe(1);
+  expect(requests).toBe(3);
+});

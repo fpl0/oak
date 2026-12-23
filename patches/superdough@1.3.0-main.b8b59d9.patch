@@ -1,0 +1,18 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -922,6 +922,13 @@
+-    ae[t] = fetch(t).then((s) => s.arrayBuffer()).then(async (s) => {
++    const load = () => fetch(t).then((s) => {
++      if (!s.ok) throw new Error(`Sample request failed (${s.status})`);
++      return s.arrayBuffer();
++    }).then(async (s) => {
+       const d = Date.now() - c, l = so(s.byteLength);
+       j(`[sampler] load ${a}... done! loaded ${l} in ${d}ms`, "loaded-sample", { url: t });
+       const i = await e.decodeAudioData(s);
+       return Ve[t] = i, i;
+     });
++    ae[t] = load().catch(load).catch((err) => {
++      delete ae[t];
++      throw err;
++    });

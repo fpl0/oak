@@ -32,6 +32,22 @@ export function partColor(index: number): string {
   return PARTS_PALETTE[((index % n) + n) % n] as string;
 }
 
+// The Studio roll often has only five pixels per note. The dots in the
+// mixer use the same pairs. Keep the course's degree and song colours intact.
+const studioParts = {
+  paper: ["#ae5425", "#197457", "#3b67a7", "#8c4c98", "#886319", "#217483"],
+  bark: ["#f1ae72", "#72ccaa", "#84b8ff", "#d9a5eb", "#edcc77", "#7ad1e0"],
+};
+export function studioPart(index: number, theme: ThemeName): string {
+  const tones = studioParts[theme];
+  return tones[index % tones.length] ?? partColor(index);
+}
+
+/** CSS counterpart to the canvas swatch. Follows the theme without a re-render. */
+export function studioPartInk(index: number): string {
+  return `light-dark(${studioPart(index, "paper")}, ${studioPart(index, "bark")})`;
+}
+
 /** T = degree-1 colour, PD = degree-4, D = degree-5. */
 export function functionColor(fn: HarmonicFn, theme: ThemeName = "paper"): string {
   return functionStyle(fn, theme).fill;

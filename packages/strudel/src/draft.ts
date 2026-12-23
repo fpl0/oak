@@ -41,18 +41,45 @@ export function pitchProblem(code: string, haps: readonly Strudel.Hap[]): LintDi
   return null;
 }
 
-/**
- * Query a newly evaluated pattern and check its emitted pitch literals before exposing or starting it.
- * Turns any query-time error or bad pitch literal into a diagnostic instead of throwing.
- */
+// queryArc catches errors and returns [], and stack catches each layer independently.
+// The pinned REPL emits "[eval] code updated" immediately before editPattern, so
+// even consecutive evaluations of the same error break the logger's deduplication.
+// Listen only during this synchronous read. Never attribute a scheduler tick, a
+// different editor's evaluation, or a sampler warning to the draft.
+export function checkedQuery<T>(read: () => T): T {
+  if (typeof document === "undefined") return read();
+  let fault: string | undefined;
+  const onLog = (event: Event) => {
+    const message = (event as CustomEvent).detail?.message;
+    if (typeof message === "string") fault ??= /^\[(?:query|cyclist|tonal)\] error: (.+)/.exec(message)?.[1];
+  };
+  document.addEventListener("strudel.log", onLog);
+  try {
+    const result = read();
+    if (fault) throw new Error(fault);
+    return result;
+  } finally {
+    document.removeEventListener("strudel.log", onLog);
+  }
+}
+
+/** Leave the REPL's previous active code, pattern, and highlights intact on a bad edit. */
+export class DraftProblem extends Error {
+  constructor(readonly diagnostic: LintDiagnostic) {
+    super(diagnostic.message);
+  }
+}
+
+/** Check the newly evaluated pattern before exposing or starting it. */
 export function inspectPattern(
   code: string,
   pattern: Pick<Strudel.Pattern, "queryArc"> | undefined,
   cycles: number,
+  cps?: number,
 ): { ok: true; haps: Strudel.Hap[] } | { ok: false; diagnostic: LintDiagnostic } {
   let haps: Strudel.Hap[];
   try {
-    haps = pattern?.queryArc(0, cycles) ?? [];
+    haps = checkedQuery(() => pattern?.queryArc(0, cycles, cps ? { _cps: cps } : {}) ?? []);
   } catch (err) {
     return { ok: false, diagnostic: errorToDiagnostic(err, code) };
   }

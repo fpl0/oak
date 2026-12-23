@@ -38,6 +38,8 @@ export { buildVocabulary, completionSiteAt, completionsFor } from "./completion.
 export type { InternalEditor } from "./editor.ts";
 export { evaluateSongBand, songCps } from "./evaluation.ts";
 export { type FriendlyError, friendlyEvalError } from "./friendly.ts";
+export { completionTail } from "./mini-editing.ts";
+export { applyPhrase, selectedPhrase } from "./music-editing.ts";
 export { isMuted, NO_MUTES } from "./mutes.ts";
 // Wave 5 seam (docs/design/wave5.md §3.4): visual probes and a fake scope tap (also "@oak/strudel/probes").
 export * from "./probes.ts";
@@ -115,6 +117,8 @@ export const OAK_CM_SETTINGS = {
   ...defaultSettings,
   theme: "strudelTheme",
   isAutoCompletionEnabled: false,
+  isBracketMatchingEnabled: true,
+  isActiveLineHighlighted: true,
   isPatternHighlightingEnabled: true,
   isFlashEnabled: true,
   isTooltipEnabled: false,
@@ -409,7 +413,7 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
     editors,
     preload: (spec) => prebakeOnce().then(() => preloadSpec(spec)),
     preloadPattern: (pattern, from, to) => preloadPattern(pattern, from, to),
-    warmAhead: (pattern, from, to) => warmAhead(pattern, from, to),
+    warmAhead: (pattern, from, to, cycle) => warmAhead(pattern, from, to, cycle ? { cycle } : {}),
     preloadValues: (values) => prebakeOnce().then(() => warmAll(values)),
     noteTrigger(value) {
       if (!value || typeof value !== "object") return;

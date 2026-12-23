@@ -32,13 +32,14 @@ import {
 } from "./lint-bridge.ts";
 import { copyMutes, NO_MUTES } from "./mutes.ts";
 import { scopeRequests } from "./pack.ts";
-import { WARM_AHEAD_BARS, type WarmAhead } from "./preload.ts";
+import { atTempo, WARM_AHEAD_BARS, type WarmAhead } from "./preload.ts";
 import { isCleanRealism, type RealismSpec, realismSpec } from "./realism.ts";
 import { applyRealism } from "./realism-pattern.ts";
 import { captureMessageListeners, type Runtime, removeCaptured } from "./runtime.ts";
 import { type SongCheck, songLengthBars, songLintContext } from "./song-compose.ts";
 import type { CyclistLike } from "./transport.ts";
 import type { BandSetup, EvalOutcome, LessonCtx, MuteMap, PatternPlayer } from "./types.ts";
+import { walkthroughCps } from "./walkthrough-scope.ts";
 
 interface ReplLike {
   scheduler: CyclistLike & { stop(): void; start(): Promise<void> };
@@ -140,6 +141,7 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
   let loadedMeter: MeterId | undefined;
   let raw: Strudel.Pattern | undefined;
   let effective: Strudel.Pattern | undefined;
+  let comparison: { pattern: Strudel.Pattern; bars: number } | null = null;
   let session: EvalSession = newSession();
   let release: (() => void) | null = null;
   let realism: RealismSpec = realismSpec(0);
@@ -151,6 +153,9 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
   let loadedBars = 1;
   /** The preload a realism change started: `play` waits for it, so a new lead sound never skips. */
   let warming: Promise<unknown> = Promise.resolve();
+  // The decoder cache is shared, but a disposed preview must release the
+  // evaluation queue immediately, even when its fetch has stalled.
+  let releaseLoad: (() => void) | null = null;
   const intervals = new Set<number>();
   /** The background warm of a long source's later bars (a 90-second song). */
   let ahead: WarmAhead | null = null;
@@ -174,10 +179,15 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
         },
         id: `oak_${id.replace(":", "-")}_`,
         beforeEval: async () => {
-          // A unit song plays at its own tempo until the loaded code sets one (spec §5.2).
+          // Start each load at an unscaled tempo. The scheduler still has
+          // the previous clip's practice rate, even after stopping.
           if (pendingBand?.kind === "song") repl.setCps(songCps(pendingBand.song));
           else if (loadDefaultCps > 0) repl.setCps(loadDefaultCps);
-          else if (lesson && lesson.defaultBpm > 0) repl.setCps(bpmToCps(lesson.defaultBpm, lesson.meter));
+          else
+            repl.setCps(
+              walkthroughCps() ??
+                (lesson && lesson.defaultBpm > 0 ? bpmToCps(lesson.defaultBpm, lesson.meter) : baseCps),
+            );
           installTrackWrapper(session, () => mutes);
           if (pendingBand) {
             try {
@@ -245,6 +255,12 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
         ...(l || fromBar ? { origin: (c: number) => (l ? barPosition(c, l) : c + fromBar) } : {}),
       });
     }
+    if (comparison) {
+      // slowcat consumes one cycle per side in turn, including across
+      // fractional scheduler queries. The editor never sees the target.
+      const region = { fromBar: 0, bars: comparison.bars };
+      return core.slowcat(repeatExcerpt(comparison.pattern, region), repeatExcerpt(out, region));
+    }
     return out;
   }
 
@@ -290,11 +306,21 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
     rt.transport.refresh();
   };
 
+  const warmChangedPitches = () => {
+    if (disposed || !effective) return;
+    const from = playing ? Math.max(0, repl.scheduler.now()) : 0;
+    warming = rt
+      .preloadPattern(atTempo(effective, repl.scheduler.cps), from, from + loadedBars)
+      .catch(() => undefined);
+  };
+
   return {
     get playing() {
       return playing && !disposed;
     },
     load(given, opts) {
+      const editor = opts.alternateWith && rt.editors.get(opts.alternateWith.id);
+      const first = editor && editor === opts.alternateWith ? editor.auditionPattern() : undefined;
       const ctx: LintContext = opts.lint ?? {
         profile: "content",
         unlocked: new Set(),
@@ -317,7 +343,7 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
           ...base,
           diagnostics: [diagnostic(ADAPTER_FEEDBACK.disposed, "error", "The player was closed.", code)],
         });
-        if (disposed) return closed();
+        if (disposed || (opts.alternateWith && (!first || !editor || editor.disposed))) return closed();
         if (!linted.ok) return { ...base, diagnostics: [linted.diagnostic] };
         const lint = linted.result;
         if (!code.trim()) return { ...base, diagnostics: [emptyDraft(code), ...lint.diagnostics], lint };
@@ -329,6 +355,7 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
         pendingBand = null;
         bandFailure = null;
         lesson = opts.lessonCtx;
+        comparison = first ? { pattern: first, bars: Math.max(1, opts.bars) } : null;
         loadedMeter = opts.lint?.meter;
         fromBar = opts.fromBar && Number.isFinite(opts.fromBar) ? Math.max(0, opts.fromBar) : 0;
         if (opts.loop !== undefined) {
@@ -382,29 +409,40 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
         baseCps = overrideCps > 0 ? overrideCps : repl.scheduler.cps;
         applyRate();
         effective = build();
-        const preloadSpan = loop ? loop.bars : opts.bars;
+        const preloadSpan = comparison ? comparison.bars * 2 : loop ? loop.bars : opts.bars;
         loadedBars = Math.max(1, Math.min(preloadSpan, PRELOAD_BARS));
         // The whole stimulus as it will sound (Band, realism, lead sound and detuned pitches included).
         ahead?.cancel();
         ahead = null;
-        if (effective && code.includes("note")) {
-          const checked = inspectPattern(code, effective, loadedBars);
+        if (effective) {
+          const checked = inspectPattern(code, effective, loadedBars, repl.scheduler.cps);
           if (!checked.ok) {
             effective = undefined;
             raw = undefined;
             return { ...base, diagnostics: [checked.diagnostic, ...lint.diagnostics, ...extra], lint };
           }
+          const warm = rt.preloadPattern(atTempo(effective, repl.scheduler.cps), 0, loadedBars);
+          const cancelledLoad = new Promise<void>((resolve) => {
+            releaseLoad = resolve;
+          });
+          try {
+            await Promise.race([warm, cancelledLoad]);
+          } finally {
+            releaseLoad = null;
+          }
         }
-        if (effective) await rt.preloadPattern(effective, 0, loadedBars);
         // The user may have changed clips or left the page while these samples loaded. A disposed
         // player must not start another preload or take the transport back from its successor.
         if (disposed) return closed();
         // A source longer than the bars warmed up front: the rest is warmed in order while it plays.
         const form = session.song ? songLengthBars(session.song.built.band.def) : formBarsOf(code);
-        const pieceBars = loop
-          ? Math.min(loop.bars, WARM_AHEAD_BARS)
-          : Math.min(Math.max(opts.bars, form ?? 0), WARM_AHEAD_BARS);
-        if (effective && pieceBars > loadedBars) ahead = rt.warmAhead(effective, loadedBars, pieceBars);
+        const pieceBars = comparison
+          ? Math.min(preloadSpan, WARM_AHEAD_BARS)
+          : loop
+            ? Math.min(loop.bars, WARM_AHEAD_BARS)
+            : Math.min(Math.max(opts.bars, form ?? 0), WARM_AHEAD_BARS);
+        if (effective && pieceBars > loadedBars)
+          ahead = rt.warmAhead(atTempo(effective, repl.scheduler.cps), loadedBars, pieceBars);
         // A comparison can load while the editor plays. The transport must keep
         // following what is audible until this player actually starts.
         if (!rt.transport.get().playing) rt.transport.setActive(source);
@@ -424,10 +462,11 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
       if (disposed || !raw || preparing || repl.scheduler.started) return;
       const epoch = ++playEpoch;
       const stop = rt.coordinator.stopSignal;
+      const request = rt.coordinator.requestStart(id);
       preparing = true;
       try {
         await warming;
-        if (disposed || epoch !== playEpoch || stop.aborted) return;
+        if (disposed || epoch !== playEpoch || stop.aborted || request.aborted) return;
         applyRate();
         await repl.start();
         // A stop can also arrive between the scheduler's async beforeStart
@@ -451,7 +490,10 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
       applyRate();
     },
     setTranspose(semitones) {
-      transpose = clampTranspose(semitones);
+      const next = clampTranspose(semitones);
+      if (next === transpose) return;
+      transpose = next;
+      warmChangedPitches();
     },
     setLoop(next) {
       // `fromBar` may be fractional, and negative for own audio looped in its lead-in (before bar 1).
@@ -463,14 +505,15 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
       effective = build();
     },
     setMutes(next) {
+      const restoring = mutes.muted.size > 0 || mutes.solo !== null;
       mutes = copyMutes(next);
+      if (restoring) warmChangedPitches();
     },
     setRealism(spec) {
       realism = { ...spec };
       effective = build();
       // A lead sound or detuned pitches the clean pattern never asked for: warm them before they are due.
-      if (effective && !isCleanRealism(realism))
-        warming = rt.preloadPattern(effective, 0, loadedBars).catch(() => undefined);
+      if (!isCleanRealism(realism)) warmChangedPitches();
     },
     // The scheduler counts up from a negative lead-in. Wrapping that small
     // negative position would flash the last bar before the first downbeat.
@@ -478,6 +521,7 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
     dispose() {
       if (disposed) return;
       disposed = true;
+      releaseLoad?.();
       ++playEpoch;
       preparing = false;
       ahead?.cancel();

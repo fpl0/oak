@@ -1,0 +1,313 @@
+/* The Studio strip belongs to the code, including at the narrowest split. */
+.oak-live {
+  container: live / inline-size;
+  background: var(--wb-surface);
+  border-top: 1px solid var(--wb-border);
+  font: 13px / 1.45 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-text-2);
+}
+.oak-live :is(.oak-live-actions, .oak-live-info, .oak-live-pager, .oak-live-notes, .oak-live-rhythm) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.oak-live button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  cursor: pointer;
+  background: transparent;
+  font: inherit;
+  font-weight: 550;
+  padding: 4px 7px;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  min-height: 30px;
+}
+.oak-live svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.oak-live button:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 1px;
+  z-index: 3;
+}
+.oak-live button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.oak-live button:enabled:hover {
+  background: var(--wb-selection);
+  color: var(--wb-text);
+}
+.oak-live-actions {
+  background: var(--wb-lane-in);
+  padding: 5px 8px;
+}
+.oak-live .oak-live-hear,
+.oak-live button[aria-expanded="true"] {
+  color: var(--wb-link);
+}
+.oak-live .oak-live-toggle {
+  margin-left: auto;
+}
+.oak-live .oak-live-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.oak-live .oak-live-msg:not(:empty) {
+  padding: 5px 12px;
+  color: var(--wb-text);
+}
+.oak-live-body {
+  padding: 5px 12px 9px;
+}
+.oak-live .oak-live-info {
+  gap: 9px;
+  margin-bottom: 5px;
+  min-height: 26px;
+}
+.oak-live-info strong {
+  font: 600 14px var(--wb-font-code);
+  color: var(--wb-blue);
+  overflow-wrap: anywhere;
+}
+.oak-live-chord {
+  color: var(--wb-link);
+  font-weight: 650;
+}
+.oak-live-pager {
+  margin-left: auto;
+}
+.oak-live-pager button {
+  min-height: 26px;
+  min-width: 26px;
+  padding: 2px;
+}
+.oak-live-scroll {
+  overflow: auto;
+  padding: 3px;
+  margin: -3px;
+}
+.oak-live-grid {
+  position: relative;
+  height: 50px;
+  background: var(--wb-lane-in);
+  border-radius: 4px;
+}
+.oak-live-beat {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px solid var(--wb-border);
+  padding: 1px 5px;
+  font-size: 12px;
+}
+.oak-live-grid button {
+  position: absolute;
+  bottom: 0;
+  display: block;
+  min-height: 28px;
+  padding: 2px 3px;
+  border: 1px solid var(--wb-surface);
+  border-radius: 4px;
+  background: var(--wb-selection);
+  color: var(--wb-text);
+  font: 550 13px var(--wb-font-code);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oak-live-grid button:enabled:hover,
+.oak-live-grid button[data-in="yes"],
+.oak-live-notes button[aria-pressed="true"] {
+  background: var(--wb-accent);
+  color: var(--wb-on-accent);
+}
+.oak-live-empty {
+  position: absolute;
+  bottom: 4px;
+  left: 8px;
+}
+.oak-live-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--wb-issue);
+  pointer-events: none;
+}
+.oak-live-notes {
+  margin-top: 9px;
+}
+.oak-live-notes > span {
+  margin-right: 4px;
+}
+.oak-live-notes button {
+  border-color: var(--wb-border);
+  flex: 1;
+  padding: 3px 4px;
+  min-width: 34px;
+}
+.oak-live-notes button[data-chord="true"][aria-pressed="false"] {
+  color: var(--wb-link);
+  box-shadow: inset 0 -2px var(--wb-accent);
+}
+.oak-live-rhythm {
+  margin-top: 5px;
+}
+.oak-live-rhythm button {
+  color: var(--wb-link);
+  font-size: 13px;
+}
+.oak-live-rhythm code {
+  font: 13px var(--wb-font-code);
+  color: var(--wb-text-2);
+  overflow-wrap: anywhere;
+}
+.oak-live-body p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+@container live (max-width: 485px) {
+  .oak-live .oak-live-actions {
+    gap: 2px;
+    padding: 4px;
+  }
+  .oak-live-actions button {
+    padding: 4px 6px;
+  }
+  .oak-live-actions button:not(.oak-live-hear) svg:first-child {
+    display: none;
+  }
+}
+@container live (max-width: 365px) {
+  .oak-live-actions button {
+    padding: 3px 4px;
+  }
+  .oak-live-actions svg {
+    display: none;
+  }
+  .oak-live .oak-live-actions {
+    justify-content: space-between;
+  }
+  .oak-live .oak-live-toggle {
+    margin-left: 0;
+  }
+  .oak-live-body {
+    padding-inline: 7px;
+  }
+}
+.oak-live-state {
+  color: var(--wb-link);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.oak-live-state::before {
+  content: "";
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+}
+.oak-live-state[data-state="Playing"]::before {
+  background: currentColor;
+}
+.oak-live-state[data-state="Draft"] {
+  color: var(--wb-text-2);
+}
+.oak-live .oak-live-follow,
+.oak-live .oak-live-select {
+  padding-inline: 6px;
+  color: var(--wb-link);
+}
+.oak-phrase {
+  margin-top: 8px;
+}
+.oak-phrase-options,
+.oak-phrase-compare {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.oak-phrase-options > span {
+  margin-right: 4px;
+}
+.oak-phrase button {
+  border-color: var(--wb-border);
+  color: var(--wb-text);
+}
+.oak-phrase button[aria-pressed="true"],
+.oak-live-follow[aria-pressed="true"] {
+  border-color: var(--wb-accent);
+  color: var(--wb-link);
+  background: var(--wb-lane-in);
+}
+.oak-phrase-preview {
+  margin-top: 8px;
+}
+.oak-phrase-line {
+  display: grid;
+  grid-template-columns: 102px minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+}
+.oak-phrase-line button {
+  justify-content: flex-start;
+}
+.oak-phrase-preview code {
+  display: block;
+  font: 14px / 1.6 var(--wb-font-code);
+  color: var(--wb-text);
+  background: var(--wb-lane-in);
+  border-radius: 4px;
+  padding: 4px 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6em;
+  overflow: auto;
+}
+.oak-phrase-line [data-sounding] {
+  background: var(--wb-accent);
+  color: var(--wb-on-accent);
+  box-shadow: 0 0 0 2px var(--wb-accent);
+  border-radius: 2px;
+}
+.oak-phrase-compare {
+  margin-top: 7px;
+}
+.oak-phrase-compare .oak-phrase-apply {
+  margin-left: auto;
+  color: var(--wb-on-accent);
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+}
+@container live (max-width: 395px) {
+  .oak-phrase button {
+    padding: 3px 5px;
+  }
+  .oak-phrase-compare > span,
+  .oak-phrase-compare > button svg {
+    display: none;
+  }
+}
+
+.oak-phrase-compare .oak-phrase-mix {
+  color: var(--wb-link);
+}
+.oak-live .oak-mix-caption {
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.oak-live-grid[data-updating] button {
+  opacity: 0.7;
+  cursor: default;
+}

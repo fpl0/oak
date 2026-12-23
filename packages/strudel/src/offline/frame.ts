@@ -4,7 +4,7 @@ import * as core from "@strudel/core";
 import { transpiler } from "@strudel/transpiler";
 import * as webaudio from "@strudel/webaudio";
 import { prepareBandFor } from "../band.ts";
-import { pitchProblem } from "../draft.ts";
+import { checkedQuery, pitchProblem } from "../draft.ts";
 import {
   evaluatePreparedBand,
   finalizePattern,
@@ -184,17 +184,24 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
   // Query the original score in whole bars so the event budget, rests and
   // final boundary stay intact. Only the scheduled times lose the pickup pad,
   // and only when the lead-in [0, pickupStart) is actually empty (mirroring editor.ts).
-  const start = effectivePickupStart(pattern, request.pickupStart, bars);
+  let start: number;
+  try {
+    start = checkedQuery(() => effectivePickupStart(pattern, request.pickupStart, bars));
+  } catch (error) {
+    throw new PieceRenderError("evaluation", friendlyEvalError(String(error), request.code).message);
+  }
   const length = renderLength(bars, cps, request.sampleRate, start);
   let haps: Strudel.Hap[];
   try {
     // Bound 3: read in slices against a note budget and a time budget, never the whole form at once.
-    haps = boundedQuery(pattern, {
-      bars,
-      state: { _cps: cps, cyclist: "cyclist" },
-      hasOnset: (hap: Strudel.Hap) =>
-        hap.hasOnset() && (!start || Number(hap.whole?.begin.valueOf()) >= start - 1e-9),
-    }).sort((a, b) => Number(a.whole?.begin.valueOf()) - Number(b.whole?.begin.valueOf()));
+    haps = checkedQuery(() =>
+      boundedQuery(pattern, {
+        bars,
+        state: { _cps: cps, cyclist: "cyclist" },
+        hasOnset: (hap: Strudel.Hap) =>
+          hap.hasOnset() && (!start || Number(hap.whole?.begin.valueOf()) >= start - 1e-9),
+      }),
+    ).sort((a, b) => Number(a.whole?.begin.valueOf()) - Number(b.whole?.begin.valueOf()));
     const problem = pitchProblem(request.code, haps);
     if (problem) throw new PieceRenderError("evaluation", problem.message);
     for (const hap of haps) (hap as unknown as { ensureObjectValue(): void }).ensureObjectValue();

@@ -36,7 +36,7 @@ import { noteText, type RollColorMode, type RollLabelMode } from "./lens-view.ts
 import { type BassMark, blueTag, blueWords } from "./lines.ts";
 import type { ViewEvent, WorkbenchModel } from "./model.ts";
 import { pitchLabel, tooltipText } from "./music.ts";
-import { degreeStyle, neutralSwatch, partColor, type ThemeName, themeOf } from "./palette.ts";
+import { degreeStyle, neutralSwatch, partColor, studioPart, type ThemeName, themeOf } from "./palette.ts";
 import {
   beatGridLabelSlot,
   chordDegrees,
@@ -87,6 +87,7 @@ export type { RollColorMode, RollLabelMode };
 export interface GhostNote extends RollInputEvent {}
 
 export interface PianoRollProps {
+  studio?: boolean;
   model: WorkbenchModel;
   bus: HighlightBus;
   clock: WorkbenchClock;
@@ -304,6 +305,7 @@ function noteStyle(
   c: Colors,
   g: CanvasRenderingContext2D,
   kinds?: AnnotationKinds,
+  studio = false,
 ): NoteStyle {
   const deg = e.label?.degree;
   const labelText = (): string => {
@@ -316,7 +318,7 @@ function noteStyle(
   };
   if (e.midi === null) {
     return {
-      fill: partColor(e.trackIndex),
+      fill: studio ? studioPart(e.trackIndex, theme) : partColor(e.trackIndex),
       stroke: null,
       dashed: false,
       hollow: false,
@@ -326,12 +328,12 @@ function noteStyle(
   }
   if (mode === "part") {
     return {
-      fill: partColor(e.trackIndex),
+      fill: studio ? studioPart(e.trackIndex, theme) : partColor(e.trackIndex),
       stroke: null,
       dashed: false,
       hollow: false,
       label: labelText(),
-      labelColor: "#FFFFFF",
+      labelColor: studio && theme === "bark" ? "#101014" : "#FFFFFF",
     };
   }
   if (mode === "mono") {
@@ -471,8 +473,11 @@ export function PianoRoll(props: PianoRollProps) {
     for (const e of inputs) {
       if (e.midi === null) drumSounds.add(e.s ?? e.track);
     }
-    return pitchHeightCap(props.height, drumSounds.size);
-  }, [inputs, props.height]);
+    const cap = pitchHeightCap(props.height, drumSounds.size);
+    // A tall Studio roll can use the space beneath the last lane to
+    // show pitches at a legible size. Keep the compact score cap elsewhere.
+    return props.studio && props.height ? Math.max(cap, props.height - 6 - 16 * drumSounds.size) : cap;
+  }, [inputs, props.height, props.studio]);
 
   const layout: RollLayout = useMemo(
     () =>
@@ -650,7 +655,7 @@ export function PianoRoll(props: PianoRollProps) {
           g.rect(L.gutter, row.y, L.width - L.gutter, L.pitch.rowH);
           g.clip();
           g.strokeStyle = c.text3;
-          g.globalAlpha = 0.12;
+          g.globalAlpha = p.studio ? 0.06 : 0.12;
           g.lineWidth = 1;
           for (let x = L.gutter - L.pitch.rowH; x < L.width; x += 6) {
             g.beginPath();
@@ -886,6 +891,7 @@ export function PianoRoll(props: PianoRollProps) {
         c,
         g,
         p.noteLabels,
+        p.studio,
       );
       const silent = p.silenced?.(e.track) ?? false;
       const playing = s.playing.has(e.id);
@@ -893,7 +899,7 @@ export function PianoRoll(props: PianoRollProps) {
       // hollow. A line played at one level looks as it always did.
       const level = loudnessOf(e.gain, loudest.get(e.track) ?? e.gain);
       const ghost = p.music?.ghosts?.has(e.id) === true && level < 1;
-      const base = silent ? 0.22 : e.band ? 0.55 : playing ? 1 : 0.8;
+      const base = silent ? 0.22 : e.band ? 0.55 : playing || p.studio ? 1 : 0.8;
       g.globalAlpha = base * (level < 1 ? 0.5 + 0.5 * level : 1);
       if (r.durationEnd !== undefined) {
         const x = r.x + r.w / 2;

@@ -37,6 +37,7 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const altTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const switchingRef = useRef(false);
+  const paired = useRef(false);
   const ownerRef = useRef<string | null>(null);
   const optsRef = useRef(opts);
   optsRef.current = opts;
@@ -50,6 +51,7 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
     if (altTimer.current) clearTimeout(altTimer.current);
     timer.current = null;
     altTimer.current = null;
+    paired.current = false;
   }, []);
 
   const abandon = useCallback(() => {
@@ -81,7 +83,7 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
     const unsubscribe = optsRef.current.oak.coordinator.subscribe((state) => {
       if (switchingRef.current || next.signal.aborted) return;
       const o = optsRef.current;
-      const side = activeRef.current;
+      const side = paired.current && activeRef.current ? "B" : activeRef.current;
       const owned =
         side === "A"
           ? Boolean(o.handle?.playing) && (ownerRef.current === null || state.activeId === ownerRef.current)
@@ -110,7 +112,7 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
     return 0;
   }, []);
 
-  const startB = useCallback(async (signal: AbortSignal): Promise<boolean> => {
+  const startB = useCallback(async (signal: AbortSignal, compare = false): Promise<boolean> => {
     const o = optsRef.current;
     if (!o.target || signal.aborted) {
       setPending(null);
@@ -118,10 +120,16 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
     }
     player.current ??= o.oak.createPatternPlayer();
     const key = loadKey(o);
-    if (loadedFor.current !== key) {
+    if (compare || loadedFor.current !== key) {
+      // Evaluate the draft under its own lint and Band settings. Only the
+      // hidden player combines both patterns. No answer code enters a save.
+      loadedFor.current = null;
+      const draft = compare ? await o.handle?.evaluate({ autostart: false, audition: true }) : null;
+      if (signal.aborted || (compare && !draft?.ok)) return false;
       const out = await player.current.load(o.target, {
         bars: o.bars,
         defaultCps: o.cps,
+        ...(compare && o.handle ? { alternateWith: o.handle, cps: draft?.cps ?? o.cps } : {}),
         ...(o.band !== undefined ? { band: o.band } : {}),
         ...(o.lessonCtx !== undefined ? { lessonCtx: o.lessonCtx } : {}),
       });
@@ -130,9 +138,9 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
         setPending(null);
         return false;
       }
-      loadedFor.current = key;
+      if (!compare) loadedFor.current = key;
     }
-    player.current.setRate?.(o.rate ?? 1);
+    player.current.setRate?.(optsRef.current.rate ?? 1);
     switchingRef.current = true;
     try {
       o.handle?.stop();
@@ -145,8 +153,8 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
       return false;
     }
     ownerRef.current = o.oak.coordinator.get().activeId;
-    activeRef.current = "B";
-    setActive("B");
+    activeRef.current = compare ? "A" : "B";
+    setActive(activeRef.current);
     setPending(null);
     return true;
   }, []);
@@ -178,6 +186,7 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
 
   const switchTo = useCallback(
     (side: "A" | "B") => {
+      if (paired.current) stop();
       const signal = begin();
       setAlternating(false);
       setPending(side);
@@ -186,7 +195,7 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
       if (wait <= 0) go();
       else timer.current = setTimeout(go, wait);
     },
-    [begin, startA, startB, untilDownbeat],
+    [begin, startA, startB, stop, untilDownbeat],
   );
 
   const alternate = useCallback(() => {
@@ -194,35 +203,29 @@ export function useAB(opts: UseABOptions): (ABControls & { alternating: boolean;
       stop();
       return;
     }
+    stop();
     const signal = begin();
+    paired.current = true;
     setAlternating(true);
-    const step = (side: "A" | "B") => {
-      void (side === "A" ? startA(signal) : startB(signal)).then((ok) => {
-        if (signal.aborted) return;
-        if (!ok) {
-          stop();
-          return;
-        }
-        const o = optsRef.current;
-        const rate = o.rate ?? 1;
-        const transportCps = typeof o.oak.transport.cps === "function" ? o.oak.transport.cps() : 0;
-        const liveCps = transportCps > 0 && Number.isFinite(transportCps) ? transportCps : o.cps * rate;
-        const barMs = 1000 / Math.max(1e-6, liveCps);
-        // Account for scheduler lookahead/latency so Side A & Side B play full bars without chopping their tail.
-        const pos = side === "B" ? (player.current?.position() ?? 0) : o.oak.transport.cycle();
-        const leadMs = pos < 0 ? (-pos * 1000) / Math.max(1e-6, liveCps) : 0;
-        const lookaheadMs =
-          typeof o.oak.transport.timeOfCycle === "function" && o.oak.ctx
-            ? Math.max(0, Math.min(250, (o.oak.transport.timeOfCycle(0) - o.oak.ctx.currentTime) * 1000))
-            : 0;
-        altTimer.current = setTimeout(
-          () => step(side === "A" ? "B" : "A"),
-          barMs + Math.max(leadMs, lookaheadMs),
-        );
-      });
+    setPending("A");
+    // Only the label is on a UI timer. The Strudel scheduler has both
+    // patterns before the first beat and never restarts between bars.
+    const follow = () => {
+      if (signal.aborted) return;
+      const cycle = Math.max(0, optsRef.current.oak.transport.audibleCycle());
+      const side = Math.floor(cycle) % 2 ? "B" : "A";
+      if (side !== activeRef.current) {
+        activeRef.current = side;
+        setActive(side);
+      }
+      altTimer.current = setTimeout(follow, 32);
     };
-    step("A");
-  }, [alternating, begin, startA, startB, stop]);
+    void startB(signal, true).then((ok) => {
+      if (signal.aborted) return;
+      if (ok) follow();
+      else stop();
+    });
+  }, [alternating, begin, startB, stop]);
 
   // Live practice tempo updates apply to Side B without needing a reload.
   useEffect(() => {

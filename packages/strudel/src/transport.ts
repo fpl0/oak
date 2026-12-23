@@ -51,11 +51,12 @@ export function queryLiveHaps(
   from: number,
   to: number,
   trackOrder: readonly string[] = [],
+  cps?: number,
 ): LiveHap[] {
   if (!pattern || !(to > from)) return [];
   let haps: Strudel.Hap[];
   try {
-    haps = pattern.queryArc(from, to);
+    haps = pattern.queryArc(from, to, cps ? { _cps: cps } : {});
   } catch {
     return [];
   }
@@ -125,7 +126,7 @@ export function createTransport(
     },
     visualOffsetMs: () => visualOffset,
     haps(from, to) {
-      return queryLiveHaps(active?.pattern(), from, to, active?.trackOrder() ?? []);
+      return queryLiveHaps(active?.pattern(), from, to, active?.trackOrder() ?? [], active?.scheduler.cps);
     },
     setActive(source) {
       active = source;

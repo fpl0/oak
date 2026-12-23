@@ -88,7 +88,13 @@ export function revealLens(root: HTMLElement, id: string, view: "roll" | "staff"
   if (!target) return;
   const rect = target.getBoundingClientRect();
   const preview = view === "staff" ? 180 : Math.min(rect.height, 120);
-  if (rect.top >= 0 && rect.top + preview <= window.innerHeight) return;
+  const controls = root.querySelector<HTMLElement>(".studio-playback");
+  const top = controls?.getBoundingClientRect().bottom ?? 0;
+  if (rect.top >= top && rect.top + preview <= window.innerHeight) return;
+  if (controls && view && rect.top - root.getBoundingClientRect().top + preview < window.innerHeight - 72) {
+    root.scrollIntoView({ block: "start", inline: "nearest" });
+    return;
+  }
   // If the player and the start of the new view fit together, leave Play in reach. Staff engraving
   // is asynchronous, so reserve room for its first system even if only the header has appeared.
   if (view) {

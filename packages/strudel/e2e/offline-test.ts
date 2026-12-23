@@ -35,6 +35,7 @@ async function seed(
   root.replaceChildren();
   editor = oak.createEditor(root, {
     id: "oak_offline-test_",
+    liveEditing: true,
     initialCode: code,
     lessonCtx: { key: null, ...pulse, loopBars: 1 },
     lint: {

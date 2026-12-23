@@ -5,11 +5,15 @@
 // `appendConfig` throws "Config merge conflict for field override" and nothing of this installs.
 
 import {
+  acceptCompletion,
   autocompletion,
   type Completion,
-  type CompletionContext,
+  CompletionContext,
   type CompletionResult,
+  completionStatus,
+  pickedCompletion,
 } from "@codemirror/autocomplete";
+import { isolateHistory } from "@codemirror/commands";
 import { forceLinting, linter } from "@codemirror/lint";
 import {
   Annotation,
@@ -26,10 +30,18 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, showPanel, WidgetType } from "@codemirror/view";
 import type { CodeRange, LintDiagnostic, UnlockableId } from "@oak/content-kit";
-import { type CompletionKind, completionSiteAt, completionsFor, type Vocabulary } from "./completion.ts";
+import {
+  type CompletionKind,
+  completionCall,
+  completionSiteAt,
+  completionsFor,
+  type Vocabulary,
+} from "./completion.ts";
 import { draftRanges } from "./editable-draft.ts";
 import { oakEditorTheme } from "./editor-theme.ts";
 import { toCmDiagnostics } from "./lint-bridge.ts";
+import { insertedTail, leaveCompletion, miniEditing } from "./mini-editing.ts";
+import { musicEditing } from "./music-editing.ts";
 import type { EditorHooks, EditorOptions, LintFloor } from "./types.ts";
 
 export type MarkKind = "hint" | "error" | "target" | "ok";
@@ -299,14 +311,68 @@ export interface CompletionDeps {
 
 export function oakCompletionSource(deps: CompletionDeps) {
   return (context: CompletionContext): CompletionResult | null => {
+    if (context.state.readOnly) return null;
     const text = context.state.doc.toString();
     const site = completionSiteAt(text, context.pos);
+    if (site.inComment) return null;
+    const editable = context.state.field(editableField, false);
+    if (context.explicit && site.inString && (site.callee === "note" || site.callee === "n")) {
+      const pitch = deps.hooks?.pitches?.(text, context.pos);
+      if (
+        pitch?.options.length &&
+        (editable?.kind !== "ranges" ||
+          editable.ranges.some((r) => pitch.range.from >= r.from && pitch.range.to <= r.to))
+      ) {
+        return {
+          from: pitch.range.from,
+          to: pitch.range.to,
+          filter: false,
+          options: pitch.options.map((item) => ({
+            ...item,
+            type: "constant",
+            apply(view, completion, from, to) {
+              view.dispatch({
+                changes: { from, to, insert: item.label },
+                selection: { anchor: from + item.label.length },
+                annotations: [pickedCompletion.of(completion), isolateHistory.of("full")],
+                userEvent: "input.complete",
+                scrollIntoView: true,
+              });
+            },
+          })),
+        };
+      }
+    }
+    if (
+      editable?.kind === "ranges" &&
+      !editable.ranges.some((r) => site.from >= r.from && context.pos <= r.to)
+    )
+      return null;
     const items = completionsFor(deps.vocabulary(), deps.unlocked(), site, context.explicit);
     const options: Completion[] = items.map((item) => ({
       label: item.label,
+      // Start a chain with common musical choices, ahead of short aliases.
+      boost: site.afterDot && !site.prefix ? (["gain", "scale", "s"].indexOf(item.label) + 1) * 10 : 0,
       type: CM_TYPE[item.kind],
       detail: item.detail,
       info: item.info,
+      apply(view, completion, from, to) {
+        if (!deps.unlocked().has(item.toolId)) return;
+        const { state } = view;
+        const tail = state.sliceDoc(to);
+        const suffix = (site.inString ? /^[\w]*/ : /^[\w$]*/).exec(tail)?.[0] ?? "";
+        const end = to + suffix.length;
+        const call = completionCall(item.label, site, tail.slice(suffix.length));
+        const closing = call.text.slice(call.cursor);
+        view.dispatch({
+          ...(closing && { effects: insertedTail.of({ at: from + call.cursor, text: closing }) }),
+          changes: { from, to: end, insert: call.text },
+          selection: { anchor: from + call.cursor },
+          annotations: [pickedCompletion.of(completion), isolateHistory.of("full")],
+          userEvent: "input.complete",
+          scrollIntoView: true,
+        });
+      },
     }));
     const extra =
       deps.hooks?.completions?.(site.prefix, { inString: site.inString, callee: site.callee }) ?? [];
@@ -322,7 +388,9 @@ export function oakCompletionSource(deps: CompletionDeps) {
       options.push(option);
     }
     if (options.length === 0) return null;
-    return { from: site.from, options, validFor: /^[A-Za-z0-9_$:]*$/ };
+    // Backspace can broaden the vocabulary again. Re-resolve the prefix
+    // instead of filtering the old, already narrowed set of candidates.
+    return { from: site.from, options };
   };
 }
 
@@ -352,8 +420,45 @@ export interface OakExtensionDeps extends CompletionDeps {
 
 export function oakExtensions(deps: OakExtensionDeps): Extension[] {
   const hooks = deps.hooks;
+  const source = oakCompletionSource(deps);
+  function tab(view: EditorView) {
+    if (view.state.readOnly || view.compositionStarted) return false;
+    if (acceptCompletion(view)) return true;
+    const { state } = view;
+    const { head, empty } = state.selection.main;
+    // A fast Tab can beat the popup timer. Resolve the same local source
+    // synchronously only for an unambiguous prefix, never after Escape.
+    if (empty && state.selection.ranges.length === 1 && completionStatus(state) === "pending") {
+      const result = source(new CompletionContext(state, head, false, view));
+      const first = result?.options[0];
+      if (
+        result &&
+        first &&
+        typeof first.apply === "function" &&
+        head - result.from >= 2 &&
+        (result.options.length === 1 || first.label === state.sliceDoc(result.from, head))
+      ) {
+        first.apply(view, first, result.from, result.to ?? head);
+        return true;
+      }
+    }
+    return leaveCompletion(view);
+  }
   return [
-    autocompletion({ override: [oakCompletionSource(deps)], activateOnTyping: true, icons: false }),
+    miniEditing,
+    autocompletion({
+      override: [source],
+      activateOnTypingDelay: 45,
+      activateOnTyping: true,
+      icons: false,
+      interactionDelay: 0,
+      maxRenderedOptions: 30,
+      // CodeMirror's narrow-screen fallback floats docs over the next rows.
+      // Keep them in the popup's flow, including at the right viewport edge.
+      positionInfo: () => ({ style: "position: static" }),
+    }),
+    Prec.highest(keymap.of([{ key: "Tab", run: tab }])),
+    musicEditing(deps),
     linter(
       (view) => {
         const code = view.state.doc.toString();
@@ -380,6 +485,10 @@ export function oakExtensions(deps: OakExtensionDeps): Extension[] {
     oakEditorTheme(),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) deps.clearExternal();
+      if (hooks?.onCompletionChange) {
+        const open = completionStatus(update.state) === "active";
+        if (open !== (completionStatus(update.startState) === "active")) hooks.onCompletionChange(open);
+      }
       if (update.selectionSet && hooks?.onCursor) {
         const main = update.state.selection.main;
         hooks.onCursor({ from: main.from, to: main.to });

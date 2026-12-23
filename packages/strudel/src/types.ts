@@ -58,6 +58,8 @@ export interface PaintFrame {
 }
 export interface EvalOutcome {
   ok: boolean;
+  /** Cycle where the new pattern enters, for a quantized live edit. */
+  switchCycle?: number;
   code: string;
   cps: number | null;
   /** Lint and evaluation findings; an error-severity finding means the code did not run. */
@@ -114,6 +116,11 @@ export interface BandSetup {
 
 /** Hooks into the CodeMirror 6 extensions Oak appends to every mirror. */
 export interface EditorHooks {
+  /** Source-aware note choices for the explicit completion command in Studio. */
+  pitches?(
+    code: string,
+    pos: number,
+  ): { range: CodeRange; options: { label: string; detail: string; info: string; boost: number }[] } | null;
   /** Completion items: only unlocked tools. Strudel's own autocompletion stays off. */
   completions?(
     prefix: string,
@@ -121,11 +128,17 @@ export interface EditorHooks {
   ): { label: string; detail?: string; apply?: string; toolId?: UnlockableId }[];
   /** The cursor or selection moved: feeds the highlight bus (code → roll, staff). */
   onCursor?(range: CodeRange): void;
+  /** The suggestion list opened or closed, so hosts can defer draft warnings while choosing a completion. */
+  onCompletionChange?(open: boolean): void;
   /** A click on a token in a click-code question. */
   onTokenClick?(range: CodeRange): void;
 }
 
 export interface EditorOptions {
+  /** Opt in to direct control changes on the playing Studio sketch. */
+  liveEditing?: boolean;
+  /** A parameter gesture updated the playing code without submitting a Run. */
+  onLiveEdit?(code: string): void;
   /** `oak_${slug}_${n}_`. MUST end with '_' (Strudel's cleanupDraw matches by prefix). */
   id: string;
   /** Clean code (markers stripped with `stripMarkers`). */
@@ -165,6 +178,10 @@ export type LintFloor = "info" | "error";
 
 export interface EvaluateOptions {
   autostart?: boolean;
+  /** While playing, apply a validated edit on the next available whole cycle. */
+  nextBar?: boolean;
+  /** Prepare the learner's side of a comparison without submitting a successful Run. */
+  audition?: boolean;
   /**
    * Play the piece once: only the notes that start before this cycle sound, so what started rings out and nothing
    * starts again (a recorded take ends where the song ends instead of starting it over in its tail). Applies to
@@ -173,7 +190,35 @@ export interface EvaluateOptions {
   once?: number;
 }
 
+export interface PreviewTimeline {
+  /** Seconds since the preview began at the listener's output. */
+  now(): number;
+  /** Offsets in the previewed text and sounding times in seconds. */
+  cues: (CodeRange & { at: number; end: number })[];
+  /** A one-bar comparison uses the same clock for both passes. */
+  variation?: { at: number; cues: PreviewTimeline["cues"] };
+}
+export interface Audition {
+  range: CodeRange;
+  /** Hear this replacement in its original track, leaving the document alone. */
+  replacement?: string;
+  /** Hear one bar of the original and the same bar with a variation, with the other written tracks. */
+  compareBar?: boolean;
+  onStart?(timeline: PreviewTimeline): void;
+  /** Ignore the caret and hear one whole bar of its track. */
+  line?: boolean;
+  /** Sound just the onset at this token, including simultaneous pitches. */
+  atom?: boolean;
+  /** Resolve the exact repetition clicked in the score. */
+  onset?: number;
+  bar?: number;
+  bars: number;
+  cps: number;
+}
+
 export interface EditorHandle {
+  /** Independent, unsaved audition. The promise returns a message on failure. */
+  audition?: { hear(spec: Audition): Promise<string>; stop(): void };
   readonly id: string;
   readonly view: EditorView;
   readonly playing: boolean;
@@ -266,8 +311,10 @@ export interface PreloadSpec {
 export interface PreloadReport {
   warmed: number;
   synths: number;
-  /** Names with no registered sound. */
+  /** Unregistered names and failed loads. */
   missing: string[];
+  /** Registered sounds whose required file could not be fetched or decoded. */
+  failed?: string[];
   ms: number;
 }
 
@@ -322,7 +369,7 @@ export interface Recorder {
 }
 
 export interface PlayEventsOptions {
-  /** AudioContext time of the plan's zero. Default: now + 80 ms. */
+  /** AudioContext time of the plan's zero. Default: 80 ms after the voices and audio clock are ready. */
   at?: number;
   /** Multiplies every event's gain. */
   gain?: number;
@@ -334,7 +381,7 @@ export interface PlaybackHandle {
   readonly done: Promise<void>;
   /** After done, true if playback stopped before the plan finished, including replacement by another player. */
   readonly interrupted?: boolean;
-  /** AudioContext time of the plan's first event. */
+  /** Plan origin on the audio clock. Provisional until a relative plan finishes loading. */
   readonly startTime: number;
   stop(): void;
 }
@@ -354,6 +401,8 @@ export interface PatternPlayer {
       cps?: number;
       /** Fallback tempo at rate 1 used only when the code sets no tempo of its own. */
       defaultCps?: number;
+      /** Alternate corresponding bars with this editor's last validated pattern, starting with the editor. */
+      alternateWith?: EditorHandle;
       /** Start a one-pass excerpt here, counting the first bar as zero. Position and setEnd stay relative to the excerpt. */
       fromBar?: number;
       /** Optional A–B loop applied before sample preloading so late sections warm their own bars. */

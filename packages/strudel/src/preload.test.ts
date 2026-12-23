@@ -164,3 +164,35 @@ describe("valuesOfPattern / warmAhead", () => {
     expect(r.cycles).toBe(8);
   });
 });
+
+test("free loops warm a bounded window, including a late entrance, and cancel while parked", async () => {
+  let cycle = 0;
+  const queries: number[] = [];
+  const score = stackOf([{ at: 11, value: { s: "t_pitched", note: "c3" } }]);
+  const late = Promise.withResolvers<void>();
+  const ahead = warmAhead(
+    {
+      queryArc(from, to) {
+        queries.push(from);
+        return score.queryArc(from, to);
+      },
+    },
+    2,
+    258,
+    {
+      cycle: () => cycle,
+      warm: async (values) => {
+        expect(values[0]?.note).toBe("c3");
+        late.resolve();
+        return { warmed: 1, synths: 0, missing: [], ms: 0 };
+      },
+    },
+  );
+  await Bun.sleep(40);
+  expect(queries).toEqual([2]);
+  cycle = 6;
+  await late.promise;
+  ahead.cancel();
+  expect(await ahead.done).toMatchObject({ cycles: 16, warmed: 1, cancelled: true });
+  expect(queries).toEqual([2, 10]);
+});

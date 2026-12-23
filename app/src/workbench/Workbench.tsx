@@ -36,7 +36,9 @@ import {
 } from "@oak/strudel";
 import { probeOf, type VisualProbe } from "@oak/strudel/probes";
 import { METERS } from "@oak/theory";
+import { CodeXml } from "lucide-react";
 import {
+  type CSSProperties,
   type ReactNode,
   type Ref,
   useCallback,
@@ -58,6 +60,8 @@ import {
   TUTOR_SECTION_EVENT,
   type TutorHighlight,
 } from "../tutor/context.ts";
+import { IS_MAC } from "../ui/keys/KeymapProvider.tsx";
+import { formatKeys } from "../ui/keys/keymap.ts";
 import { ChartPanel } from "./ChartPanel.tsx";
 import { BarReplay, ChordToneGuide, type PinnedBar } from "./ChordToneGuide.tsx";
 import { CircleOfFifths } from "./CircleOfFifths.tsx";
@@ -75,10 +79,12 @@ import { KeyPanel } from "./KeyPanel.tsx";
 import { MODE_TOOLS } from "./key-extras.ts";
 import { circleBar, sameKey } from "./key-tools.ts";
 import { TYPING_MAP, typedMidi } from "./keyboard-layout.ts";
+import { LiveTools, type LiveToolsApi } from "./LiveTools.tsx";
 import { lensHelp, lensTab, lensView, revealLens } from "./lens-place.ts";
 import { type LensSource, useAppLensSource, useLensSourceKind } from "./lens-source.tsx";
 import { type StaffLabelMode, showsSwitcher, viewLabels } from "./lens-view.ts";
 import { alternationBars, barOfCycle, swingBadges } from "./lines.ts";
+import { pitchChoices } from "./live-score.ts";
 import {
   clampRegion,
   defaultRegion,
@@ -113,6 +119,7 @@ import { defaultGutter, FOLLOW_PAGE_BARS, followBarsFor } from "./roll-layout.ts
 import { ProbeView, ScopePanel } from "./ScopePanel.tsx";
 import { linearAxis, SectionRibbon } from "./SectionRibbon.tsx";
 import { StaffView } from "./StaffView.tsx";
+import { StudioDivider, studioSplit } from "./StudioDivider.tsx";
 import { f0OfHap, probesInHap, sourceShapeSummary } from "./scope-view.ts";
 import { useWorkbenchServices } from "./services.tsx";
 import { chordHelp, soundHelp } from "./sound-help.ts";
@@ -136,7 +143,7 @@ import { useAB } from "./use-ab.ts";
 import { useAnalysis } from "./use-analysis.ts";
 import { useKeyPreview } from "./use-key-preview.ts";
 import { useLoopPlayback } from "./use-loop.ts";
-import { clampViews, isEarlyUnit, layoutFor, type MusicView, type ViewTab } from "./views.ts";
+import { clampViews, isEarlyUnit, layoutFor, type MusicView, rollHeight, type ViewTab } from "./views.ts";
 
 export interface WorkbenchFeedback {
   result: GradeResult | null;
@@ -200,6 +207,10 @@ export interface WorkbenchListening {
 }
 
 export interface WorkbenchProps {
+  /** Studio performance controls for a free editor. Never shown in a graded answer. */
+  liveEditing?: boolean;
+  /** A writing surface with a shared transport and adjustable score. */
+  studio?: "default" | "compose";
   /** Editor slug: the editor ID is `oak_${id}_${n}_`. Unique per page. */
   id: string;
   n?: number;
@@ -315,6 +326,8 @@ export interface WorkbenchProps {
    * practice speed, solo or read-only badge): onboarding's first loop, before any of those words are taught.
    */
   transport?: "full" | "minimal" | "first";
+  /** One shortcut beside the beginner's count, e.g. Studio's band settings. */
+  transportAction?: ReactNode;
   /** Long loops: the roll shows this many bars at a time and follows the playhead. Default 16; 0 = off. */
   rollFollowBars?: number;
   /**
@@ -417,6 +430,7 @@ interface RunIssue {
   kind: "error" | "silent";
   message: string;
   detail: string;
+  range?: CodeRange;
 }
 
 function runIssueOf(outcome: EvalOutcome): RunIssue | null {
@@ -427,6 +441,7 @@ function runIssueOf(outcome: EvalOutcome): RunIssue | null {
       code: outcome.code,
       kind: "error",
       message: error.message,
+      range: error.range,
       detail: typeof detail === "string" ? detail : "",
     };
   }
@@ -526,6 +541,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const clock = useMemo(() => new WorkbenchClock(), []);
   const rootRef = useRef<HTMLDivElement>(null);
   const editorRoot = useRef<HTMLDivElement>(null);
+  const liveTools = useRef<LiveToolsApi>(null);
   const [code, setCode] = useState(props.code);
   const [handle, setHandle] = useState<EditorHandle | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -552,6 +568,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const pressedRef = useRef<Set<number>>(new Set());
   /** What the last Run said about the code it ran: an error (friendly text) or "ran, but silent". */
   const [runIssue, setRunIssue] = useState<RunIssue | null>(null);
+  const [completing, setCompleting] = useState(false);
   /** Wave 5: the panels the last run's code asked for (`.scope()`, `.fscope()`) and its first cycle's haps (probes). */
   const [codePanels, setCodePanels] = useState<readonly ScopePanelId[]>([]);
   const [runHaps, setRunHaps] = useState<{
@@ -575,6 +592,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
         : pieceSpan(code, props.lessonCtx.loopBars),
     [code, props.lessonCtx.loopBars, props.fullSpan],
   );
+  const studio = !!props.studio;
   const loopControls = (props.loopControls ?? true) && variant !== "mini";
   const [loopOn, setLoopOn] = useState(() => (props.loopRequest?.region ?? null) !== null);
   const [regionRaw, setRegion] = useState<LoopRegion>(
@@ -853,9 +871,18 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     const el = editorRoot.current;
     if (!el) return;
     const p = propsRef.current;
+    // A Run can be accepted (and saved) ahead of the downbeat. Keep the
+    // playing score and Restore history on the take we can actually hear.
+    let queued: { at: number; source: string }[] = [];
+    const heard = (source: string) => {
+      setPlayedCode(source);
+      liveTools.current?.heard(source);
+    };
     const opts: EditorOptions = {
       id,
       initialCode: p.code,
+      liveEditing: p.liveEditing === true,
+      onLiveEdit: setPlayedCode,
       // Pick up length and meter changes on Run without remounting CodeMirror.
       get lessonCtx() {
         const ctx = propsRef.current.lessonCtx;
@@ -864,7 +891,20 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       lint: p.lint,
       band: p.band ?? null,
       hooks: {
+        pitches: (source, pos) => {
+          if (!liveTools.current) return null;
+          const choices = pitchChoices(
+            source,
+            { from: pos, to: pos },
+            modelRef.current,
+            propsRef.current.lessonCtx.key,
+          );
+          if (!choices) return null;
+          return { range: choices.range, options: choices.options.sort((a, b) => b.boost - a.boost) };
+        },
+        onCompletionChange: setCompleting,
         onCursor: (range) => {
+          liveTools.current?.cursor(range);
           reportCursorLabel();
           const key = `${range.from}:${range.to}`;
           if (suppressCursor.current === key) return;
@@ -877,9 +917,18 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
         propsRef.current.onChange?.(next);
       },
       onEvaluated: (outcome) => {
+        if (!auditioning.current) liveTools.current?.run(outcome);
         setRunIssue(runIssueOf(outcome));
         if (outcome.ok) {
-          setPlayedCode(outcome.code);
+          const at = outcome.switchCycle;
+          if (at !== undefined) {
+            queued = queued.filter((q) => q.at < at);
+            queued.push({ at, source: outcome.code });
+          } else {
+            queued = [];
+            if (auditioning.current) setPlayedCode(outcome.code);
+            else heard(outcome.code);
+          }
           setCodePanels(outcome.panels ?? []);
           try {
             const live = liveHandle.current;
@@ -921,11 +970,16 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       onToggle: (on) => {
         setPlaying(on);
         if (!on) {
+          queued = [];
           clock.stop();
           bus.setPlaying([]);
         }
       },
       onPaint: (frame) => {
+        while (queued[0] && frame.audibleCycle >= queued[0].at) {
+          heard(queued[0].source);
+          queued.shift();
+        }
         clock.tick(frame.audibleCycle);
         const m = playedModel.current ?? modelRef.current;
         if (m) bus.setPlaying(activeAt(m, frame.audibleCycle));
@@ -959,6 +1013,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       setPlayedCode(null);
       playedModel.current = null;
       setRunIssue(null);
+      setCompleting(false);
       setRunHaps(null);
       setCodePanels([]);
       pinBar(null);
@@ -1453,12 +1508,12 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       draftStop.current();
       return;
     }
-    if (ab?.active) {
+    if (ab?.active || ab?.alternating) {
       // Side A uses the editor transport itself. Stopping it already fulfilled
       // this press. Side B has a separate player, so Play can still start A.
       const stoppingEditor = handle.playing;
       ab.stop();
-      if (stoppingEditor) return;
+      if (stoppingEditor || ab.alternating) return;
     }
     const pv = previewRef.current;
     if (pv.playing || pv.pending || pv.lifting || pv.liftPending) {
@@ -1782,7 +1837,9 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       window.removeEventListener("resize", measureHeight);
     };
   }, []);
-  const layout = layoutFor(width, availHeight);
+  // Studio owns a title, transport and mixer above the score. Reserve room
+  // for both systems and the drum lanes before stacking the two views.
+  const layout = studio && availHeight < 920 ? "tabs" : layoutFor(width, availHeight);
   const anyPanelAvailable = PANEL_SWITCHES.some((p) => panelAvailable[p.id]);
   const musicViews: MusicView[] = views.filter((v) => v !== "keyboard");
   const showKeyboard = views.includes("keyboard");
@@ -2099,10 +2156,12 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     ? model !== null && model.code !== playedCode
     : audibleDraft === null || model?.code !== audibleDraft;
   const previewLabel = stale && (anyPlaying ? "Playing a different version" : "Score preview");
-  const evalError = analysis.error && analysis.errorCode === code ? analysis.error : null;
+  // A trailing dot is expected while choosing a method. Defer the preview warning
+  // until the list closes, while still showing an explicit Run failure immediately.
+  const evalError = !completing && analysis.errorCode === code ? analysis.error : null;
   // The Run's own error wins (it is what Strudel said); otherwise the static analysis's, made friendly.
   const issue = runIssue && runIssue.code === code ? runIssue : null;
-  const banner: { message: string; detail: string } | null =
+  const banner: { message: string; detail: string; range?: CodeRange | null } | null =
     issue?.kind === "error"
       ? issue
       : evalError
@@ -2283,7 +2342,10 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     (layout === "stacked" || activeTab === "both");
   const wide = measured && width >= 860;
   const twoCol = variant === "full" && hasViews && wide && (layout === "stacked" || layout === "tabs");
-  const rollWidth = twoCol ? Math.floor((width - 8) / 2) : width;
+  const [split, setSplit] = useState<number | null>(null);
+  const preferred = split ?? (props.studio === "compose" ? 63 : 54);
+  const desk = studio && twoCol ? studioSplit(width, preferred) : null;
+  const rollWidth = desk ? width - 16 - desk.codeWidth : twoCol ? Math.floor((width - 8) / 2) : width;
   const rollGutter = defaultGutter(labels.gutter);
   const rollPlotWidth = Math.max(120, rollWidth - rollGutter);
 
@@ -2294,6 +2356,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       return (
         <>
           <PianoRoll
+            studio={studio}
             model={previewRoll ?? model}
             pickupStart={pad}
             bus={bus}
@@ -2321,7 +2384,12 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
             stale={!previewRoll && previewLabel}
             loop={loopOn && !previewRoll ? region : null}
             minBars={props.fullSpan || sections.length > 0 || props.pickup ? (previewRoll ?? model).bars : 1}
-            height={variant === "mini" ? 60 : showBoth ? 140 : props.transport === "first" ? 234 : 180}
+            height={rollHeight({
+              mini: variant === "mini",
+              both: showBoth,
+              first: props.transport === "first",
+              ...(studio && { studioHeight: availHeight }),
+            })}
             {...(chords.band && harmony
               ? {
                   chordBand: {
@@ -2444,12 +2512,32 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   // Without a feedback panel (e.g. checkpoints), keep always-audible A/B directly under the transport
   // so A · yours / B · target stay next to Play and above the fold.
   const topAB = variant !== "mini" && !fb && props.target?.audible === "always" ? ab : null;
+  const livePanel = props.liveEditing && handle && !props.readOnly && (
+    <LiveTools
+      key={handle.id}
+      api={liveTools}
+      editor={handle}
+      code={code}
+      ctx={props.lessonCtx}
+      model={model}
+      clock={clock}
+      practice={practice}
+      showPartColors={studio && labels.color === "part"}
+      playing={anyPlaying}
+      playedCode={playedCode}
+      loop={loopOn}
+      loopStart={loopOn && !props.pickup ? region.from : null}
+      unlocked={props.lint.unlocked}
+    />
+  );
   const bench = (
     // biome-ignore lint/a11y/noStaticElementInteractions: workbench-level shortcuts (ux §7.10)
     <div
       ref={rootRef}
       className={`oak-workbench oak-workbench--${variant} oak-layout--${layout}${hasViews ? "" : " oak-workbench--no-views"}${wide ? " oak-workbench--wide" : ""}`}
       data-testid="workbench"
+      data-studio-workbench={props.studio}
+      style={desk ? ({ "--studio-code": `${desk.codeWidth}px` } as CSSProperties) : undefined}
       data-editor-id={id}
       data-playing={anyPlaying ? "1" : "0"}
       data-loop={loopOn ? `${region.from + 1}-${region.from + region.bars}` : undefined}
@@ -2504,6 +2592,17 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
+      {studio && (
+        <div className="studio-code-title">
+          <CodeXml aria-hidden size={17} /> Strudel
+          <span>
+            <kbd>{formatKeys("Mod+Enter", IS_MAC)}</kbd> {anyPlaying ? "Update" : "Play"}
+          </span>
+          <span>
+            <kbd>{formatKeys("Mod+.", IS_MAC)}</kbd> Stop
+          </span>
+        </div>
+      )}
       <div className="oak-wb-editor">
         {props.editorHeader?.({
           code,
@@ -2591,9 +2690,19 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
             }
           }}
         />
+        {!studio && livePanel}
       </div>
       <TransportBar
-        playing={anyPlaying || audibleDraft !== null || !!previewKey || (circleGuide && !!preview.pending)}
+        studio={studio}
+        showPartColors={labels.color === "part"}
+        transportAction={props.transportAction}
+        playing={
+          anyPlaying ||
+          !!ab?.alternating ||
+          audibleDraft !== null ||
+          !!previewKey ||
+          (circleGuide && !!preview.pending)
+        }
         playText={props.playText === true}
         busy={busy}
         disabled={!handle}
@@ -2660,6 +2769,23 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
                 label: regionLabel(region, Boolean(props.pickup)),
                 onToggle: toggleLoop,
                 onStep: stepLoop,
+                ...(studio &&
+                  !props.pickup &&
+                  !previewRoll &&
+                  loopBars > 1 &&
+                  loopBars <= 16 && {
+                    ruler: {
+                      region,
+                      select: (next: LoopRegion) => {
+                        setRegion(next);
+                        setLoopOn(true);
+                        reportLoop(true, next);
+                        // An active loop follows region changes without reloading the pattern.
+                        if (handle && !handle.disposed && handle.playing)
+                          void restartLoop(playedCode ?? handle.getCode());
+                      },
+                    },
+                  }),
                 can: {
                   shrink: canStep("shrink"),
                   extend: canStep("extend"),
@@ -2671,6 +2797,12 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
             }
           : {})}
       />
+      {/* Keep Play next to the code in tab order. Shift+Tab goes straight
+          from Stop to the same selection, even with Pattern expanded. */}
+      {studio && livePanel}
+      {desk && (
+        <StudioDivider width={width} preferred={preferred} onChange={setSplit} reset={() => setSplit(null)} />
+      )}
       {topAB ? (
         <section
           className="oak-ab-strip"
@@ -2693,6 +2825,19 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
               </span>
             ) : null}
           </p>
+          {banner.range && banner.range.to > banner.range.from && handle ? (
+            <button
+              type="button"
+              className="oak-link-button"
+              onClick={() => {
+                if (!banner.range || handle.disposed || handle.getCode() !== code) return;
+                handle.focusRanges([banner.range]);
+                handle.view.focus();
+              }}
+            >
+              Select in code
+            </button>
+          ) : null}
           {banner.detail && banner.detail !== banner.message ? (
             <details className="oak-banner-detail">
               <summary>Details</summary>

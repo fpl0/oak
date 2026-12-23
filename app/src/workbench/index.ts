@@ -1,5 +1,6 @@
 // The Music Workbench (architecture §2.2, ux §3.4–§3.6). Pages import from here.
 import "./workbench.css";
+import "./live-tools.css";
 
 // Wave 3 additions (additive): lenses (labels per view), the staff's lens lines, the key panels and key tools.
 export { type AnnotationKinds, annotateAbc, annotationText } from "./annotate.ts";
