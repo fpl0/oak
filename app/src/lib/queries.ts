@@ -1,7 +1,14 @@
 // TanStack Query hooks for every endpoint group of the REST contract (interfaces §6). Server state lives here
 // and nowhere else; keys are `["api", endpointName, input]`, so a mutation invalidates by endpoint name.
-import type { ConfirmEndpointName, EndpointInput, EndpointOutput, JsonEndpointName } from "@oak/api";
 import {
+  type ConfirmEndpointName,
+  type EndpointInput,
+  type EndpointOutput,
+  type JsonEndpointName,
+  PREFERENCE_WRITES,
+} from "@oak/api";
+import {
+  type MutationFunctionContext,
   type QueryClient,
   queryOptions,
   type UseMutationOptions,
@@ -9,7 +16,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { apiUrl, callApi, callDestructive } from "./api.ts";
+import { api, apiUrl, callApi, callDestructive } from "./api.ts";
 import { forgetCourseCache, syncProfileEpoch } from "./course-cache.ts";
 
 // --- generic -------------------------------------------------------------------------------------
@@ -45,6 +52,18 @@ type MutOpts<N extends JsonEndpointName> = Omit<
   "mutationFn"
 >;
 
+// Settings can be edited while the initial bootstrap is still loading.
+// Read the smaller profile first in that case. A restore cancels this read
+// with all other queries, so an old edit cannot adopt the new revision.
+export async function preferenceRevision(qc: QueryClient) {
+  if (!api().courseRevision) await qc.fetchQuery({ ...apiQuery("profile.get"), staleTime: 0 });
+  return api().courseRevision;
+}
+
+// A scoped mutation can wait behind another save until after a restore.
+// onMutate runs when the choice is made, before TanStack pauses the write.
+const editRevisions = new WeakMap<MutationFunctionContext, string>();
+
 /** A mutation over one endpoint that invalidates the listed GET endpoints on success. */
 export function useApiMutation<N extends JsonEndpointName>(
   name: N,
@@ -55,7 +74,17 @@ export function useApiMutation<N extends JsonEndpointName>(
   return useMutation<EndpointOutput<N>, Error, EndpointInput<N>>({
     ...options,
     mutationKey: ["api", name],
-    mutationFn: (input) => callApi(name, input),
+    onMutate: async (input, context) => {
+      if (PREFERENCE_WRITES.has(name)) {
+        const revision = await preferenceRevision(qc);
+        if (revision) editRevisions.set(context, revision);
+      }
+      return options.onMutate?.(input, context);
+    },
+    mutationFn: (input, context) => {
+      const courseRevision = editRevisions.get(context);
+      return callApi(name, input, courseRevision ? { courseRevision } : undefined);
+    },
     onSuccess: async (data, vars, onMutateResult, ctx) => {
       await invalidate(qc, invalidates);
       await options.onSuccess?.(data, vars, onMutateResult, ctx);
@@ -84,7 +113,7 @@ export function useDestructiveMutation<N extends ConfirmEndpointName>(
       if (name === "data.reset" || name === "data.restart" || name === "backup.import") {
         // Bootstrap can run immediately during resetQueries. Retire the old
         // profile date before the new one arrives, only after confirmation.
-        forgetCourseCache(name === "data.restart");
+        forgetCourseCache(name);
         // Stop input across tabs as soon as the server confirms the change.
         // Waiting for every active query can leave a microphone running.
         onCourseReplaced?.(name);

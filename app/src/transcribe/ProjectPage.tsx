@@ -444,6 +444,10 @@ export function ProjectPage({
   const [ownVersion, setSavedVersion] = useState(project.currentVersion);
   const savedVersion = pattern ? project.currentVersion : ownVersion;
   const savedCode = useRef(base?.code ?? seed.code);
+  // Keep each submission until the project read catches up, even across lost replies.
+  const submitted = useRef(
+    base && recovery?.submitted !== undefined ? { token: base.token, codes: recovery.submitted } : null,
+  );
   const [dirty, setDirty] = useState(!pattern && restored !== null);
   const deleted = useRef(false);
   useBlocker({
@@ -462,7 +466,15 @@ export function ProjectPage({
       if (code !== restored) setRestored(null);
       // The untouched personal starter follows grid adjustments. Keep only actual edits.
       const owner = !pattern && base && !base.version ? { ...base, code: savedCode.current } : base;
-      setCopyState(keepDraft(owner, code, draftCode.current === code));
+      const sent = submitted.current;
+      setCopyState(
+        keepDraft(
+          owner,
+          code,
+          draftCode.current === code,
+          sent?.token === owner?.token ? sent?.codes : undefined,
+        ),
+      );
     },
     [pattern, base, restored, reviewing],
   );
@@ -557,6 +569,11 @@ export function ProjectPage({
     }
     const code = live.current;
     savingDraft.current = true;
+    if (base && !pattern) {
+      const prior = submitted.current?.token === base.token ? submitted.current.codes : [];
+      submitted.current = { token: base.token, codes: [...prior, code] };
+      remember(code);
+    }
     try {
       const r = await addVersion.mutateAsync({
         params: { id },

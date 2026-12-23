@@ -2,6 +2,43 @@ import { expect, test } from "@playwright/test";
 import { rms, typeAtEnd } from "../../studio/e2e/helpers.ts";
 import { stack } from "./playwright.config.ts";
 
+test("the sixth bar of a slowed alternation survives a Toolbox check, Studio save and reload", async ({
+  page,
+}) => {
+  await page.routeWebSocket(/.*/, () => {});
+  const seed = await page.request.post(`${stack.apiURL}/api/dev/seed`, {
+    headers: { origin: stack.baseURL, "x-oak": "1" },
+    data: { point: "after X2 (U12.L02 next)" },
+  });
+  expect(seed.status()).toBe(200);
+  await page.goto("/toolbox/tb.s");
+  const example = page.getByTestId("tool-example");
+  await example.getByRole("button", { name: "Try from memory" }).click();
+  const line = 'drums: s("<bd sd hh>").slow(2)';
+  await typeAtEnd(page, line);
+  const bench = page.getByTestId("workbench");
+  await expect(bench).toHaveAttribute("data-piece-bars", "6");
+  const play = example.getByTestId("play-toggle");
+  await play.click();
+  await expect(bench).toHaveAttribute("data-playing", "1");
+  await play.click();
+  await example.getByText("Check a bar by ear").click();
+  const check = example.getByLabel("Bar to check");
+  await expect(check.locator("option")).toHaveCount(6);
+  await check.selectOption("5");
+  await expect(example.getByRole("button", { name: /1\s*hh$/ })).toBeVisible();
+  await check.selectOption("6");
+  await expect(example.getByText(/No new attacks here/)).toBeVisible();
+  const post = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/sketches"));
+  await example.getByTestId("open-in-studio").click();
+  expect((await post).postDataJSON().analysis?.bars).toBe(6);
+  await expect(page).toHaveURL(/\/studio\/sk/);
+  await expect(bench).toHaveAttribute("data-piece-bars", "6");
+  await page.reload();
+  await expect(page.locator(".cm-content")).toContainText(line, { timeout: 60_000 });
+  await expect(bench).toHaveAttribute("data-piece-bars", "6");
+});
+
 test("write a pattern by ear and keep the selected version in Studio", async ({ page }) => {
   await page.routeWebSocket(/.*/, () => {});
   const errors: string[] = [];

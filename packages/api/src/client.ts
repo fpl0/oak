@@ -11,6 +11,7 @@ import {
   type EndpointOutput,
   HEADERS,
   type JsonEndpointName,
+  PREFERENCE_WRITES,
   type SseEndpointName,
 } from "./contract.ts";
 import { ApiErrorBodySchema, type ConfirmAction, type ConfirmNonce } from "./dto.ts";
@@ -69,6 +70,8 @@ export interface OakClientOptions {
 /** The part of `fetch` the client uses, so a test can pass a plain function. */
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export interface CallOptions {
+  /** Snapshot taken when a preference edit joins a queue. */
+  courseRevision?: string;
   signal?: AbortSignal;
   /** A nonce from `confirm()`, for a destructive endpoint. */
   confirmNonce?: string;
@@ -101,6 +104,7 @@ export interface StreamOptions {
 export type TutorTerminalEvent = TutorEventOf<"done"> | TutorEventOf<"error">;
 
 export interface OakClient {
+  readonly courseRevision?: string;
   /** Calls a JSON or binary endpoint. Throws `OakApiError`. */
   call<N extends JsonEndpointName>(name: N, ...args: CallArgs<N>): Promise<EndpointOutput<N>>;
   /** The URL of an endpoint, for `<audio src>` and downloads. */
@@ -159,6 +163,7 @@ function tutorError(kind: TutorErrorKind, retryAfterSec?: number): TutorEventOf<
 }
 
 export function createClient(options: OakClientOptions = {}): OakClient {
+  let courseRevision: string | undefined;
   const baseUrl = options.baseUrl ?? "";
   const doFetch: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
 
@@ -231,6 +236,10 @@ export function createClient(options: OakClientOptions = {}): OakClient {
 
   async function call(name: EndpointName, input: LooseInput = {}, opts: CallOptions = {}): Promise<unknown> {
     const { def, url, init } = prepare(name, input);
+    const atStart = courseRevision;
+    const revision = opts.courseRevision ?? atStart;
+    if (revision && PREFERENCE_WRITES.has(name))
+      (init.headers as Record<string, string>)[HEADERS.courseRevision] = revision;
     if (def.res === "sse") throw new OakApiError(name, 0, "bad_request", `${name} is a stream: use stream()`);
     if (def.confirm) {
       if (!opts.confirmNonce)
@@ -270,6 +279,10 @@ export function createClient(options: OakClientOptions = {}): OakClient {
         `${name}: the response does not match the contract`,
         issuesOf(parsed.error),
       );
+    // A delayed or cancelled read from before a restore must never roll back
+    // a newer revision already observed by this tab.
+    if (def.method === "GET" && !opts.signal?.aborted && atStart === courseRevision)
+      courseRevision = res.headers.get(HEADERS.courseRevision) ?? courseRevision;
     return parsed.data;
   }
 
@@ -336,6 +349,9 @@ export function createClient(options: OakClientOptions = {}): OakClient {
   }
 
   const client = {
+    get courseRevision() {
+      return courseRevision;
+    },
     call: (name: EndpointName, input?: LooseInput, opts?: CallOptions) => call(name, input, opts),
     url: (name: EndpointName, input?: LooseInput) => prepare(name, input ?? {}).url,
     confirm: (action: ConfirmAction, target: string, opts?: CallOptions) =>

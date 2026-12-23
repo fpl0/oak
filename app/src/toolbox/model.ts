@@ -6,10 +6,16 @@ import {
   type KeySpec,
   type LintResult,
   type MeterId,
+  ONE,
+  R,
+  type Rat,
+  rat,
   SCALE_MODES,
   type ToolEntry,
   type UnlockableId,
 } from "@oak/content-kit";
+import { type AnyNode, parse } from "acorn";
+import { miniAlternationBars } from "../lib/alternation.ts";
 import { shownConcept, shownToolLabel, shownToolMeaning } from "./label.ts";
 
 /** Kind order on the page: code first, then what it plays, then the app's own features. */
@@ -249,82 +255,90 @@ export function demoMeter(code: string): MeterId {
 }
 
 /**
- * The longest written alternation (one entry per bar, `x!n` counting n) or phrase transformation.
- * This is a listening window for short examples, limited to 2–8 bars. Longer forms supply their own span.
+ * Listen through the longest written phrase, within the Toolbox's 2–8 bar window.
+ * Read each pattern separately. Slowing a three-bar line doubles its span at
+ * .slow(2), but a slowed gain curve or a second track leaves that line alone.
  */
 export function demoBars(code: string): number {
-  let most = 1;
-  // A phrase answer in bar four and the end of a four-bar swell need to be audible too.
-  for (const m of code.matchAll(/\.(?:(?:firstOf|lastOf)\(\s*(\d+)\s*,|slow\(\s*(\d+)\s*\))/g)) {
-    most = Math.max(most, Number(m[1] ?? m[2]));
+  const phrases = new Map<string, Rat>();
+  const counts = new Map<string, number>();
+  function writtenCount(node: AnyNode | null | undefined): number {
+    if (node?.type === "Identifier") return counts.get(node.name) ?? 0;
+    const n = node?.type === "Literal" ? node.value : undefined;
+    return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : 0;
   }
-  // `arrange([n, pat], ...)` sums each top-level entry's bar count.
-  for (const m of code.matchAll(/\barrange\s*\(/g)) {
-    let paren = 1;
-    let bracket = 0;
-    let entryStart = -1;
-    let sum = 0;
-    for (let i = (m.index ?? 0) + m[0].length; i < code.length && paren > 0; i++) {
-      const c = code[i];
-      if (c === '"' || c === "'" || c === "`") {
-        for (i++; i < code.length && code[i] !== c; i++) if (code[i] === "\\") i++;
-        continue;
-      }
-      if (c === "(") paren++;
-      else if (c === ")") paren--;
-      else if (c === "[") {
-        if (paren === 1 && bracket === 0) entryStart = i + 1;
-        bracket++;
-      } else if (c === "]") {
-        bracket--;
-        if (paren === 1 && bracket === 0 && entryStart >= 0) {
-          const head = /^\s*(\d+)\s*,/.exec(code.slice(entryStart, i));
-          if (head) sum += Number(head[1]);
-          entryStart = -1;
+
+  // A reduced period n/d returns to a bar line after n bars. Keep the
+  // denominator until all speed changes have been applied to that phrase.
+  function longest(a: Rat, b: Rat): Rat {
+    return a[0] >= b[0] ? a : b;
+  }
+  function span(node: AnyNode): Rat {
+    switch (node.type) {
+      case "Identifier":
+        return phrases.get(node.name) ?? ONE;
+      case "Literal":
+        // Strudel reads double quotes and backticks as mini notation.
+        return code[node.start] === '"' && typeof node.value === "string"
+          ? rat(miniAlternationBars(node.value))
+          : ONE;
+      case "TemplateLiteral":
+        return rat(miniAlternationBars(code.slice(node.start + 1, node.end - 1)));
+      case "ArrayExpression":
+        return node.elements.reduce<Rat>((bars, item) => (item ? longest(bars, span(item)) : bars), ONE);
+      case "SpreadElement":
+        return span(node.argument);
+      case "CallExpression": {
+        const fn = node.callee;
+        const args = node.arguments;
+        if (fn.type === "Identifier" && fn.name === "arrange") {
+          const total = args.reduce(
+            (sum, arg) => sum + (arg.type === "ArrayExpression" ? writtenCount(arg.elements[0]) : 0),
+            0,
+          );
+          if (total) return rat(total);
         }
+        let bars = ONE;
+        if (fn.type === "MemberExpression") {
+          bars = span(fn.object);
+          if (!fn.computed && fn.property.type === "Identifier") {
+            const name = fn.property.name;
+            const count = writtenCount(args[0]);
+            if (name === "slow" && count) return R.mul(bars, rat(count));
+            if (name === "fast" && count) return R.div(bars, rat(count));
+            if (name === "firstOf" || name === "lastOf") bars = longest(bars, rat(count));
+          }
+        }
+        for (const arg of args) bars = longest(bars, span(arg));
+        return bars;
       }
+      case "ArrowFunctionExpression":
+        return span(node.body);
+      case "LabeledStatement":
+        return span(node.body);
+      case "ExpressionStatement":
+        return span(node.expression);
+      case "VariableDeclaration":
+        for (const { id, init } of node.declarations) {
+          if (id.type !== "Identifier" || !init) continue;
+          const count = node.kind === "const" && writtenCount(init);
+          if (count) counts.set(id.name, count);
+          else phrases.set(id.name, span(init));
+        }
+        return ONE;
+      default:
+        return ONE;
     }
-    most = Math.max(most, sum);
   }
-  for (const m of code.matchAll(/"([^"]*)"/g)) {
-    const text = m[1] as string;
-    let depth = 0;
-    let angle = -1;
-    let count = 0;
-    let token = "";
-    const flush = () => {
-      if (token.trim()) {
-        const rep = /!(\d+)$/.exec(token.trim());
-        count += rep ? Number(rep[1]) : 1;
-      }
-      token = "";
-    };
-    for (const ch of text) {
-      if (ch === "<" || ch === "[" || ch === "{" || ch === "(") {
-        if (ch === "<" && angle < 0) {
-          angle = depth;
-          count = 0;
-        }
-        depth++;
-        if (angle >= 0 && depth - 1 > angle) token += ch;
-        continue;
-      }
-      if (ch === ">" || ch === "]" || ch === "}" || ch === ")") {
-        depth--;
-        if (ch === ">" && depth === angle) {
-          flush();
-          most = Math.max(most, count);
-          angle = -1;
-          continue;
-        }
-        if (angle >= 0) token += ch;
-        continue;
-      }
-      if (angle >= 0 && depth === angle + 1 && /\s/.test(ch)) flush();
-      else if (angle >= 0) token += ch;
-    }
+
+  try {
+    let bars = 2;
+    for (const line of parse(code, { ecmaVersion: "latest" }).body) bars = Math.max(bars, span(line)[0]);
+    return Math.min(8, bars);
+  } catch {
+    // A partially typed expression can still have an open string or bracket.
+    return 2;
   }
-  return Math.max(2, Math.min(8, most));
 }
 
 /** The demo's own key from its first `.scale("D4:major")`, for degree labels. */

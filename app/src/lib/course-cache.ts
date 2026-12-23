@@ -4,7 +4,7 @@
 // Keep this module leaf-light (imported by queries.ts at boot): clear prefixed storage keys directly instead of
 // statically importing feature modules that drag in @oak/grader or @oak/pitch.
 import { forgetReviewCache } from "../drills/review-storage.ts";
-import { PREFS_KEY } from "../ui/theme/prefs.ts";
+import { DEFAULT_PREFS, PREFS_KEY, usePrefs } from "../ui/theme/prefs.ts";
 
 const FOLLOW_KEY = "oak.listen.melody.v1";
 const LOCAL_KEY = "oak.onboarding.v1";
@@ -14,6 +14,8 @@ const MAKE_PAIR_PREFIX = "oak.lesson.pair.";
 const WRITTEN_LINE_PREFIX = "oak.listening.write.";
 const PATTERN_DRAFT_PREFIX = "oak.transcribe.draft.";
 const READINGS_PREFIX = "oak.transcribe.readings.";
+
+export type CourseChange = "data.restart" | "data.reset" | "backup.import";
 
 type StorageHost = Pick<Window, "localStorage" | "sessionStorage">;
 
@@ -79,10 +81,11 @@ export function isCourseCacheKey(key: string, keepMusic = false): boolean {
 
 /** An older draft or a half-finished onboarding run must not take precedence over a fresh server. */
 export function forgetCourseCache(
-  keepMusic = false,
+  change: CourseChange,
   host: StorageHost = globalThis,
   scope: "all" | "tab" = "all",
 ): void {
+  const keepMusic = change === "data.restart";
   forgetReviewCache(host, scope);
   clearMatching(
     host,
@@ -103,7 +106,14 @@ export function forgetCourseCache(
   if (scope === "tab") return;
   // A successful restart changes the profile's start date. Adopt that new
   // date on the next bootstrap instead of treating it as a different learner.
-  clearMatching(host, "localStorage", (key) => key === PROFILE_EPOCH_KEY || isCourseCacheKey(key, keepMusic));
+  // Appearance and accessibility are local to this device, outside a backup.
+  clearMatching(host, "localStorage", (key) => {
+    if (key === PREFS_KEY && change === "backup.import") return false;
+    return key === PROFILE_EPOCH_KEY || isCourseCacheKey(key, keepMusic);
+  });
+  // Only other windows receive storage events when this one erases the key.
+  if (change === "data.reset" && host === globalThis)
+    usePrefs.setState({ ...DEFAULT_PREFS, localOnly: false });
 }
 
 /**
@@ -117,7 +127,7 @@ export function syncProfileEpoch(epoch: string | null | undefined, host: Storage
     const ls = host.localStorage;
     const prev = ls.getItem(PROFILE_EPOCH_KEY);
     if (prev === epoch) return false;
-    if (prev !== null) forgetCourseCache(false, host);
+    if (prev !== null) forgetCourseCache("data.reset", host);
     ls.setItem(PROFILE_EPOCH_KEY, epoch);
     return prev !== null;
   } catch {

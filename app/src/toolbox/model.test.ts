@@ -196,6 +196,34 @@ describe("demos", () => {
 });
 
 describe("demoBars", () => {
+  test("slow stretches the pattern it is called on, including named phrases and repeated entries", () => {
+    expect(demoBars('drums: s("<bd sd hh>").slow(2)')).toBe(6);
+    expect(demoBars("drums: s(`<bd sd hh>`).slow(2)")).toBe(6);
+    expect(demoBars("drums: s('<bd sd hh>').slow(2)")).toBe(2);
+    expect(demoBars('const motif = note("<c4!2 d4>")\nmel: motif.s("piano")\n  .slow(2)')).toBe(6);
+    expect(demoBars('drums: s("<bd sd>").slow(2).slow(2)')).toBe(8);
+    expect(demoBars('drums: s("<bd sd hh>").slow(4)')).toBe(8);
+    expect(demoBars("drums: arrange([2, kick], [1, fill]).slow(2)")).toBe(6);
+  });
+
+  test("speed changes combine before choosing a whole-bar loop, including through constants", () => {
+    expect(demoBars('drums: s("<bd sd hh>").slow(2).fast(2)')).toBe(3);
+    expect(demoBars('drums: s("<bd sd hh>").fast(2).slow(2)')).toBe(3);
+    expect(demoBars('drums: s("<bd sd hh>").fast(2)')).toBe(3);
+    expect(demoBars('drums: s("<bd sd hh cp>").fast(2)')).toBe(2);
+    expect(demoBars('const k = 2\nconst motif = s("<bd sd hh>").fast(k)\ndrums: motif.slow(4)')).toBe(6);
+    expect(demoBars('const k = 2\nconst parts = [s("<bd sd hh>")]\ndrums: stack(parts).slow(k)')).toBe(6);
+  });
+
+  test("a separate track, an inner gain curve or a comment does not stretch an alternation", () => {
+    expect(demoBars('drums: s("<bd sd hh>")\nclap: s("cp").slow(2)')).toBe(3);
+    expect(demoBars('drums: s("<bd sd hh>").gain(sine.slow(2))')).toBe(3);
+    expect(demoBars('drums: s("bd").slow(2).gain("<.2 .4 .8>")')).toBe(3);
+    expect(demoBars('drums: s("bd").gain("<.2 .4 .8>").slow(2)')).toBe(6);
+    expect(demoBars('drums: s("<bd sd hh>") // .slow(8)')).toBe(3);
+    expect(demoBars('drums: s("<bd sd hh>").slow(')).toBe(2);
+  });
+
   test("the longest alternation or arrange() span, between 2 and 8 bars", () => {
     expect(demoBars('chords: n("<[0,2,4] [5,7,9] [3,5,7] [4,6,8]>").scale("C3:major")')).toBe(4);
     expect(demoBars('chords: chord("<C Am F G>").voicing()')).toBe(4);

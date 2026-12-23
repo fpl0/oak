@@ -4,7 +4,8 @@
 // writes the profile instead, which has always carried `quiet` and the tolerance, so the switch never dead-ends.
 // Lessons, drills and the mic chip can use it as is: `useVoice().quiet.quiet` is the one answer to "may I ask
 // for the mic?".
-import type { Profile, VoiceLadderSet, VoiceState } from "@oak/api";
+import { OakApiError, type Profile, type VoiceLadderSet, type VoiceState } from "@oak/api";
+import { api } from "../lib/api.ts";
 import { useProfile, useVoiceLadder, useVoiceQuiet, useVoiceState } from "../lib/queries.ts";
 import { useUpdateProfile } from "../lib/settings.ts";
 import { toast } from "../ui/kit/Toast.tsx";
@@ -45,12 +46,20 @@ export function useVoice(): Voice {
   const p = profile ?? NO_PROFILE;
   const settled = voiceQ.isSuccess || voiceQ.isError;
 
+  // An old voice write must never get a second chance via the restored profile.
+  function canFallback(error: unknown, revision: string | undefined) {
+    if (revision !== api().courseRevision || (error instanceof OakApiError && error.code === "conflict"))
+      return false;
+    return isNotBuilt(error) || (!server && voiceQ.isError);
+  }
+
   async function setQuiet(quiet: boolean, scope: "today" | "always") {
+    const revision = api().courseRevision;
     try {
       await quietM.mutateAsync({ body: { quiet, scope } });
-      announceQuiet(quiet);
+      if (revision === api().courseRevision) announceQuiet(quiet);
     } catch (e) {
-      if (isNotBuilt(e) || (!server && voiceQ.isError)) {
+      if (canFallback(e, revision)) {
         // The profile keeps Quiet mode until it is switched off ("today" cannot lapse on its own there).
         profileUpdate.set({ quiet });
         return;
@@ -60,10 +69,11 @@ export function useVoice(): Voice {
   }
 
   async function setLadder(body: VoiceLadderSet) {
+    const revision = api().courseRevision;
     try {
       await ladderM.mutateAsync({ body });
     } catch (e) {
-      if (isNotBuilt(e) || (!server && voiceQ.isError)) {
+      if (canFallback(e, revision)) {
         if (body.mode === "auto") profileUpdate.set({ singTolMode: "auto" });
         else if (body.mode === "fixed" && body.cents !== undefined)
           profileUpdate.set({ singTolMode: "fixed", singToleranceCents: body.cents });

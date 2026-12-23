@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { contract, ENDPOINT_NAMES, type EndpointDef, type EndpointName } from "@oak/api";
+import { contract, ENDPOINT_NAMES, type EndpointDef, type EndpointName, HEADERS } from "@oak/api";
 import { latestVersion } from "../db/migrate.ts";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
 
@@ -57,6 +57,45 @@ describe("meta", () => {
     expect(r.body.settings.theme).toBe("paper");
     expect(r.body.profile.targetMinutes).toBe(20);
     expect(r.body.openSession).toBeNull();
+  });
+
+  test("only a committed replacement retires outstanding preference writes, even for the same backup", async () => {
+    const { backup } = h.server.deps.services;
+    const revision = async () => {
+      const current = (await h.req("GET", "/api/bootstrap")).headers.get(HEADERS.courseRevision);
+      if (!current) throw new Error("Missing course revision");
+      return current;
+    };
+    const initial = await revision();
+    const { bytes } = backup.export(false);
+    expect(() => backup.import(bytes.slice(0, 5))).toThrow();
+    expect(await revision()).toBe(initial);
+    const font = (rev: string) =>
+      h.req("PUT", "/api/settings/editorFontSize", { value: 20 }, { [HEADERS.courseRevision]: rev });
+    expect((await font(initial)).status).toBe(200);
+    backup.import(bytes);
+    const restored = await revision();
+    expect(restored).not.toBe(initial);
+    const old = { [HEADERS.courseRevision]: initial };
+    expect((await font(initial)).status).toBe(409);
+    expect((await h.req("PUT", "/api/profile", { quiet: true }, old)).status).toBe(409);
+    expect((await h.req("PUT", "/api/voice/quiet", { quiet: true, scope: "always" }, old)).status).toBe(409);
+    expect((await h.req("PUT", "/api/voice/ladder", { mode: "fixed", cents: 35 }, old)).status).toBe(409);
+    const calibration = { kind: "tap-latency", result: {}, patch: { tapLatencyMs: 32 } };
+    expect((await h.req("POST", "/api/profile/calibration", calibration, old)).status).toBe(409);
+    expect(h.server.deps.repos.profile.calibrations()).toHaveLength(0);
+    expect(h.server.deps.repos.settings.all().editorFontSize).toBe(15);
+    expect((await font(restored)).status).toBe(200);
+    backup.import(bytes);
+    expect((await font(restored)).status).toBe(409);
+    expect(h.server.deps.repos.settings.all().editorFontSize).toBe(15);
+    const second = await revision();
+    backup.restartCourse();
+    expect((await font(second)).status).toBe(409);
+    const restarted = await revision();
+    backup.reset();
+    expect((await font(restarted)).status).toBe(409);
+    expect((await font(await revision())).status).toBe(200);
   });
 
   test("settings.put validates the value against its key", async () => {

@@ -1217,7 +1217,20 @@ export type ConfirmEndpointName = {
 }[EndpointName];
 
 /** Header names of contracts §11. */
-export const HEADERS = { oak: "X-Oak", confirm: "X-Oak-Confirm" } as const;
+export const HEADERS = {
+  oak: "X-Oak",
+  confirm: "X-Oak-Confirm",
+  courseRevision: "X-Oak-Course-Revision",
+} as const;
+
+/** Writes to settings restored by a backup or replaced by a reset. */
+export const PREFERENCE_WRITES: ReadonlySet<EndpointName> = new Set<EndpointName>([
+  "settings.put",
+  "profile.put",
+  "profile.calibration",
+  "voice.quiet",
+  "voice.ladder",
+]);
 export const API_PREFIX = "/api";
 /** The server binds 127.0.0.1:8787 only; in dev Vite on 5173 proxies /api and /sounds to it. */
 export const PORTS = { api: 8787, vite: 5173 } as const;

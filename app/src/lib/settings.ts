@@ -3,7 +3,7 @@ import type { ProfilePatch, SettingKey, Settings } from "@oak/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { toast } from "../ui/kit/Toast.tsx";
-import { forgetCourseCache, syncProfileEpoch } from "./course-cache.ts";
+import { type CourseChange, forgetCourseCache, syncProfileEpoch } from "./course-cache.ts";
 import { useBootstrap, useProfileUpdate, useSettingsPut } from "./queries.ts";
 
 let updates: BroadcastChannel | null = null;
@@ -28,9 +28,14 @@ export function setClickVolume(v: number): void {
   clickVolume = clampVolume(v);
 }
 
-export type CourseChange = "data.restart" | "data.reset" | "backup.import";
+export type { CourseChange };
+
+// Retire optimistic slider and switch values immediately in each open window,
+// even while a request from the old course is still waiting for a reply.
+const discardEdits = new Set<() => void>();
 
 export function announceCourseChange(kind: CourseChange) {
+  for (const discard of discardEdits) discard();
   updates?.postMessage(kind);
 }
 
@@ -70,7 +75,8 @@ export function usePreferenceSync(leaveCourse: () => void) {
     channel.onmessage = ({ data }) => {
       if (data === "data.restart" || data === "data.reset" || data === "backup.import") {
         leaveCourse();
-        forgetCourseCache(data === "data.restart", globalThis, "tab");
+        for (const discard of discardEdits) discard();
+        forgetCourseCache(data, globalThis, "tab");
         qc.removeQueries({ queryKey: ["settings"] });
         void qc.resetQueries({ queryKey: ["api"] });
         return;
@@ -93,6 +99,13 @@ export function usePreferenceSync(leaveCourse: () => void) {
 // pending notification loses key repeats. Keep each queued choice until its own save/refetch settles.
 function usePendingEdits<T extends object>() {
   const [edits, setEdits] = useState<Partial<T>[]>([]);
+  useEffect(() => {
+    const discard = () => setEdits([]);
+    discardEdits.add(discard);
+    return () => {
+      discardEdits.delete(discard);
+    };
+  }, []);
   return {
     values: Object.assign({}, ...edits) as Partial<T>,
     stage(patch: Partial<T>) {

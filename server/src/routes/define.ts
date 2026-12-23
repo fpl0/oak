@@ -8,11 +8,12 @@ import {
   type EndpointOutput,
   type HandlerInput,
   HEADERS,
+  PREFERENCE_WRITES,
 } from "@oak/api";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import type { ConfirmStore } from "../confirm.ts";
-import { ApiError, type ApiIssue, badRequest, errorResponse } from "../errors.ts";
+import { ApiError, type ApiIssue, badRequest, conflict, errorResponse } from "../errors.ts";
 import { MAX_AUDIO_BYTES, MAX_PEAKS_BYTES } from "../services/audio-store.ts";
 
 type Def<N extends EndpointName> = (typeof contract)[N];
@@ -101,7 +102,12 @@ function issuesOf(error: z.ZodError, prefix: string): ApiIssue[] {
 
 export function createMounter(
   app: Hono,
-  deps: { confirm: ConfirmStore; validateResponses: boolean; log?: (msg: string) => void },
+  deps: {
+    confirm: ConfirmStore;
+    courseRevision?: () => string;
+    validateResponses: boolean;
+    log?: (msg: string) => void;
+  },
 ): Mounter {
   return <N extends EndpointName>(name: N, handler: RouteHandler<N>, opts: MountOptions<N> = {}) => {
     const def = contract[name] as Def<N> & {
@@ -158,6 +164,15 @@ export function createMounter(
         if (!deps.confirm.consume(c.req.header(HEADERS.confirm), def.confirm, target))
           return errorResponse(
             new ApiError("confirm_required", `confirm this action first (${def.confirm})`),
+          );
+      }
+      // Check after the body has arrived, just before the synchronous write.
+      // Older clients without a revision can still use the API.
+      if (PREFERENCE_WRITES.has(name) && deps.courseRevision) {
+        const revision = c.req.header(HEADERS.courseRevision);
+        if (revision !== undefined && revision !== deps.courseRevision())
+          return errorResponse(
+            conflict("The course was replaced. Review the restored settings before editing again."),
           );
       }
       const out = await handler(input as RouteInput<N>, c);

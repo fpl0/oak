@@ -2736,7 +2736,10 @@ const newGoalSketch = z
     bpm: z.number().int().min(40).max(240),
   })
   .optional();
-export const GoalCreateRequestSchema = GoalCreateSchema.safeExtend({ newSketch: newGoalSketch }).refine(
+export const GoalCreateRequestSchema = GoalCreateSchema.safeExtend({
+  newSketch: newGoalSketch,
+  idempotencyKey: IdempotencyKeySchema.optional(),
+}).refine(
   (g) => !g.newSketch || (g.kind === "project" && !g.source && !g.sketchId),
   "A new sketch needs a custom project with no other sketch selected.",
 );

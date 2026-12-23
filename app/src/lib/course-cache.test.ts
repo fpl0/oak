@@ -28,6 +28,20 @@ function makeHost() {
 }
 
 describe("forgetCourseCache", () => {
+  test("restore keeps this device’s accessibility choices while removing old drafts", () => {
+    const host = makeHost();
+    const { localStorage: ls, sessionStorage: ss } = host;
+    syncProfileEpoch("old", host);
+    ls.setItem("oak.ui.v1", '{"contrast":true,"motion":"off"}');
+    ls.setItem("oak.studio.draft.sk_home", "unplayed");
+    ss.setItem("oak.transcribe.draft.tr_home", "phrase");
+    forgetCourseCache("backup.import", host);
+    syncProfileEpoch("restored", host);
+    expect(ls.getItem("oak.ui.v1")).toBe('{"contrast":true,"motion":"off"}');
+    expect(ls.getItem("oak.studio.draft.sk_home")).toBeNull();
+    expect(ss.getItem("oak.transcribe.draft.tr_home")).toBeNull();
+  });
+
   test("a course restart adopts the new start date without a second full clear", () => {
     const host = makeHost();
     const { localStorage: ls, sessionStorage: ss } = host;
@@ -36,7 +50,7 @@ describe("forgetCourseCache", () => {
     ss.setItem("oak.transcribe.draft.tr_home", "phrase");
     ss.setItem("oak.capture.pending", "hummed");
     ss.setItem("oak.lesson.pair.U01.L02", "pair");
-    forgetCourseCache(true, host);
+    forgetCourseCache("data.restart", host);
     syncProfileEpoch("new", host);
     expect(ls.getItem("oak.studio.draft.sk_home")).toBe("unplayed");
     expect(ss.getItem("oak.transcribe.draft.tr_home")).toBe("phrase");
@@ -56,10 +70,10 @@ describe("forgetCourseCache", () => {
     ls.setItem("oak.facts.sittings", "new review");
     ss.setItem("oak.facts.sittings", "old review");
     ss.setItem("oak.capture.pending", "old recording");
-    forgetCourseCache(true, host, "tab");
+    forgetCourseCache("data.restart", host, "tab");
     expect(ss.getItem("oak.facts.sittings")).toBeNull();
     expect(ss.getItem("oak.capture.pending")).toBe("old recording");
-    forgetCourseCache(false, host, "tab");
+    forgetCourseCache("data.reset", host, "tab");
     expect(ss.getItem("oak.capture.pending")).toBeNull();
     expect(ls.getItem("oak.facts.sittings")).toBe("new review");
     expect(ls.getItem("oak.studio.draft.sk_home")).toBe("new recording");
@@ -86,7 +100,7 @@ describe("forgetCourseCache", () => {
     ls.setItem("oak.unrelated.pref", "keep");
     ss.setItem("oak.facts.round.v1", "old");
 
-    forgetCourseCache(false, host);
+    forgetCourseCache("data.reset", host);
 
     for (const k of [
       "oak.drills.done.v1",
@@ -126,7 +140,7 @@ describe("forgetCourseCache", () => {
     ls.setItem("oak.studio.draft.sk_1", "s('bd')");
     ls.setItem("oak.ui.v1", '{"theme":"bark"}');
 
-    forgetCourseCache(true, host);
+    forgetCourseCache("data.restart", host);
 
     for (const k of [
       "oak.transcribe.item.tr_1",

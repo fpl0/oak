@@ -74,6 +74,25 @@ describe("personal goals", () => {
   const newSketch = { title: "Canal turn", meter: "6/8", bpm: 72 } as const;
   const custom = { ...project, source: null, newSketch };
 
+  test("replaying a goal creation keeps one sketch and leaves a later pin alone", async () => {
+    const request = { ...custom, idempotencyKey: "canal_turn_1" };
+    const [first, replay] = await Promise.all([create(request), create(request)]);
+    expect(replay).toEqual(first);
+    expect(first).not.toHaveProperty("idempotencyKey");
+    expect(await list()).toEqual([first]);
+    expect(h.server.deps.repos.sketches.list()).toHaveLength(1);
+    const edited = { ...request, newSketch: { ...newSketch, bpm: 88 } };
+    expect((await h.req("POST", "/api/goals", edited)).status).toBe(409);
+
+    const anotherRequest = { ...request, idempotencyKey: "canal_turn_2" };
+    const second = await create(anotherRequest);
+    expect(second.id).not.toBe(first.id);
+    expect(second.sketchId).not.toBe(first.sketchId);
+    expect(await create(request)).toEqual(first);
+    expect(await list()).toEqual([second, { ...first, pinned: false, revision: 2 }]);
+    expect(h.server.deps.repos.sketches.list()).toHaveLength(2);
+  });
+
   test("recording links survive backup and removal never drops a composition or ticks a step", async () => {
     const up = await h.json<{ id: string }>("POST", "/api/audio?name=opening.wav", makeWav(8000, 0.1, 220), {
       "content-type": "audio/wav",
@@ -209,7 +228,7 @@ describe("personal goals", () => {
     db.exec(`CREATE TEMP TRIGGER fail_after_sketch BEFORE INSERT ON goals
       WHEN EXISTS (SELECT 1 FROM sketch_versions WHERE sketch_id = NEW.sketch_id)
       BEGIN SELECT RAISE(ABORT, 'goal insert failed'); END;`);
-    expect(() => h.server.deps.services.goals.create(custom)).toThrow("goal insert failed");
+    await expect(h.server.deps.services.goals.create(custom)).rejects.toThrow("goal insert failed");
     expect(sketches.list()).toEqual([]);
     expect(db.query("SELECT COUNT(*) AS n FROM sketch_versions").get()).toEqual({ n: 0 });
     expect(await list()).toEqual([old]);

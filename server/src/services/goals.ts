@@ -10,6 +10,7 @@ import { tempoLine } from "@oak/theory";
 import { tx } from "../db/index.ts";
 import type { StoredGoal } from "../db/repos/goals.ts";
 import { badRequest, conflict, notFound } from "../errors.ts";
+import { idempotent } from "../idempotency.ts";
 import { newId, type ServiceContext } from "./context.ts";
 import type { LibraryService } from "./library.ts";
 
@@ -75,7 +76,12 @@ export class GoalsService {
     return { ...fields, sketchId: sketch.id };
   }
 
-  create(request: GoalCreateRequest): Goal {
+  create({ idempotencyKey, ...request }: GoalCreateRequest): Promise<Goal> {
+    // One retry covers the whole transaction, including the optional sketch and pin.
+    return idempotent(this.ctx, "goals.create", idempotencyKey, request, () => this.#insert(request));
+  }
+
+  #insert(request: GoalCreateRequest): Goal {
     return tx(this.ctx.repos.db, () => {
       const fields = this.#linked(request);
       const now = this.ctx.clock.now().toISOString();

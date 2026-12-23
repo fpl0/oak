@@ -90,6 +90,76 @@ test("recording drafts follow a changing grid without crossing versions, import 
   expect(keepDraft(after, "setcpm(60/2)")).toBe("unchanged");
   expect(restoredDraft(base)).toBeNull();
 });
+test("a recording draft can follow only the exact pending save, never an unrelated or imported version", () => {
+  const recording = { ...project, player: "audio" as const };
+  const base = draftBase(recording, "");
+  const sent = { ...saved, version: 3, code: 'bass: note("a2")' };
+  const after = { ...recording, currentVersion: 3, versions: [saved, sent] };
+  const successor = draftBase(after, "");
+  const next = 'mel: note("c4")';
+  expect(keepDraft(base, next, true, [sent.code])).toBe("saved");
+  expect(restoredCopy(base)).toEqual({ code: next, machine: true, submitted: [sent.code] });
+  expect(restoredCopy(successor)).toEqual({ code: next, machine: true });
+  for (const versions of [
+    [saved, { ...sent, code: "other tab" }],
+    [{ ...saved, code: "different history" }, sent],
+    [saved, { ...sent, reviewBeforeRun: true as const }],
+    [{ ...saved, reviewBeforeRun: true as const }, sent],
+    [sent],
+    [saved, sent, { ...sent, version: 4 }],
+  ]) {
+    const changed = { ...after, versions, currentVersion: versions.at(-1)?.version ?? 0 };
+    expect(restoredCopy(draftBase(changed, ""))).toBeNull();
+  }
+  // Undo back to v2 during the v3 save is a new choice, even though it matches v2.
+  expect(keepDraft(base, saved.code, false, [sent.code])).toBe("saved");
+  expect(restoredDraft(successor)).toBe(saved.code);
+  expect(keepDraft(base, sent.code, true, [sent.code])).toBe("saved");
+  expect(restoredCopy(successor)).toBeNull();
+});
+test("repeated interrupted recording saves require the original parent and each committed line in order", () => {
+  const recording = { ...project, player: "audio" as const };
+  const base = draftBase(recording, "");
+  const first = { ...saved, version: 3, code: 'bass: note("a2")' };
+  const second = { ...saved, version: 4, code: 'bass: note("g2")' };
+  const next = 'mel: note("c4")';
+  const submitted = [first.code, second.code];
+  const read = (versions: TranscriptionDetail["versions"]) =>
+    restoredCopy(draftBase({ ...recording, currentVersion: versions.at(-1)?.version ?? 0, versions }, ""));
+  expect(keepDraft(base, next, false, submitted)).toBe("saved");
+  expect(restoredCopy(base)).toEqual({ code: next, machine: false, submitted });
+  expect(read([saved, first, second])).toEqual({ code: next, machine: false });
+  expect(read([saved, first])).toEqual({ code: next, machine: false, submitted: [second.code] });
+  // The earlier request failed before reaching disk.
+  expect(read([saved, { ...second, version: 3 }])).toEqual({ code: next, machine: false });
+  for (const versions of [
+    [{ ...saved, createdAt: "different" }, first, second],
+    [saved, { ...first, code: "other tab" }, second],
+    [saved, { ...first, code: second.code }, { ...second, code: first.code }],
+    [saved, { ...first, reviewBeforeRun: true as const }, second],
+    [saved, { ...first, version: 2 }, second],
+    [saved, second],
+    [saved, first, { ...second, code: first.code }],
+  ]) {
+    expect(read(versions)).toBeNull();
+  }
+  // An older tab stored only one submitted string.
+  sessionStorage.setItem(
+    "oak.transcribe.draft.song",
+    JSON.stringify({ token: base?.token, code: next, submitted: first.code }),
+  );
+  expect(read([saved, first])).toEqual({ code: next, machine: false });
+  expect(read([saved, first, second])).toBeNull();
+});
+test("the first recording save can return after editing a new line, including an empty one", () => {
+  const recording = { ...project, player: "audio" as const, currentVersion: 0, versions: [] };
+  const base = draftBase(recording, "starter");
+  const sent = { ...saved, version: 1 };
+  const after = { ...recording, currentVersion: 1, versions: [sent] };
+  expect(keepDraft(base, "", false, [sent.code])).toBe("saved");
+  expect(restoredDraft(draftBase(after, "changed tempo"))).toBe("");
+  expect(restoredDraft(draftBase({ ...after, createdAt: "different lifetime" }, ""))).toBeNull();
+});
 test("storage errors cannot strand a stale draft", () => {
   const base = draftBase(project, "");
   keepDraft(base, "old");

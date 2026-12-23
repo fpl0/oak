@@ -130,6 +130,13 @@ function moveFile(from: string, to: string) {
 }
 
 export class BackupService {
+  // A restore can replay the very same profile and timestamps. Keep this
+  // marker outside the archive and advance it only on a live DB commit.
+  #revision = randomUUID();
+  get revision(): string {
+    return this.#revision;
+  }
+
   constructor(
     private readonly db: Db,
     private readonly paths: BackupPaths,
@@ -426,6 +433,7 @@ export class BackupService {
         }
         beforeCommit?.();
       }).immediate();
+      if (db === this.db) this.#revision = randomUUID();
     } finally {
       db.run("PRAGMA foreign_keys = ON");
     }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createClient, type FetchLike, OakApiError, TUTOR_ROUTE_OF } from "./client.ts";
+import { HEADERS } from "./contract.ts";
 import type { Health, Sketch } from "./dto.ts";
 import { THREAD_KINDS, type TutorEvent, type TutorTurnRequest } from "./tutor.ts";
 
@@ -58,6 +59,34 @@ describe("call", () => {
     expect(got.tutor).toBe("missing_key");
     expect(f.calls[0]).toMatchObject({ url: "/api/health", method: "GET", headers: { "X-Oak": "1" } });
     expect(f.calls[0]?.body).toBeUndefined();
+  });
+
+  test("an old read cannot rewind the revision used by new preference changes", async () => {
+    function response(revision: string) {
+      const res = json(health);
+      res.headers.set(HEADERS.courseRevision, revision);
+      return res;
+    }
+    let release!: () => void;
+    const delayed = new Promise<Response>((resolve) => {
+      release = () => resolve(response("old"));
+    });
+    const replies = [response("old"), delayed, response("new")];
+    const f = fake(() => replies.shift() ?? json({}, 409));
+    const api = createClient({ fetch: f.fetch });
+    await api.call("health");
+    const lateRead = api.call("health");
+    await api.call("health");
+    release();
+    await lateRead;
+    expect(api.courseRevision).toBe("new");
+    const edit = { body: { quiet: true } };
+    await expect(api.call("profile.put", edit, { courseRevision: "old" })).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(f.calls.at(-1)?.headers[HEADERS.courseRevision]).toBe("old");
+    await expect(api.call("profile.put", edit)).rejects.toMatchObject({ status: 409 });
+    expect(f.calls.at(-1)?.headers[HEADERS.courseRevision]).toBe("new");
   });
 
   test("fills path params, encodes JSON bodies, honours baseUrl", async () => {

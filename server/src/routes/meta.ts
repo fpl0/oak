@@ -2,6 +2,7 @@
 import {
   type CalibrationRecord,
   CONTRACTS_VERSION,
+  HEADERS,
   type Health,
   type KeyStatus,
   type Profile,
@@ -46,10 +47,12 @@ export function metaRoutes(mount: Mounter, d: AppDeps): void {
   // The desktop app only: a newer release on GitHub (asked at most once a day), else null.
   mount("app.update", () => d.updates.update());
 
-  mount("bootstrap", async () => {
+  mount("bootstrap", async (_, c) => {
+    const health = await healthOf(d);
     const day = s.streak.time.day();
+    c.header(HEADERS.courseRevision, s.backup.revision);
     return {
-      health: await healthOf(d),
+      health,
       profile: d.repos.profile.get(),
       settings: d.repos.settings.all(),
       unlocks: s.unlocks.list(),
@@ -109,7 +112,10 @@ export function metaRoutes(mount: Mounter, d: AppDeps): void {
     return { ok: true as const };
   });
 
-  mount("profile.get", () => d.repos.profile.get());
+  mount("profile.get", (_, c) => {
+    c.header(HEADERS.courseRevision, s.backup.revision);
+    return d.repos.profile.get();
+  });
 
   mount("profile.put", ({ body }) => {
     const patch = body as Partial<Profile>;
@@ -136,7 +142,10 @@ export function metaRoutes(mount: Mounter, d: AppDeps): void {
   mount("onboarding.put", ({ body }) => s.onboarding.put(body));
 
   // Wave 3 (docs/design/wave3.md §5.3): Quiet mode, the vocal range and the sing-tolerance ladder.
-  mount("voice.get", () => s.voice.state());
+  mount("voice.get", (_, c) => {
+    c.header(HEADERS.courseRevision, s.backup.revision);
+    return s.voice.state();
+  });
   mount("voice.quiet", ({ body }) => s.voice.setQuiet(body));
   mount("voice.ladder", ({ body }) => s.voice.setLadder(body));
 }

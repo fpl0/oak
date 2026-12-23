@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { errorWords } from "../lib/error-words.ts";
+import { idempotencyKey } from "../lib/idempotency.ts";
 import {
   apiKey,
   apiQuery,
@@ -75,13 +76,17 @@ export function GoalEditor({ state, close }: { state: EditorState; close: (saved
   const [message, setMessage] = useState("");
   const [current, setCurrent] = useState<Goal | null>(state.mode === "edit" ? state.draft : null);
   const [conflictGoal, setConflictGoal] = useState<Goal | null>(null);
+  // An unsuccessful edit can be undone before retrying an earlier submission.
+  // Closing this form ends the retry history, so a new goal can reuse the same details.
+  const createKeys = useRef(new Map<string, string>());
+  const [suggestions, setSuggestions] = useState(() => new Map<string, string>());
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const project = values.kind === "project";
   const { unlocked } = useUnlockedSet();
   const [blank, setBlank] = useState(state.mode === "create" && !!state.blank);
@@ -89,7 +94,12 @@ export function GoalEditor({ state, close }: { state: EditorState; close: (saved
   const [meter, setMeter] = useState<MeterId>(OAK_DEFAULTS.meter);
   const [tempo, setTempo] = useState(String(OAK_DEFAULTS.bpm));
   const creatingSketch = project && !values.source && blank;
-  const sketchTitle = name ?? templateTitle(values.title.trim(), sketches.data?.items ?? []);
+  // A refresh after a lost reply may already include our new sketch. Keep
+  // the suggested title steady so an unchanged retry sends the same data.
+  const sketchTitle =
+    name ??
+    suggestions.get(values.title.trim()) ??
+    templateTitle(values.title.trim(), sketches.data?.items ?? []);
   const busy = create.isPending || edit.isPending || remove.isPending;
   const update = (patch: Partial<GoalCreate>) => {
     set((v) => {
@@ -165,13 +175,21 @@ export function GoalEditor({ state, close }: { state: EditorState; close: (saved
       return;
     }
     try {
-      const { kind: _, ...changes } = parsed.data;
-      const saved = current
-        ? await edit.mutateAsync({
-            params: { id: current.id },
-            body: { ...changes, revision: current.revision },
-          })
-        : await create.mutateAsync({ body: parsed.data });
+      let saved: Goal;
+      if (current) {
+        const { kind: _, ...changes } = parsed.data;
+        saved = await edit.mutateAsync({
+          params: { id: current.id },
+          body: { ...changes, revision: current.revision },
+        });
+      } else {
+        const request = JSON.stringify(parsed.data);
+        const key = createKeys.current.get(request) ?? idempotencyKey();
+        createKeys.current.set(request, key);
+        if (name === null && parsed.data.newSketch && !suggestions.has(parsed.data.title))
+          setSuggestions(new Map(suggestions).set(parsed.data.title, parsed.data.newSketch.title));
+        saved = await create.mutateAsync({ body: { ...parsed.data, idempotencyKey: key } });
+      }
       toast.success(current ? "Goal updated" : "Goal created", title);
       close(saved.id);
     } catch (e) {

@@ -108,9 +108,15 @@ async function open(page: Page, id: string): Promise<void> {
   await page.routeWebSocket(/.*/, () => {});
   await page.goto(`/studio/${id}`);
   await expect(page.locator(`${WB}[data-analysis=ready]`)).toBeVisible({ timeout: 60_000 });
-  // Roll and staff are tabs when the workbench is short (1280×800): the staff is then one keypress away.
-  if (await page.locator(`${WB}.oak-layout--stacked`).count())
-    await expect(page.getByTestId("staff-view")).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
+  await showBoth(page);
+}
+
+// Studio can open on Roll alone even on a wide screen. The checks below
+// compare its notes table with the actual rendered staff.
+async function showBoth(page: Page) {
+  const both = page.getByTestId("tab-both");
+  if (await both.isVisible()) await both.click();
+  await expect(page.getByTestId("staff-view")).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
 }
 
 /** Gives the workbench (not the editor) the keyboard. */
@@ -243,6 +249,7 @@ test("after U03.L02: a C-major and a G-major pattern carry their degrees (checke
   await page.reload();
   await expect(page.locator(`${WB}[data-analysis=ready]`)).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(WB)).toHaveAttribute("data-lenses", "");
+  await showBoth(page);
   await expect.poll(() => lyrics(page)).toEqual([]);
   await page.getByTestId("lens-degrees").click();
   await expect(page.locator(WB)).toHaveAttribute("data-lenses", "degree");

@@ -14,8 +14,8 @@ import {
 import type { UnlockableId } from "@oak/content-kit";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { toast } from "../ui/kit/Toast.tsx";
-import { callApi } from "./api.ts";
-import { apiKey, useBootstrap, useCourseProgress } from "./queries.ts";
+import { api, callApi } from "./api.ts";
+import { apiKey, preferenceRevision, useBootstrap, useCourseProgress } from "./queries.ts";
 import { useUnlockedSet } from "./unlocked.ts";
 
 export type { ChordLensId, LensId, LensPrefs, LineLensId, MusicLensId, TrackLensId };
@@ -333,26 +333,47 @@ type BootstrapData = NonNullable<ReturnType<typeof useBootstrap>["data"]>;
 // land out of order on the server nor be overwritten by a bootstrap refetch mid-burst (review:surfaces found six
 // fast Shift+O/B/U/D/S/N presses leaving the switches on a state nobody chose). One save waits at most; it reads
 // the latest preference when its turn comes. Nothing is invalidated on success: the cache already holds it.
-const lensSave: { chain: Promise<void>; queued: boolean; saved: LensPrefs | null } = {
-  chain: Promise.resolve(),
-  queued: false,
-  saved: null,
-};
+interface LensSave {
+  revision: string | undefined;
+  chain: Promise<void>;
+  queued: boolean;
+  saved: LensPrefs | null;
+}
 
-function queueLensSave(qc: QueryClient, fallback: LensPrefs, hadBootstrap: boolean): void {
+let currentSave: LensSave | undefined;
+function lensQueue(): LensSave {
+  const revision = api().courseRevision;
+  if (!currentSave || currentSave.revision !== revision)
+    currentSave = { revision, chain: Promise.resolve(), queued: false, saved: null };
+  return currentSave;
+}
+
+function queueLensSave(
+  lensSave: LensSave,
+  qc: QueryClient,
+  fallback: LensPrefs,
+  hadBootstrap: boolean,
+): void {
   if (lensSave.queued) return;
   lensSave.queued = true;
   const key = apiKey("bootstrap");
   lensSave.chain = lensSave.chain.then(async () => {
     lensSave.queued = false;
+    if (lensSave.revision !== api().courseRevision) return;
     const value = qc.getQueryData<BootstrapData>(key)?.settings.lenses ?? fallback;
     try {
-      await callApi("settings.put", { params: { key: "lenses" }, body: { value } });
+      const courseRevision = lensSave.revision ?? (await preferenceRevision(qc));
+      await callApi(
+        "settings.put",
+        { params: { key: "lenses" }, body: { value } },
+        courseRevision ? { courseRevision } : undefined,
+      );
       lensSave.saved = value;
       // Before bootstrap has loaded there was nothing to update optimistically: read it back once saved, so the
       // switch shows what was just stored (Foundation risk: set() saved but showed nothing).
       if (!hadBootstrap && !lensSave.queued) await qc.invalidateQueries({ queryKey: key });
     } catch (e) {
+      if (lensSave.revision !== api().courseRevision) return;
       const data = qc.getQueryData<BootstrapData>(key);
       if (data && lensSave.saved && !lensSave.queued)
         qc.setQueryData<BootstrapData>(key, {
@@ -380,11 +401,12 @@ export function useLenses(): Lenses {
     const current = before?.settings.lenses ?? prefs;
     if (current[id] === on) return;
     const next: LensPrefs = { ...current, [id]: on };
+    const lensSave = lensQueue();
     if (before) {
       lensSave.saved ??= current;
       qc.setQueryData<BootstrapData>(key, { ...before, settings: { ...before.settings, lenses: next } });
     }
-    queueLensSave(qc, next, before !== undefined);
+    queueLensSave(lensSave, qc, next, before !== undefined);
   };
   // A toggle flips what is stored now, not what the last render saw: two presses inside one frame are two toggles
   // (review:surfaces found hammered Shift+H / Shift+R presses lost).

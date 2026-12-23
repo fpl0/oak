@@ -90,6 +90,7 @@ export function buildApp(d: AppDeps): Hono {
 
   const mount = createMounter(app, {
     confirm: d.confirm,
+    courseRevision: () => d.services.backup.revision,
     validateResponses: d.validateResponses,
     log: d.log,
   });

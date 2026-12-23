@@ -107,6 +107,37 @@ describe("writing from memory", () => {
     expect(out).toMatchObject({ bars: 4, body: { bpm: 100, code, meter: "4/4" } });
     expect(toolClip(row("tb.s"), "reference").code).not.toBe(code);
   });
+
+  test("arrays, constant factors and cancelling speed changes reach Studio with a complete phrase", async () => {
+    for (const [pattern, duration, sounds] of [
+      ['drums: stack([s("<bd sd hh cp>")])', 4, ["bd", "sd", "hh", "cp"]],
+      ['const factor = 2\ndrums: s("<bd sd hh>").slow(factor)', 6, ["bd", "sd", "hh"]],
+      ['drums: s("<bd sd hh>").slow(2).fast(2)', 3, ["bd", "sd", "hh"]],
+    ] as const) {
+      const { body, bars } = startFromTool(row("tb.s"), [], null, `setcpm(96/4)\n\n${pattern}`);
+      expect(bars, pattern).toBe(duration);
+      const { events } = await evalHeadless(body.code, bars * 2);
+      expect(
+        events.map((e) => e.s),
+        pattern,
+      ).toEqual([...sounds, ...sounds]);
+    }
+  });
+
+  test("a slowed drum pattern keeps its late entrance and its final rest on the way to Studio", async () => {
+    const code = 'setcpm(96/4)\n\ndrums: s("<bd sd hh>").slow(2)';
+    const { body, bars } = startFromTool(row("tb.s"), [], null, code);
+    expect(bars).toBe(6);
+    const { events } = await evalHeadless(body.code, bars * 2);
+    expect(events.map((e) => [e.begin, e.s])).toEqual([
+      ["0", "bd"],
+      ["2", "sd"],
+      ["4", "hh"],
+      ["6", "bd"],
+      ["8", "sd"],
+      ["10", "hh"],
+    ]);
+  });
 });
 
 describe("the actual audio shared by the Toolbox, Coda and lesson unlocks", () => {

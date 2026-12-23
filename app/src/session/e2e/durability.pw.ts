@@ -50,7 +50,10 @@ test("restarting a course keeps unfinished music across the new profile date", a
 test("erasing a disposable profile also forgets the pending capture and the microphone advice", async ({
   page,
 }) => {
+  await page.goto("/settings/appearance");
+  await page.getByRole("switch", { name: "High contrast" }).click();
   await page.goto("/settings/data");
+  await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
   await page.getByRole("button", { name: "Erase all data…" }).click();
   await page.evaluate(() => {
     sessionStorage.setItem(
@@ -66,6 +69,7 @@ test("erasing a disposable profile also forgets the pending capture and the micr
   page.once("dialog", (d) => d.accept());
   await dialog.getByRole("button", { name: "Erase all data" }).click();
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "first-run");
+  await expect(page.locator("html")).not.toHaveAttribute("data-contrast", "high");
   const remaining = await page.evaluate(() => [
     sessionStorage.getItem("oak.capture.pending"),
     localStorage.getItem("oak.capture.last"),
