@@ -33,6 +33,7 @@ export const KEEP_DAILY = 14;
 /** Tables a data reset keeps: the owner's notes and verdicts are about Oak, not the learner's progress (migration 0013). */
 export const RESET_KEEPS: readonly string[] = ["felt_notes", "proposal_marks"];
 const MANIFEST = "backup.json";
+const MAX_ENTRIES = 50_000;
 /** The only file names an archive may carry besides backup.json (export writes, import accepts). */
 const ARCHIVE_AUDIO_PATH =
   /^(audio\/[0-9a-f]{64}\.[a-z0-9]{2,5}|album\/[A-Za-z0-9_-]+\/v\d+(?:-t\d+)?\.[a-z0-9]{2,5})$/;
@@ -99,6 +100,17 @@ interface FileRef {
   /** Path inside the archive. */
   name: string;
   abs: string;
+  recording?: { label: string; bytes: number };
+}
+
+// Own recordings are named by content. A waveform shares its recording's name, not its bytes.
+function matchesAudioName(name: string, hash: string): boolean {
+  const own = /^audio\/([0-9a-f]{64})\.([a-z0-9]{2,5})$/.exec(name);
+  return own === null || own[2] === "peaks" || own[1] === hash;
+}
+
+function unavailableRecording(label: string): never {
+  throw badRequest(`“${label}” is missing or damaged. Restore the recording or export without audio.`);
 }
 interface AudioMove {
   abs: string;
@@ -167,31 +179,40 @@ export class BackupService {
         return null;
       }
     };
-    const audio = this.db.query("SELECT stored_path, peaks_path FROM audio_files ORDER BY id").all() as {
+    const audio = this.db
+      .query("SELECT stored_path, peaks_path, original_name, bytes FROM audio_files ORDER BY id")
+      .all() as {
       stored_path: string;
       peaks_path: string | null;
+      original_name: string;
+      bytes: number;
     }[];
     for (const a of audio) {
-      for (const p of [a.stored_path, a.peaks_path]) {
-        if (p === null) continue;
-        const abs = resolve(p);
-        if (abs !== null) out.push({ name: p, abs });
+      const abs = resolve(a.stored_path);
+      if (abs !== null)
+        out.push({ name: a.stored_path, abs, recording: { label: a.original_name, bytes: a.bytes } });
+      if (a.peaks_path !== null) {
+        const peaks = resolve(a.peaks_path);
+        if (peaks !== null) out.push({ name: a.peaks_path, abs: peaks });
       }
     }
     // Wave 6 (d20): every take of every version, not only the one that plays (nothing a learner recorded is lost
     // in a backup). A version's own `audio_path` is one of its takes; an older database has only that column.
     const album = this.db
       .query(
-        `SELECT audio_path FROM album_takes
-         UNION SELECT audio_path FROM album_track_versions WHERE audio_path IS NOT NULL
-         ORDER BY audio_path`,
+        `SELECT audio_path, MAX(bytes) AS bytes FROM (
+           SELECT audio_path, bytes FROM album_takes
+           UNION ALL SELECT audio_path, 0 FROM album_track_versions WHERE audio_path IS NOT NULL
+         ) GROUP BY audio_path ORDER BY audio_path`,
       )
       .all() as {
       audio_path: string;
+      bytes: number;
     }[];
     for (const a of album) {
       const abs = resolve(a.audio_path);
-      if (abs !== null) out.push({ name: a.audio_path, abs });
+      if (abs !== null)
+        out.push({ name: a.audio_path, abs, recording: { label: a.audio_path, bytes: a.bytes } });
     }
     return out;
   }
@@ -257,13 +278,38 @@ export class BackupService {
   }
 
   export(withAudio: boolean): { bytes: Uint8Array; filename: string } {
-    const files = [...(withAudio ? this.#files() : []), ...this.#walkthroughFiles()];
+    const files = [...(withAudio ? this.#files(true) : []), ...this.#walkthroughFiles()];
     const entries: ZipEntry[] = [];
     const listed: NonNullable<BackupManifest["files"]> = [];
+    // The writer stores uncompressed entries. Keep the result inside the restore route's limits.
+    let size = 22;
+    const add = (name: string, data: Uint8Array) => {
+      size += data.length + 76 + 2 * Buffer.byteLength(name);
+      if (size > MAX_BINARY_BYTES || entries.length >= MAX_ENTRIES)
+        throw badRequest("This backup would exceed Oak’s restore limit. Try exporting without audio.");
+      if (name === MANIFEST) entries.unshift({ name, data });
+      else entries.push({ name, data });
+    };
     for (const f of files) {
-      const data = new Uint8Array(readFileSync(f.abs));
-      entries.push({ name: f.name, data });
-      listed.push({ path: f.name, bytes: data.length, sha256: sha256(data) });
+      if (f.name.startsWith("audio/") && !f.recording && !this.paths.store.exists(f.abs)) continue;
+      let data: Uint8Array;
+      try {
+        data = readFileSync(f.abs);
+      } catch (error) {
+        if (f.recording) unavailableRecording(f.recording.label);
+        throw error;
+      }
+      const hash = sha256(data);
+      // Older album takes have no recorded size (zero).
+      if (
+        f.recording &&
+        (!data.length ||
+          (f.recording.bytes > 0 && data.length !== f.recording.bytes) ||
+          !matchesAudioName(f.name, hash))
+      )
+        unavailableRecording(f.recording.label);
+      add(f.name, data);
+      listed.push({ path: f.name, bytes: data.length, sha256: hash });
     }
     const now = this.opts.now();
     const manifest: BackupManifest = {
@@ -275,7 +321,7 @@ export class BackupService {
       tables: dumpTables(this.db),
       ...(withAudio || listed.length > 0 ? { files: listed } : {}),
     };
-    entries.unshift({ name: MANIFEST, data: new TextEncoder().encode(JSON.stringify(manifest)) });
+    add(MANIFEST, new TextEncoder().encode(JSON.stringify(manifest)));
     return { bytes: writeZip(entries), filename: `oak-${now.toISOString().slice(0, 10)}.oakbackup` };
   }
 
@@ -399,7 +445,7 @@ export class BackupService {
     try {
       // Stored entries: the archive is about the size of its content. Deflated ones may not inflate past
       // twice the upload limit in all.
-      files = readZip(bytes, { maxEntries: 50_000, maxBytes: 2 * MAX_BINARY_BYTES });
+      files = readZip(bytes, { maxEntries: MAX_ENTRIES, maxBytes: 2 * MAX_BINARY_BYTES });
     } catch (e) {
       throw badRequest(
         e instanceof ZipError ? `not a readable .oakbackup: ${e.message}` : "not a readable .oakbackup",
@@ -430,15 +476,12 @@ export class BackupService {
     for (const f of manifest.files ?? []) {
       const data = files.get(f.path);
       if (data === undefined) throw badRequest(`${f.path} is listed but missing`);
-      if (sha256(data) !== f.sha256) throw badRequest(`${f.path} is damaged`);
+      if (data.length !== f.bytes || sha256(data) !== f.sha256) throw badRequest(`${f.path} is damaged`);
       const abs = ARCHIVE_AUDIO_PATH.test(f.path)
         ? this.paths.store.resolveStored(f.path)
         : this.#walkthroughDestination(f.path);
       if (abs === null) throw badRequest(`${f.path} is not an allowed backup path`);
-      // The learner's own files are stored by their content hash: `audio/<sha256>.<ext>` must hold those bytes
-      // (peaks are named after the audio they draw, so they are exempt).
-      const own = /^audio\/([0-9a-f]{64})\.([a-z0-9]{2,5})$/.exec(f.path);
-      if (own !== null && own[2] !== "peaks" && own[1] !== f.sha256)
+      if (!matchesAudioName(f.path, f.sha256))
         throw badRequest(`${f.path} does not hold the audio its name says`);
       audio.set(abs, { name: f.path, data });
     }

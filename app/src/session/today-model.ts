@@ -25,6 +25,7 @@ import { type SideOffer, sideOffer } from "./side-lessons.ts";
 import { blockBudget } from "./store.ts";
 import { isRestDay } from "./streak-model.ts";
 import { tracksLine } from "./tracks-model.ts";
+import type { BlockReport } from "./types.ts";
 
 export type TodayState =
   /** Before onboarding: the only action is to begin it. */
@@ -65,6 +66,7 @@ export interface SetlistRow {
 export interface TodayView {
   state: TodayState;
   heading: string;
+  nextInHeading: boolean;
   lead: string | null;
   rows: SetlistRow[];
   /** "20 min", "about 20 min" (checkpoint day at 15). */
@@ -101,13 +103,24 @@ export interface TodayInput {
    * the summary) also counts: a session begun before the 04:00 rollover and finished after it belongs to the
    * previous day, yet the learner has just finished for today.
    */
-  lastEnded: { sessionId: string; day: string; endedAt?: string | null } | null;
+  lastEnded: {
+    sessionId: string;
+    day: string;
+    endedAt?: string | null;
+    wrappedEarly?: boolean;
+    reports?: readonly BlockReport[];
+    mapItemId?: string | null;
+  } | null;
+  familyTitle?: (id: string) => string | undefined;
   /**
    * Today's sessions as the server stores them (`GET /session/day`, wave3.md §5.1): the record of "done for
    * today" and of the one open session, so a second browser, a moved dev clock and a seed all agree. `null`
    * while it loads or when the server has not built it (501): then `boot.openSession` and `lastEnded` decide.
    */
-  server?: Pick<SessionDay, "day" | "open" | "doneForToday" | "openSessions"> | null;
+  server?:
+    | (Pick<SessionDay, "day" | "open" | "doneForToday" | "openSessions"> &
+        Partial<Pick<SessionDay, "summarySessionId">>)
+    | null;
   /** This tab's id (d21; `tabId()` when absent): the open session Today resumes is this tab's own. */
   tab?: string;
   /** Map item titles (lessons, checkpoints, capstones). */
@@ -177,22 +190,30 @@ const WARMUP_LABEL: Record<WarmupItem["kind"] | "rhythm", [string, string]> = {
 
 /** Keep the playing order. Both introductory reviews start with examples, so
  * describe what happens instead of promising the family is new. */
-export function warmupSummary(items: readonly WarmupItem[]): string {
-  const runs: { kind: keyof typeof WARMUP_LABEL; preview: boolean; total: number; singing: number }[] = [];
+export function warmupSummary(items: readonly WarmupItem[], familyTitle?: TodayInput["familyTitle"]): string {
+  const runs: {
+    kind: keyof typeof WARMUP_LABEL;
+    preview: boolean;
+    total: number;
+    singing: number;
+    title: string | undefined;
+  }[] = [];
   for (const item of warmupOrder(items)) {
     const preview = item.kind === "blocked-intro";
     const kind =
       (preview || item.kind === "family-set") && item.familyId?.startsWith("fam.rhy.") ? "rhythm" : item.kind;
+    const title = kind === "repair" && item.familyId ? familyTitle?.(item.familyId) : undefined;
     const prev = runs.at(-1);
-    if (prev && prev.kind === kind && prev.preview === preview) {
+    if (prev && prev.kind === kind && prev.preview === preview && prev.title === title) {
       prev.total++;
       if (item.mic) prev.singing++;
-    } else runs.push({ kind, preview, total: 1, singing: Number(item.mic) });
+    } else runs.push({ kind, preview, total: 1, singing: Number(item.mic), title });
   }
-  const parts = runs.map(({ kind, preview, total, singing }) => {
-    const label =
-      `${total} ${WARMUP_LABEL[kind][total === 1 ? 0 : 1]}` +
-      (preview ? (total === 1 ? " with a listening preview" : " with listening previews") : "");
+  const parts = runs.map(({ kind, preview, total, singing, title }) => {
+    const label = title
+      ? title + (total > 1 ? ` × ${total}` : "")
+      : `${total} ${WARMUP_LABEL[kind][total === 1 ? 0 : 1]}` +
+        (preview ? (total === 1 ? " with a listening preview" : " with listening previews") : "");
     if (!singing) return label;
     return singing === total
       ? `${label} ${preview ? "and" : "with"} singing`
@@ -213,6 +234,7 @@ export function setlistRows(
     gym?: GymDay | null;
     cft?: CftDay | null;
     objectiveOf?: ((id: string) => string | null) | undefined;
+    familyTitle?: TodayInput["familyTitle"];
   } = {},
 ): SetlistRow[] {
   const b = blockBudget(plan.kind, plan.targetMinutes);
@@ -223,7 +245,7 @@ export function setlistRows(
       label: "Warm-up",
       amount: Math.min(b.warmup, round(plan.warmup.plannedSec / 60)),
       unit: "min",
-      detail: warmupSummary(plan.warmup.items),
+      detail: warmupSummary(plan.warmup.items, days.familyTitle),
     });
   if (plan.returning?.recap)
     rows.push({
@@ -490,6 +512,7 @@ export function todayView(input: TodayInput): TodayView {
     gym: input.gym ?? null,
     cft: input.cft ?? null,
     objectiveOf: input.objectiveOf,
+    familyTitle: input.familyTitle,
   });
   // The target is a preference. Show the time for the blocks actually on today's setlist.
   const rowMinutes = rows.reduce((sum, r) => sum + (r.unit === "min" ? r.amount : r.amount / 60), 0);
@@ -567,9 +590,21 @@ export function todayView(input: TodayInput): TodayView {
       ? sideOffer(plan, input.sideLessons, { done: state === "done", titleOf: input.titleOf })
       : null;
   const cft = state === "capstone" ? (input.cft ?? null) : null;
+  const ended = input.lastEnded;
+  const wrapped =
+    state === "done" &&
+    ended?.wrappedEarly &&
+    endedOn(ended, boot.profile) === boot.day &&
+    (!server?.summarySessionId || server.summarySessionId === ended.sessionId);
+  const stillNext = wrapped && ended.mapItemId === plan.mapItemId ? plan.mapItemId : null;
+  const wrapHeading =
+    wrapped && (stillNext ? `${input.titleOf(stillNext)} is still next.` : "Wrapped up for today.");
+  const savedSketch = wrapped && ended.reports?.some((r) => r.block === "make" && r.sketchId);
   return {
     state,
+    nextInHeading: !!stillNext,
     heading:
+      wrapHeading ||
       project ||
       (focus && input.titleOf(focus)) ||
       (cft
@@ -579,8 +614,9 @@ export function todayView(input: TodayInput): TodayView {
         : state === "first-run" && input.onboarding && onboardingPlace(input.onboarding)
           ? (RESUME_TITLE[input.onboarding.step] ?? "Carry on setting up")
           : HEADING[state]),
-    lead:
-      project && open?.directCapstone
+    lead: savedSketch
+      ? "Your sketch is saved in Studio."
+      : project && open?.directCapstone
         ? "Your draft is open. Resume to hear it and keep working on the piece."
         : (resumeLead ?? leadOf(state, input)),
     rows: sessionRows,

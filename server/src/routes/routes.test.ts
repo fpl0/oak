@@ -400,6 +400,18 @@ describe("course", () => {
 });
 
 describe("library", () => {
+  test("a retried sketch save returns the original, while another save of the same code is distinct", async () => {
+    const save = (idempotencyKey: string, title = "Beat") =>
+      h.json<{ sketch: { id: string } }>("POST", "/api/sketches", sketchBody({ idempotencyKey, title }));
+    const first = await save("save_key_1");
+    const retry = await save("save_key_1");
+    expect(first.status).toBe(200);
+    expect(retry.body).toEqual(first.body);
+    expect((await save("save_key_1", "Other")).status).toBe(409);
+    expect((await save("save_key_2")).body.sketch.id).not.toBe(first.body.sketch.id);
+    expect(h.server.deps.db.query("SELECT COUNT(*) AS n FROM sketches").get()).toEqual({ n: 2 });
+  });
+
   test("sketch create, version, patch, list and delete with a nonce", async () => {
     const created = await h.json<{
       sketch: { id: string; currentVersion: number };

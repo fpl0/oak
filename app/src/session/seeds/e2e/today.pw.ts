@@ -197,6 +197,47 @@ test("a checkpoint day: no hints, no rush, about 20 minutes; the session names t
   ).toContainText("Checkpoint");
 });
 
+test("wrapping up before a retake leaves the checkpoint next and retries a lost sketch reply once", async ({
+  page,
+  request,
+}) => {
+  await seed(request, "U01.CP failed");
+  await today(page);
+  const warmup = page.getByTestId("setlist").locator('[data-row="warmup"]');
+  await expect(warmup).toContainText("Read and tap");
+  await expect(warmup).toContainText("Which meter?");
+  await page.getByTestId("start-session").click();
+  await page.getByTestId("wrap-up").click();
+  const list = page.getByRole("list", { name: "Today's setlist" });
+  await expect(list).toContainText("Warm-up · unfinished");
+  await expect(list).toContainText("Checkpoint · unfinished");
+  await expect(list.locator("svg")).toHaveCount(0);
+  await expectNoOverflow(page);
+  const count = async () => (await api<{ items: unknown[] }>(request, "GET", "/api/sketches")).items.length;
+  const before = await count();
+  let lost = false;
+  await page.route("**/api/sketches", async (route) => {
+    if (lost || route.request().method() !== "POST") return route.continue();
+    const saved = await route.fetch();
+    expect(saved.ok()).toBe(true);
+    lost = true;
+    await route.abort("connectionfailed");
+  });
+  const save = page.getByTestId("save-sketch");
+  await save.click();
+  await expect(page.getByText("Save didn’t finish", { exact: true }).first()).toBeVisible();
+  await save.click();
+  await page.waitForURL(/\/session\/coda$/);
+  expect(await count()).toBe(before + 1);
+  await page.getByTestId("done-for-today").click();
+  await expect(page.getByRole("heading", { name: /Rhythm I.*still next/ })).toBeVisible();
+  await expect(page.getByText("Your sketch is saved in Studio.")).toBeVisible();
+  await expect(page.getByText("Save didn’t finish", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("today-done")).not.toContainText("Next time:");
+  await page.getByRole("button", { name: "Start another session" }).click();
+  await expect(page.getByTestId("session-block")).toContainText("Warm-up");
+});
+
 test("the 15-minute split: part 1 ends at the midpoint with a quick sketch; save and wrap", async ({
   page,
   request,

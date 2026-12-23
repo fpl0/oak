@@ -122,6 +122,18 @@ describe("Today states (ux §1.4)", () => {
     expect(v.state).toBe("normal");
   });
 
+  test("Today distinguishes an unfinished checkpoint from a later completed session", () => {
+    const lastEnded = { sessionId: "ses_1", day: DAY, wrappedEarly: true, mapItemId: "U01.CP" };
+    const plan = PLANS.checkpoint;
+    const server = { day: DAY, open: null, doneForToday: true, summarySessionId: "ses_1" };
+    const view = todayView(input({ lastEnded, plan, server }));
+    expect(view.state).toBe("done");
+    expect(view.heading).toBe("Checkpoint U01 is still next.");
+    expect(
+      todayView(input({ lastEnded, plan, server: { ...server, summarySessionId: "ses_2" } })).heading,
+    ).toBe("Session complete. See you tomorrow.");
+  });
+
   test("done for today: no Start, the calm line", () => {
     const v = todayView(input({ lastEnded: { sessionId: "ses_1", day: DAY } }));
     expect(v.state).toBe("done");
@@ -359,6 +371,15 @@ describe("setlist details", () => {
     expect(warmupSummary([intro, warmItem("a", { kind: "anchor" })])).toBe(
       "1 sure-footed set · 1 ear set with a listening preview",
     );
+  });
+
+  test("repair sets name their exercises in playing order and count repeated ones", () => {
+    const read = warmItem("a", { kind: "repair", familyId: "fam.rhy.read" });
+    const meter = warmItem("b", { kind: "repair", familyId: "fam.rhy.meter" });
+    const title = (id: string) => (id === "fam.rhy.read" ? "Read and tap" : "Which meter?");
+    expect(warmupSummary([read, meter], title)).toBe("Read and tap · Which meter?");
+    expect(warmupSummary([read, read], title)).toBe("Read and tap × 2");
+    expect(warmupSummary([read, meter])).toBe("2 repair sets");
   });
 
   test("singing belongs to its set, even when a listening break separates the sets", () => {

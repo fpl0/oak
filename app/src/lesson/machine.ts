@@ -199,6 +199,11 @@ export function codeOf(c: LessonContext, step: StepDef): string | null {
   return start ? start.code : null;
 }
 
+function saveNotice(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return `Save didn’t finish. ${message.replace(/\.$/, "")}. Your code is still here. Try Save again.`;
+}
+
 const unsavedVerdict =
   "Your answer was checked, but Oak could not save it. Press Try again, then Check, to save it.";
 const unsavedEdit = "Oak could not save the previous check. Press Check to save your current code.";
@@ -727,8 +732,7 @@ export const lessonMachine = setup({
         onError: {
           target: "active",
           actions: assign({
-            notice: ({ event }) =>
-              `Save didn’t finish. ${(event.error instanceof Error ? event.error.message : String(event.error)).replace(/\.$/, "")}. Your code is still here. Try Save again.`,
+            notice: ({ event }) => saveNotice(event.error),
           }),
         },
       },
@@ -773,7 +777,9 @@ export const lessonMachine = setup({
             },
             onError: {
               target: "editing",
-              actions: assign({ notice: "The sketch was not saved. Try again; your code is still here." }),
+              actions: assign({
+                notice: ({ event }) => saveNotice(event.error),
+              }),
             },
           },
         },

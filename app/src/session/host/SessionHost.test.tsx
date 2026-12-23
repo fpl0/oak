@@ -106,6 +106,37 @@ describe("SessionHost error handling", () => {
     act(() => root.unmount());
   });
 
+  test("an early wrap never marks an unplayed checkpoint as done", () => {
+    const plan = PLANS.checkpoint;
+    useSession.getState().begin(plan, fixtureSession());
+    useSession.getState().wrapUp();
+    const root = createRoot(container);
+    act(() => root.render(<SessionHost />));
+    const setlist = () => container.querySelector('ol[aria-label="Today\'s setlist"]');
+    expect(setlist()?.textContent).toContain("Warm-up · unfinished");
+    expect(setlist()?.textContent).toContain("Checkpoint · unfinished");
+    expect(setlist()?.querySelector("svg")).toBeNull();
+    expect(setlist()?.textContent).not.toContain(", done");
+    act(() => {
+      useSession.getState().begin(plan, fixtureSession());
+      for (const item of plan.warmup.items) {
+        useSession.getState().reportBlockDone({
+          block: "warmup",
+          source: "drills",
+          warmupItemId: item.id,
+          drillSessionId: null,
+          meanCredit: 1,
+        });
+      }
+      useSession.getState().wrapUp();
+    });
+    expect(setlist()?.textContent).toContain("Warm-up, done");
+    expect(setlist()?.querySelectorAll("svg")).toHaveLength(1);
+    expect(setlist()?.textContent).toContain("Checkpoint · unfinished");
+    act(() => root.unmount());
+    useSession.getState().reset();
+  });
+
   test("wrapping up directly from warmup renders SketchBlock instead of starting LessonView", () => {
     lessonViewMounted = 0;
     sketchBlockProps = [];
@@ -137,6 +168,7 @@ describe("SessionHost error handling", () => {
     const root = createRoot(container);
     act(() => root.render(<SessionHost />));
     expect(lessonViewMounted).toBeGreaterThan(0);
+    expect(container.textContent).toContain("New · unfinished");
     expect(container.querySelector('[data-testid="mock-lesson-view"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="mock-sketch-block-quick"]')).toBeNull();
 

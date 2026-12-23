@@ -2049,6 +2049,7 @@ const sketchVersionInput = {
   ranOk: z.boolean(),
 };
 export const SketchCreateSchema = z.strictObject({
+  idempotencyKey: IdempotencyKeySchema.optional(),
   title: z.string().min(1).max(120),
   originKind: z.enum(SKETCH_ORIGINS),
   originId: z.string().nullable(),

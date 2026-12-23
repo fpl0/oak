@@ -1,6 +1,7 @@
 // sketches, album, audio (media GETs with Range), transcriptions.
 import type { AppDeps } from "../deps.ts";
 import { badRequest } from "../errors.ts";
+import { idempotent } from "../idempotency.ts";
 import { serveFile } from "../services/audio-store.ts";
 import type { Mounter } from "./define.ts";
 
@@ -32,7 +33,10 @@ export function libraryRoutes(mount: Mounter, d: AppDeps): void {
       ...(query.view === undefined ? {} : { view: query.view }),
     }),
   }));
-  mount("sketches.create", ({ body }) => lib.createSketch(body));
+  mount("sketches.create", ({ body }) => {
+    const { idempotencyKey, ...sketch } = body;
+    return idempotent(d, "sketches.create", idempotencyKey, sketch, () => lib.createSketch(sketch));
+  });
   mount("sketches.get", ({ params }) => lib.sketch(params.id));
   mount("sketches.addVersion", ({ params, body }) => lib.addSketchVersion(params.id, body));
   mount("sketches.patch", ({ params, body }) => lib.patchSketch(params.id, body as never));

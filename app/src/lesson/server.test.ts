@@ -3,10 +3,15 @@ import type { Exercise, GradeResult, LessonDef, StepState } from "@oak/api";
 import { QueryClient } from "@tanstack/react-query";
 
 const apiCalls: { name: string; input: unknown }[] = [];
+const interruptions: string[] = [];
 
 mock.module(new URL("../lib/api.ts", import.meta.url).pathname, () => ({
   callApi: async (name: string, input?: unknown) => {
     apiCalls.push({ name, input });
+    if (interruptions[0] === name) {
+      interruptions.shift();
+      throw new Error("Connection interrupted");
+    }
     if (name === "steps.attempt") {
       return {
         attempt: { id: 42 },
@@ -87,6 +92,70 @@ const pass: GradeResult = {
   checks: [],
   summary: "ok",
 } as unknown as GradeResult;
+
+describe("saving a lesson through an interruption", () => {
+  const make = { stepId: "S1", code: 'note("c4")', title: "Beat", result: pass, tutorAssisted: false };
+  const setup = (...fail: string[]) => {
+    apiCalls.length = 0;
+    interruptions.splice(0, interruptions.length, ...fail);
+    let ms = 100;
+    return serverDeps({
+      qc: new QueryClient(),
+      lesson,
+      sessionId: () => null,
+      splitPart: () => null,
+      contentHash: "hash",
+      activeMs: () => ++ms,
+      band: () => null,
+      ranOk: () => true,
+      gradeMake: async () => pass,
+    });
+  };
+  const calls = (name: string) => apiCalls.filter((x) => x.name === name).map((x) => x.input);
+
+  test("a lost grade reply is retried once before completion, with exactly the same body", async () => {
+    const deps = setup("steps.attempt");
+    await deps.finish(make);
+    const attempts = calls("steps.attempt");
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(apiCalls.at(-1)?.name).toBe("lessons.complete");
+  });
+
+  test("a failed grade keeps the sketch and holds completion until Save succeeds", async () => {
+    const deps = setup("steps.attempt", "steps.attempt");
+    await expect(deps.finish(make)).rejects.toThrow("confirm the grade");
+    expect(calls("lessons.complete")).toHaveLength(0);
+    await deps.finish(make);
+    expect(calls("sketches.create")).toHaveLength(1);
+    expect(calls("steps.attempt")[2]).toEqual(calls("steps.attempt")[0]);
+    expect(calls("lessons.complete")).toHaveLength(1);
+  });
+
+  test("an unconfirmed sketch retries with its original key, then a new save gets a fresh key", async () => {
+    const deps = setup("sketches.create");
+    await expect(deps.finish(make)).rejects.toThrow();
+    await deps.finish(make);
+    await deps.finish(make);
+    const [first, retry, next] = calls("sketches.create");
+    expect(first).toMatchObject({ body: { idempotencyKey: expect.any(String) } });
+    expect(retry).toEqual(first);
+    expect(next).not.toEqual(first);
+  });
+
+  for (const part of ["A", null] as const) {
+    test(`Quick sketch retries just the interrupted ${part ? "split" : "position"} write`, async () => {
+      const endpoint = part ? "lessons.complete" : "lessons.position";
+      const deps = setup(endpoint);
+      const quick = { ...make, part, resumeStep: "S2" };
+      await expect(deps.quickSketch(quick)).rejects.toThrow("in Studio");
+      await deps.quickSketch(quick);
+      expect(calls(endpoint)).toHaveLength(2);
+      expect(calls("sketches.create")).toHaveLength(1);
+      expect(calls("steps.attempt")).toHaveLength(0);
+    });
+  }
+});
 
 describe("serverDeps query invalidations", () => {
   test("postAttempt invalidates lessons.progress, skills.map, gates.voicing and voice.get", async () => {

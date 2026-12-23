@@ -8,6 +8,7 @@ import type { EvalOutcome, MuteMap } from "@oak/strudel";
 import { cpsToBpm, METERS, tempoOfCode } from "@oak/theory";
 import { useRef, useState } from "react";
 import { useLessonPublic } from "../../lesson/public.ts";
+import { idempotencyKey } from "../../lib/idempotency.ts";
 import { useBootstrap, useLessonPosition, useSketchCreate, useSketches } from "../../lib/queries.ts";
 import { writeLength } from "../../studio/draft.ts";
 import { bandMutesOf } from "../../studio/model.ts";
@@ -15,7 +16,7 @@ import { analysisForSave } from "../../studio/piece-read.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
 import { LoadingState } from "../../ui/kit/QueryState.tsx";
-import { toast } from "../../ui/kit/Toast.tsx";
+import { toast, useToasts } from "../../ui/kit/Toast.tsx";
 import "../../workbench/index.ts";
 import { appWorkbenchServices } from "../../lib/workbench-services.ts";
 import { pieceSpan } from "../../workbench/piece-span.ts";
@@ -103,6 +104,8 @@ export function SketchBlock({
   const [code, setCode] = useState<string | null>(null);
   const [ran, setRan] = useState<EvalOutcome | null>(null);
   const [saving, setSaving] = useState(false);
+  const pending = useRef<{ key: string; body: SketchCreate } | null>(null);
+  const saveError = useRef<number | null>(null);
   const mutes = useRef<MuteMap | null>(null);
   // Pin code, playback and attribution together. Query refreshes must not change what's in the editor.
   const seed = useRef<(typeof last & { code: string }) | null>(null);
@@ -132,6 +135,10 @@ export function SketchBlock({
 
   const save = async () => {
     if (!initial || saving) return;
+    if (saveError.current !== null) {
+      useToasts.getState().dismiss(saveError.current);
+      saveError.current = null;
+    }
     setSaving(true);
     const sessionId = currentSessionId();
     const bars = song && source ? source.bars : pieceSpan(current, loopBars);
@@ -171,9 +178,14 @@ export function SketchBlock({
       ranOk,
     };
     try {
-      const saved = await create.mutateAsync({ body });
+      // An interrupted response can leave the sketch in Studio. Keep the
+      // request for Retry, including its original optional analysis.
+      const requestKey = JSON.stringify({ ...body, analysis: null });
+      if (pending.current?.key !== requestKey)
+        pending.current = { key: requestKey, body: { ...body, idempotencyKey: idempotencyKey() } };
+      const saved = await create.mutateAsync({ body: pending.current.body });
       const sketchId = saved.sketch.id;
-      if (!analysis) writeLength(sketchId, bars);
+      if (!pending.current.body.analysis) writeLength(sketchId, bars);
       // "Wrap up" in a lesson: the lesson stays in progress and resumes at its step next time (contracts §9.4).
       const snap = useLessonPublic.getState().lesson;
       if (
@@ -183,17 +195,23 @@ export function SketchBlock({
         snap.lessonId === lessonId &&
         (wrappedEarly || plan?.main?.splitPart === "A")
       )
-        position
+        await position
           .mutateAsync({
             params: { id: lessonId },
             body: { sessionId, stepId: snap.stepId, splitPart: snap.splitPart, wrapped: wrappedEarly },
           })
-          .catch(() => {});
+          .catch((cause) => {
+            throw new Error(
+              "Your sketch is in Studio. Oak couldn’t confirm where to resume. Try Save again.",
+              { cause },
+            );
+          });
+      pending.current = null;
       if (mode === "light" && lessonId)
         reportBlockDone({ block: "new", source: "light", itemId: lessonId, completed: true });
       reportBlockDone({ block: "make", source: mode === "light" ? "lesson" : "quick-sketch", sketchId });
     } catch (e) {
-      toast.error("The sketch didn't save", e instanceof Error ? e.message : undefined);
+      saveError.current = toast.error("Save didn’t finish", e instanceof Error ? e.message : undefined);
     } finally {
       setSaving(false);
     }

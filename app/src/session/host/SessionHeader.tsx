@@ -61,9 +61,23 @@ export function SessionHeader({ title, lessonHasWrap = false }: { title: string;
   const wrap = useSession((s) => s.wrap);
   const warmupIndex = useSession((s) => s.warmupIndex);
   const wrappedEarly = useSession((s) => s.wrappedEarly);
+  const wrappedFrom = useSession((s) => s.wrappedFrom);
+  const reports = useSession((s) => s.reports);
   if (!plan || !block) return null;
   const blocks = blocksOf(plan);
   const current = blocks.indexOf(block);
+  // Wrap up can skip a whole block. A step's position in the setlist alone
+  // cannot tell us whether the learner did the work.
+  const finished = (b: SessionBlock) => {
+    if (b === "warmup")
+      return (
+        wrappedFrom !== "warmup" &&
+        warmupIndex >= plan.warmup.items.length &&
+        !reports.some((r) => r.block === "warmup" && r.skipped)
+      );
+    if (b === "new") return reports.some((r) => r.block === "new" && r.completed);
+    return reports.some((r) => r.block === b);
+  };
   const target = plan.kind === "checkpoint" ? 20 : plan.kind === "keepalive" ? 2 : plan.targetMinutes;
   const minutes = Math.floor(activeMs / 60_000);
   const keepalive = plan.kind === "keepalive";
@@ -104,22 +118,26 @@ export function SessionHeader({ title, lessonHasWrap = false }: { title: string;
               {detail && <span className="font-sans text-base font-normal text-text-2"> · {detail}</span>}
             </p>
             <ol className="mt-1 flex flex-wrap items-center gap-1.5 text-sm" aria-label="Today's setlist">
-              {blocks.map((b, i) => (
-                <li
-                  key={b}
-                  aria-current={i === current ? "step" : undefined}
-                  className={clsx(
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5",
-                    i === current && "bg-lane-in font-medium text-accent",
-                    i < current && "text-text-2",
-                    i > current && "text-text-3",
-                  )}
-                >
-                  {i < current && <Check aria-hidden className="size-3.5" />}
-                  {label(b)}
-                  {i < current && <span className="sr-only">, done</span>}
-                </li>
-              ))}
+              {blocks.map((b, i) => {
+                const done = i < current && finished(b);
+                return (
+                  <li
+                    key={b}
+                    aria-current={i === current ? "step" : undefined}
+                    className={clsx(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5",
+                      i === current && "bg-lane-in font-medium text-accent",
+                      i < current && "text-text-2",
+                      i > current && "text-text-3",
+                    )}
+                  >
+                    {done && <Check aria-hidden className="size-3.5" />}
+                    {label(b)}
+                    {done && <span className="sr-only">, done</span>}
+                    {i < current && !done && <span> · unfinished</span>}
+                  </li>
+                );
+              })}
             </ol>
           </div>
         </div>

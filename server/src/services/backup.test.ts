@@ -433,6 +433,39 @@ describe("backup", () => {
     expect((await restore()).orphanedFiles).toBe(0);
   });
 
+  test("an audio export refuses a missing or damaged recording while data-only export stays available", async () => {
+    const { audioId, trackId } = await seed(a);
+    const { store } = a.server.deps.services;
+    const own = store.ownPath(audioId, "wav");
+    const album = store.albumPath(trackId, 1, "wav");
+    const refused = async (label: string) => {
+      const res = await a.req("GET", "/api/backup/export?audio=1");
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: { message: expect.stringContaining(label) } });
+      expect((await a.req("GET", "/api/backup/export?audio=0")).status).toBe(200);
+    };
+    rmSync(own);
+    await refused("take.wav");
+    writeFileSync(own, wav.subarray(0, 84));
+    await refused("take.wav");
+    const changed = wav.slice();
+    changed[80] = 123;
+    writeFileSync(own, changed);
+    await refused("take.wav");
+    writeFileSync(own, wav);
+    writeFileSync(album, wav.subarray(0, 84));
+    await refused("v1.wav");
+    rmSync(album);
+    await refused("v1.wav");
+    writeFileSync(album, wav);
+    // The waveform is a rebuildable cache. Losing it need not block an audio backup.
+    rmSync(join(store.audioDir, `${audioId}.peaks`));
+    const restored = b.server.deps.services.backup.import(a.server.deps.services.backup.export(true).bytes);
+    expect(restored.audioFiles).toBe(2);
+    const response = await b.req("GET", `/api/audio/${audioId}`);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(wav);
+  });
+
   test("export without audio carries the tables only", async () => {
     await seed(a);
     const res = await a.req("GET", "/api/backup/export?audio=0");

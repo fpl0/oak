@@ -11,6 +11,8 @@ import {
   type LessonCompleteResult,
   type LessonDef,
   OakApiError,
+  type SketchCreate,
+  type StepAttemptCreate,
   type StepState,
   type UnitId,
 } from "@oak/api";
@@ -85,20 +87,17 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
     for (const n of names) void o.qc.invalidateQueries({ queryKey: ["api", n] });
   };
   const exerciseOf = (stepId: string) => o.lesson.steps.find((s) => s.id === stepId)?.exercise;
-  /** The Make's attempt: one key per saved code, so a Save retried after a failure counts once. */
-  const makeKeys = new Map<string, string>();
-  const makeKey = (stepId: string, code: string) => {
-    const k = `${stepId}\n${code}`;
-    const held = makeKeys.get(k);
-    if (held) return held;
-    const key = idempotencyKey();
-    makeKeys.set(k, key);
-    return key;
-  };
-
-  // Sketch creation and lesson completion are separate requests. Retain the
-  // acknowledged version for the same Make in this visit if completion fails.
-  let pendingMake: { key: string; saved: { id: string; version: number } } | null = null;
+  // Freeze each request (including the elapsed time and analysis) across retries. The
+  // server rejects a reused key with a different body. A new edit or a completed save
+  // starts a new operation, even if a later sketch happens to use the same code.
+  interface PendingSave {
+    key: string;
+    body: SketchCreate;
+    saved?: { id: string; version: number };
+    attempt?: StepAttemptCreate;
+    recorded?: boolean;
+  }
+  let pending: PendingSave | null = null;
   const createSketch = async (
     stepId: string,
     code: string,
@@ -116,56 +115,70 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
       (band?.song && o.songTake?.()?.songBpm) ?? (typeof ex?.bpm === "number" ? ex.bpm : o.lesson.bpm);
     const sessionId = o.sessionId();
     const ranOk = o.ranOk(stepId);
-    const retryKey = make
-      ? JSON.stringify([stepId, code, title, tutorAssisted, band, defaultBpm, sessionId, ranOk])
-      : null;
-    if (pendingMake && pendingMake.key === retryKey) return pendingMake.saved;
-    const analysis = await analysisForSave(code, {
-      key,
-      meter,
-      bars: range?.[1] ?? 8,
-      minimumBars: range?.[0] ?? 1,
+    const retryKey = JSON.stringify([
+      make,
+      stepId,
+      code,
+      title,
+      tutorAssisted,
+      band,
       defaultBpm,
-      ...(pickup ? { pickup } : {}),
-    });
-    // Only the supplied arrangement gets a preview. Edits can introduce other tools.
-    const previewTools =
-      id === "U00.L01" || id === "U00.L02"
-        ? await lintInBrowser(ONBOARDING_LOOP, U00_LINT).then(
-            (r) => [...r.locked],
-            () => [],
-          )
-        : [];
-    const saved = await callApi("sketches.create", {
-      body: {
-        title: title.slice(0, 120) || o.lesson.title,
-        originKind: "lesson-make",
-        originId: id,
-        sessionId,
-        code,
-        bpm: analysis?.bpm ?? defaultBpm,
-        meter,
+      sessionId,
+      ranOk,
+    ]);
+    if (pending?.key !== retryKey) {
+      const analysis = await analysisForSave(code, {
         key,
-        analysis,
-        note: null,
-        tutorAssisted,
-        band: band
-          ? {
-              bandId: band.bandId,
-              flavour: band.flavour,
-              mutes: band.mutes ?? [],
-              ...(band.song ? { song: band.song } : {}),
-            }
-          : null,
-        flags: { lockedTools: [], previewTools },
-        ranOk,
-      },
-    });
-    if (!analysis && range) writeLength(saved.sketch.id, range[0]);
-    invalidate("sketches.list", "lessons.sketch", "streak.get");
-    const version = { id: saved.sketch.id, version: saved.sketch.currentVersion };
-    if (retryKey) pendingMake = { key: retryKey, saved: version };
-    return version;
+        meter,
+        bars: range?.[1] ?? 8,
+        minimumBars: range?.[0] ?? 1,
+        defaultBpm,
+        ...(pickup ? { pickup } : {}),
+      });
+      // Only the supplied arrangement gets a preview. Edits can introduce other tools.
+      const previewTools =
+        id === "U00.L01" || id === "U00.L02"
+          ? await lintInBrowser(ONBOARDING_LOOP, U00_LINT).then(
+              (r) => [...r.locked],
+              () => [],
+            )
+          : [];
+      pending = {
+        key: retryKey,
+        body: {
+          idempotencyKey: idempotencyKey(),
+          title: title.slice(0, 120) || o.lesson.title,
+          originKind: "lesson-make",
+          originId: id,
+          sessionId,
+          code,
+          bpm: analysis?.bpm ?? defaultBpm,
+          meter,
+          key,
+          analysis,
+          note: null,
+          tutorAssisted,
+          band: band
+            ? {
+                bandId: band.bandId,
+                flavour: band.flavour,
+                mutes: band.mutes ?? [],
+                ...(band.song ? { song: band.song } : {}),
+              }
+            : null,
+          flags: { lockedTools: [], previewTools },
+          ranOk,
+        },
+      };
+    }
+    const save = pending;
+    if (!save.saved) {
+      const { sketch } = await callApi("sketches.create", { body: save.body });
+      save.saved = { id: sketch.id, version: sketch.currentVersion };
+      if (!save.body.analysis && range) writeLength(sketch.id, range[0]);
+      invalidate("sketches.list", "lessons.sketch", "streak.get");
+    }
+    return { save, saved: save.saved };
   };
 
   /**
@@ -245,13 +258,14 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
     newSeries: (stepId) => callApi("steps.newSeries", { params: { id, stepId } }),
     async finish(f) {
       const ex = exerciseOf(f.stepId);
-      const result = f.result?.status !== undefined ? f.result : await o.gradeMake(f.code);
-      // The Make's rubric gives evidence (contracts §6.5 rule 5) unless the code did not run.
-      if (ex && result && result.status !== "error")
-        await callApi("steps.attempt", {
-          params: { id, stepId: f.stepId },
-          body: {
-            sessionId: o.sessionId(),
+      const { save, saved } = await createSketch(f.stepId, f.code, f.title, f.tutorAssisted, true);
+      // A completed lesson turns later attempts into practice. Confirm the first grade
+      // before advancing, keeping the sketch in Studio even if the request fails.
+      if (ex && !save.recorded) {
+        const result = save.attempt?.result ?? f.result ?? (await o.gradeMake(f.code));
+        if (result && result.status !== "error") {
+          save.attempt ??= {
+            sessionId: save.body.sessionId,
             exerciseId: ex.id,
             exerciseVersion: ex.version,
             seriesNo: 0,
@@ -261,10 +275,21 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
             extraReplays: 0,
             activeMs: Math.max(0, Math.round(o.activeMs())),
             tutorAssisted: f.tutorAssisted,
-            idempotencyKey: makeKey(f.stepId, f.code),
-          },
-        }).catch(() => null);
-      const saved = await createSketch(f.stepId, f.code, f.title, f.tutorAssisted, true);
+            idempotencyKey: idempotencyKey(),
+          };
+          const body = save.attempt;
+          const post = () => callApi("steps.attempt", { params: { id, stepId: f.stepId }, body });
+          try {
+            await post().catch((error) => {
+              if (!isTransientTakeError(error)) throw error;
+              return post();
+            });
+            save.recorded = true;
+          } catch (cause) {
+            throw new Error("Your sketch is in Studio. Oak couldn’t confirm the grade.", { cause });
+          }
+        }
+      }
       const sketchId = saved.id;
       let complete: LessonCompleteResult | null = null;
       if (isLessonId(id)) {
@@ -287,7 +312,7 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
           throw new Error(`Your sketch is in Studio. ${reason}`, { cause });
         }
       }
-      pendingMake = null;
+      pending = null;
       await recordTake(f.code, saved);
       invalidate(
         "lessons.progress",
@@ -311,23 +336,29 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
       return { sketchId, result: complete };
     },
     async quickSketch(q) {
-      const sketchId = (await createSketch(q.stepId, q.code, q.title, false)).id;
-      if (q.part === "A")
-        await callApi("lessons.complete", {
-          params: { id },
-          body: {
-            sessionId: o.sessionId(),
-            sketchId,
-            lessonVersion: o.lesson.version,
-            contentHash: o.contentHash,
-            splitPart: "A",
-          },
-        });
-      else
-        await callApi("lessons.position", {
-          params: { id },
-          body: { sessionId: o.sessionId(), stepId: q.resumeStep, splitPart: o.splitPart(), wrapped: true },
-        }).catch(() => null);
+      const { saved } = await createSketch(q.stepId, q.code, q.title, false);
+      const sketchId = saved.id;
+      try {
+        if (q.part === "A")
+          await callApi("lessons.complete", {
+            params: { id },
+            body: {
+              sessionId: o.sessionId(),
+              sketchId,
+              lessonVersion: o.lesson.version,
+              contentHash: o.contentHash,
+              splitPart: "A",
+            },
+          });
+        else
+          await callApi("lessons.position", {
+            params: { id },
+            body: { sessionId: o.sessionId(), stepId: q.resumeStep, splitPart: o.splitPart(), wrapped: true },
+          });
+      } catch (cause) {
+        throw new Error("Your sketch is in Studio. Oak couldn’t confirm where to resume.", { cause });
+      }
+      pending = null;
       invalidate("lessons.progress", "session.today");
       return { sketchId };
     },

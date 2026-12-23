@@ -196,8 +196,9 @@ test("a whole session: Start (Enter) → New → Wrap up → Quick sketch → Co
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === "/");
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "done");
-  await expect(page.getByRole("heading", { name: "Session complete. See you tomorrow." })).toBeVisible();
-  await expect(page.getByTestId("today-done")).toContainText("Next time: Heartbeat");
+  await expect(page.getByRole("heading", { name: "Heartbeat is still next." })).toBeVisible();
+  await expect(page.getByText("Your sketch is saved in Studio.")).toBeVisible();
+  await expect(page.getByTestId("today-done")).not.toContainText("Next time: Heartbeat");
   await expect(page.getByTestId("last-sketch").getByRole("link")).toHaveText(/quick sketch/i);
   await expect(page.getByTestId("start-session")).toHaveCount(0);
   await matrix(page, "today-done", today);

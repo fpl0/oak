@@ -214,6 +214,7 @@ function PrimaryAction({
 
 function DoneCard({
   plan,
+  nextInHeading,
   titles,
   edge,
   hasCoda,
@@ -223,6 +224,7 @@ function DoneCard({
   objective,
 }: {
   plan: SessionPlan;
+  nextInHeading: boolean;
   titles: Map<string, string>;
   edge: CourseEdge | null;
   /** "One more, if you like": the side lesson offered after the core (wave5.md §5.1). */
@@ -244,13 +246,20 @@ function DoneCard({
       : null;
   return (
     <div className="flex flex-col gap-4" data-testid="today-done">
-      {next && (
+      {next && (!nextInHeading || plan.main?.resumeStep || objective) && (
         <p>
-          <span className="text-text-2">Next time: </span>
-          <span className="font-medium">
-            {next}
-            {plan.main?.resumeStep ? `, from step ${plan.main.resumeStep.replace(/^S/, "")}` : ""}
-          </span>
+          {!nextInHeading && (
+            <>
+              <span className="text-text-2">Next time: </span>
+              <span className="font-medium">{next}</span>
+            </>
+          )}
+          {plan.main?.resumeStep && (
+            <span className="font-medium">
+              {nextInHeading ? "Resume from step " : ", from step "}
+              {plan.main.resumeStep.replace(/^S/, "")}
+            </span>
+          )}
           {objective && (
             <span className="block text-sm text-text-2" data-testid="today-next-what">
               <InlineCodeText text={objective} />
@@ -392,6 +401,7 @@ export function TodayPage() {
           // The server's record of today (wave3.md §5.1); while it loads (or offline) the bootstrap and this
           // browser's last ended session decide, as in Wave 2.
           server: sessionDay.data ?? null,
+          familyTitle: (id) => content.data?.families.find((f) => f.id === id)?.title,
           titleOf: (id) => titleOf(id, titles),
           stepsOf,
           objectiveOf,
@@ -618,6 +628,7 @@ export function TodayPage() {
                 {view.state === "done" ? (
                   <DoneCard
                     plan={planData}
+                    nextInHeading={view.nextInHeading}
                     titles={titles}
                     edge={edge}
                     hasCoda={hasCoda}
