@@ -1622,10 +1622,8 @@ export { JC3_CHANGES_A, JC3_CHANGES_B };
 /**
  * JC3's stand-in model head (W7 gate, decision 80): the A section J4.L04 reads (Oak's own head on these changes,
  * content/advanced/J4/L04/lesson.ts `HEAD_BARS`, straight 8ths), as notes `[onsetNum, onsetDen, durNum, durDen,
- * midi]` from the section's first bar, placed in the three A sections (bars 1, 9 and 25). `contrafact` reads it only
- * while song.i-got-rhythm has no answer key, so the capstone can be completed and still judges what is heard: a tune
- * that repeats the head the course taught fails. content/advanced/capstones/JC3/jc3.test.ts re-evaluates J4.L04's
- * head and pins these notes.
+ * midi]` from the section's first bar, placed in the three A sections (bars 1, 9 and 25). Keep the lesson melody
+ * alongside the 1930 refrain so a copy of either tune is recognised.
  */
 export const JC3_STAND_IN = {
   name: "the head you read in Reading a Standard",
@@ -4542,7 +4540,7 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "JC3",
-    version: 6,
+    version: 7,
     title: "JC3 Rhythm-Changes Contrafact",
     objective: "A 32-bar AABA contrafact on rhythm changes in B♭.",
     opensAfter: { checkpoints: ["J.CP2"] },
@@ -4552,7 +4550,7 @@ export const capstones: readonly CapstoneDef[] = [
     swing: { subdivision: 8, amount: 1 / 3 },
     song: ["song.i-got-rhythm"],
     brief:
-      "Write your own 32-bar head on rhythm changes in B♭, A A B A. Keep the starter’s A chords. Bridge on D7 G7 C7 F7, two bars each. In each section, use at least two pitches across two or more bars. Quote the head from Reading a Standard (J4.L04) in at most a quarter of your melody bars.",
+      "Write a 32-bar AABA head in B♭. Keep the starter’s A chords. Give D7 G7 C7 F7 two bars each in the bridge. In each section, play at least two pitches across two bars. Together, quotes from I Got Rhythm and Reading a Standard can fill at most a quarter of your melody bars.",
     starter: JC3_TEMPLATE,
     skills: ["J12", "J10"],
     rubric: [
@@ -4588,12 +4586,10 @@ export const capstones: readonly CapstoneDef[] = [
           section: { bars: [17, 24] },
         },
       ),
-      // Reads `GradeContext.songMelody` (I Got Rhythm's head, from its answer key) as the model the tune must not
-      // repeat, and the changes bar by bar from `changes` (the first chord of each bar). While the key is not on file
-      // the model is `standIn`, the head J4.L04 reads on these changes (decision 80).
+      // Count quotes of either the printed refrain or the head the learner played in J4.L04.
       req(
         "original",
-        "In each eight bars, play the tune in at least two bars and use two or more pitches. At most a quarter of its sounding bars echo the model",
+        "In each eight bars, play the tune in at least two bars and use two or more pitches. At most a quarter of its sounding bars echo either tune",
         ["J12"],
         custom("contrafact", {
           changes: [...JC3_CHANGES_BY_BAR],
@@ -4601,6 +4597,7 @@ export const capstones: readonly CapstoneDef[] = [
           maxSharedRatio: 0.25,
           minBars: 2,
           perBars: 8,
+          modelName: "the head of I Got Rhythm",
           standIn: {
             name: JC3_STAND_IN.name,
             at: [...JC3_STAND_IN.at],
@@ -4638,8 +4635,7 @@ export const capstones: readonly CapstoneDef[] = [
       },
     ],
     canDo: ["cd.compose.contrafact"],
-    // W7 gate (decision 80): graded with no host context, so `original` reads the brief's stand-in model, J4.L04's
-    // head. content/advanced/capstones/JC3/jc3.test.ts pins each failing piece to the line it breaks.
+    // JC3's tests exercise both the printed refrain and the lesson head.
     tests: [
       { name: "the starter: eight bars of the A, no tune", response: { code: JC3_TEMPLATE }, expect: "fail" },
       {
@@ -4711,16 +4707,16 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "JC4",
-    version: 3,
+    version: 4,
     title: "JC4 Reharmonize a Standard",
-    objective: "Reharmonize Georgia on My Mind with three devices, melody untouched.",
+    objective: "Reharmonize Georgia on My Mind or Body and Soul with three devices, melody untouched.",
     opensAfter: { checkpoints: ["J.CP2"] },
     meter: "4/4",
     bpm: [56, 100],
     swing: { subdivision: 8, amount: 1 / 3 },
-    song: ["song.georgia-on-my-mind"],
+    song: ["song.georgia-on-my-mind", "song.body-and-soul"],
     brief:
-      "Reharmonize Georgia on My Mind (1930) with three or more of these four devices: a tritone substitute, a secondary ii–V, a backdoor, a passing diminished chord. Keep the melody note for note. Put each new chord where the tune's long notes are its chord tones or tensions that fit.",
+      "Reharmonize Georgia on My Mind or Body and Soul with three or more of these four devices: a tritone substitute, a secondary ii–V, a backdoor, a passing diminished chord. Keep the melody note for note. Put each new chord where the tune's long notes are its chord tones or tensions that fit.",
     starter: JC4_TEMPLATE,
     skills: ["J14", "J13"],
     rubric: [
@@ -4755,7 +4751,7 @@ export const capstones: readonly CapstoneDef[] = [
       optEnding(),
     ],
     sessions: [
-      ["Analyse", "Analyse Georgia on My Mind (1930)."],
+      ["Analyse", "Map the original chords of your chosen standard."],
       ["Reharmonize", "Reharmonize with ≥3 devices; melody untouched."],
       ["Voice-lead", "Voice-lead and release."],
     ],

@@ -4,13 +4,14 @@
 // AC2's voicings and, in its last session, the mix. Every card reads the piece now in the editor.
 import type { CapstoneDef, SongDef, ToolEntry, UnlockableId } from "@oak/api";
 import type { KeySpec } from "@oak/content-kit";
-import { isNotBuilt, reharmView, type SongMelodyNote } from "@oak/grader";
+import type { SongMelodyNote } from "@oak/grader";
 import type { BandSetup } from "@oak/strudel";
 import { CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { type AnalysisResult, AnalysisStage, analysable, analysisSourceOf } from "../transcribe/index.ts";
 import type { CheckOutcome } from "./engine.ts";
 import { JazzReference } from "./JazzReference.tsx";
+import { melodyLayerCode } from "./song-melody.ts";
 import {
   ClaveCard,
   FormPlanCard,
@@ -24,7 +25,6 @@ import {
   deviceTally,
   melodyTouched,
   missingSessionLines,
-  originalChanges,
   reharmRows,
   sessionStartUnlocks,
 } from "./tracks.ts";
@@ -47,7 +47,6 @@ export function TrackSessionCards({
   songKey = null,
   code = "",
   onAddLines,
-  songLoading = false,
 }: {
   def: CapstoneDef;
   /** The session worked in now; `null` once every session is done. */
@@ -64,8 +63,6 @@ export function TrackSessionCards({
   /** The Band playing with the piece (the mix measures it with the learner's parts), and the piece's key. */
   band?: BandSetup | null;
   songKey?: KeySpec | null;
-  /** The picked song is still loading (JC4 says nothing about it until it has loaded or is known missing). */
-  songLoading?: boolean;
   /** The code in the editor (for the lines this session offers) and how to add them to it. */
   code?: string;
   onAddLines?(lines: readonly string[]): void;
@@ -121,7 +118,7 @@ export function TrackSessionCards({
         onBars={onBars}
         bridgeChords={bridge?.ok ? bridge.text.replace(/^[^:]+: /, "").replace(/\.$/, "") : null}
       >
-        {def.id === "JC3" && !songLoading && !songMelody?.length && <JazzReference />}
+        {def.id === "JC3" && <JazzReference refrain={song ? melodyLayerCode(song) : null} />}
       </FormPlanCard>,
     );
   }
@@ -144,26 +141,14 @@ export function TrackSessionCards({
     );
 
   // JC4: analyse, reharmonise with the melody locked, voice-lead.
-  if (def.id === "JC4" && !songLoading) {
-    if (!song)
-      cards.push(
-        <p key="no-song" className="text-sm text-text-2" data-testid="jc4-no-song">
-          This chart couldn’t open. Choose a song with a verified melody, such as Georgia on My Mind. You’ll
-          use the same melody to compare your new chords with the original harmony.
-        </p>,
-      );
-    else if (sessionIndex === 0 && sessionId !== null)
-      cards.push(<AnalysisCard key="analysis" song={song} onAnalysis={onAnalysis} />);
+  if (def.id === "JC4" && song) {
+    if (sessionIndex === 0 && sessionId !== null)
+      cards.push(<AnalysisCard key={song.id} song={song} onAnalysis={onAnalysis} />);
     else if (piece) {
-      const view = reharmView(piece.n, {
-        meter: def.meter,
-        bars: piece.bars,
-        reference: originalChanges(song),
-        ...(songMelody ? { melody: songMelody } : {}),
-      });
+      const view = outcome?.reharm;
       const deviceRule = rubric.find((r) => r.rule === "device-count");
       const min = deviceRule?.rule === "device-count" ? deviceRule.min : 3;
-      if (!isNotBuilt(view))
+      if (view)
         cards.push(
           <ReharmCard
             key="reharm"
@@ -233,7 +218,7 @@ function AnalysisCard({ song, onAnalysis }: { song: SongDef; onAnalysis(done: bo
         title={`The analysis: ${song.title}`}
         onChecked={(r) => {
           setLast(r);
-          if (r.check.passed || r.revealed) onAnalysis(true);
+          onAnalysis(r.check.passed || r.revealed);
         }}
       />
       {done && (

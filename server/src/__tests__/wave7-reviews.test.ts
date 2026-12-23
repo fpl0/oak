@@ -141,12 +141,12 @@ const CASES: Record<CapId, Case> = {
   },
   JC3: {
     id: "JC3",
-    facts(lines) {
-      // Against rhythm changes as the rubric's contrafact rule writes them: every bar keeps them. The model head
-      // (I Got Rhythm) has no answer key yet, so nothing is said about sharing its melody.
+    facts(lines, source) {
+      // The release shares the lesson's first and third bars in every A, and the printed refrain's C in bar 24.
+      expect(source.facts?.contrafact?.sharedBars).toEqual([1, 3, 9, 11, 24, 25, 27]);
       has(
         lines,
-        /^contrafact: the model's changes kept in 100% of bars · the melody repeats the model's head in 0%/,
+        /^contrafact: the model's changes kept in 100% of bars · the melody repeats a reference tune in 22%/,
       );
       // The seeded bass plays roots, not a walk: the review does not list it as 32 faulty bars.
       lacks(lines, /^walking_bass: /);

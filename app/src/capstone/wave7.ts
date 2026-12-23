@@ -352,21 +352,18 @@ export function contrafactFound(p: PieceRead7, rule: Custom): FoundItem[] {
         },
       ];
   }
-  // The song's own head when its answer key is on file; else the brief's stand-in (decision 80), as the grader reads.
-  const own = p.songMelody && p.songMelody.length > 0 ? p.songMelody : null;
-  const standIn = own ? null : standInModel(rule.params ?? {});
-  const model = own ?? standIn?.notes ?? null;
-  if (!model) return [];
   const changes = param<string[] | null>(rule, "changes", null);
   const view = contrafactView(p.n, {
     ...ctxOf(p),
     changes: changes ?? (p.analysis?.slots ?? []).map((s) => s.symbol),
-    model,
+    model: p.songMelody ?? null,
+    modelName: param(rule, "modelName", `${p.songTitle ?? "the song"}'s head`),
+    lessonModel: standInModel(rule.params ?? {}),
     melody,
   });
-  if (isNotBuilt(view)) return [];
+  if (isNotBuilt(view) || !view.headName) return [];
   const max = param(rule, "maxSharedRatio", 0.5);
-  const head = standIn ? standIn.name : `${p.songTitle ?? "the song"}'s head`;
+  const head = view.headName;
   return [
     view.sharedBars.length === 0
       ? { text: `No bar of the melody repeats ${head}.`, anchor: null, ok: true }

@@ -1,8 +1,7 @@
 // JC3 Rhythm-Changes Contrafact (content/specs/J5.md; contracts §2.6, §6.6): the pieces the brief's tests grade
-// (content/capstones.ts JC3), laid out as JC3_TEMPLATE lays a piece out: every track arranged A A B A. W7 gate,
-// decision 80: until song.i-got-rhythm has an answer key, `contrafact` reads the brief's stand-in model (the head
-// J4.L04 reads), so these tests run in content CI with no host context. content/advanced/capstones/JC3/jc3.test.ts
-// grades the same pieces line by line, with the failing ones pinned to the line they break.
+// (content/capstones.ts JC3), laid out as JC3_TEMPLATE lays a piece out: every track arranged A A B A.
+// The brief includes the lesson head so content CI can check it without a host. jc3.test.ts exercises the
+// printed refrain as well and pins the failing pieces to the lines they break.
 //
 // Music checked by running it (jc3.test.ts, the real grader in capstone mode):
 // - The A section is the starter's (B♭∆7 Gm7 | Cm7 F7 | … | B♭∆7), the bridge D7 G7 C7 F7 two bars each.

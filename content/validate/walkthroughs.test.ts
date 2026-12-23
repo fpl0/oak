@@ -3,7 +3,7 @@
 // that the creator's files (video, step code, samples) never enter the public repo.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -309,9 +309,20 @@ describe("Oak's sample walkthrough", () => {
   });
 });
 
-/** A walkthrough's local folder, as scripts/walkthroughs/check-lib.ts `walkthroughRoot` finds it. */
-const localRoot = (id: string): string =>
-  join(resolve(process.env.OAK_DATA_DIR?.trim() || join(homedir(), ".oak")), "walkthroughs", id);
+/** Validation only. Never mix a partial set of steps with files from another source. */
+function stepSource(
+  id: string,
+  env: Record<string, string | undefined> = process.env,
+  fixtures = resolve(import.meta.dir, "../../walkthrough-local"),
+) {
+  const explicit = env.OAK_WALKTHROUGH_FIXTURES?.trim();
+  if (explicit) return { root: resolve(explicit, id), skip: false };
+  const data = resolve(env.OAK_DATA_DIR?.trim() || join(homedir(), ".oak"));
+  const profile = join(data, "walkthroughs", id);
+  if (existsSync(join(profile, "steps"))) return { root: profile, skip: false };
+  const local = join(fixtures, id);
+  return { root: local, skip: !existsSync(local) };
+}
 
 describe("the walkthroughs' committed facts", () => {
   const index = indexToolbox(toolbox);
@@ -329,14 +340,36 @@ describe("the walkthroughs' committed facts", () => {
     }
   });
 
-  // The sample's files are written by its fixture (tested above); the others are local only, in ~/.oak.
+  test("an isolated profile can use private steps, but a missing explicit source or partial profile fails", () => {
+    const dir = mkdtempSync(join(tmpdir(), "oak-wt-source-"));
+    try {
+      const id = "wt.example";
+      const env = { OAK_DATA_DIR: join(dir, "data") };
+      const fixtures = join(dir, "private");
+      const local = join(fixtures, id);
+      const profile = join(env.OAK_DATA_DIR, "walkthroughs", id);
+      expect(stepSource(id, env, fixtures).skip).toBe(true);
+      mkdirSync(join(local, "steps"), { recursive: true });
+      expect(stepSource(id, env, fixtures)).toEqual({ root: local, skip: false });
+      mkdirSync(join(profile, "steps"), { recursive: true });
+      expect(stepSource(id, env, fixtures)).toEqual({ root: profile, skip: false });
+      const explicit = join(dir, "missing");
+      expect(stepSource(id, { ...env, OAK_WALKTHROUGH_FIXTURES: explicit }, fixtures)).toEqual({
+        root: join(explicit, id),
+        skip: false,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The sample's files are written by its fixture (tested above). Other steps stay private.
   for (const w of walkthroughs.filter((x) => x.id !== "wt.sample")) {
-    const root = localRoot(w.id);
-    const present = existsSync(join(root, "steps"));
-    const name = present
-      ? `committed facts match the local step files (${w.id})`
-      : `committed facts match the local step files (${w.id}: skipped, no local steps/ in ${root})`;
-    test.skipIf(!present)(name, () => {
+    const { root, skip } = stepSource(w.id);
+    const name = skip
+      ? `committed facts match the local step files (${w.id}: missing private steps, see docs/development.md)`
+      : `committed facts match the local step files (${w.id})`;
+    test.skipIf(skip)(name, () => {
       for (const step of w.steps) {
         const bytes = new Uint8Array(readFileSync(join(root, step.file)));
         // `uncatalogued` lists the helper's names too (WalkthroughStep), so no helper names are passed.

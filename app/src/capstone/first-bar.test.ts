@@ -20,11 +20,6 @@ for (const def of capstones) {
   }
   for (const id of usesSongDraft(def) ? songsOf(def) : [null])
     test(`${def.id} first bar ${id ?? ""} · pulse, givens and writing one note in the real Strudel host`, async () => {
-      if (id === "song.body-and-soul") {
-        // This tune has no authored answer key. Neither start mode may invent a melody.
-        expect(workedStart(def)).toBeNull();
-        return;
-      }
       const song: SongDef | null = id
         ? (await import(`../../../content/repertoire/${id.slice(5)}/song.ts`)).default
         : null;

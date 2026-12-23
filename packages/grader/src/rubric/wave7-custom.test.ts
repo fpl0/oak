@@ -423,6 +423,30 @@ describe("the song's melody, contrafacts and versions", () => {
       /repeat the old head/,
       o,
     );
+    // Both models share bar 1. Their third bars differ. A combined quarter is allowed,
+    // but quoting one distinct bar from each tune in four sounding bars exceeds it.
+    const both = {
+      changes,
+      maxSharedRatio: 0.25,
+      modelName: "the song",
+      standIn: {
+        name: "the lesson",
+        at: [0],
+        notes: [
+          [0, 1, 1, 2, 70],
+          [1, 2, 1, 2, 74],
+          [2, 1, 1, 1, 75],
+        ],
+      },
+    };
+    await passes("contrafact", both, [`${ch}\nmel: note("<[bb4 d5] f4 g4 c5>")`], o);
+    await fails(
+      "contrafact",
+      both,
+      `${ch}\nmel: note("<f5 [b4 d5] eb5 c5>")`,
+      /50% .*repeat the song or the lesson \(bar 2, 3\)/,
+      o,
+    );
     // A new tune over other changes: not the song's form.
     await fails(
       "contrafact",

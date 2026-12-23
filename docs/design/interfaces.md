@@ -1433,7 +1433,7 @@ seams. `wave5.md` "Wave 5 state" is the summary; this is the API. The code beats
     (robustness). `chordSlots`/`pieceSlots` read hand-voiced chords on a symbol track (robustness).
   - Harmony matcher: at `rn`/`full` level a chord on the wrong root earns no quality or inversion credit, and a target
     chord held over several bars is compared bar by bar wherever the answer changes chord on a bar line inside it
-    (`splitAtAnswerBars`, gate: Frankie and Johnny with F F for G7 G7 passed at 0.909). New diagnostic
+    (`splitAtAnswerChanges`). Strict transcription also checks mid-bar changes and names the beat of a wrong chord. New diagnostic
     `harmony.transposed` ("Right changes, but in {gotKey} …", robustness). `melodyEvents(n, "@bass")` falls back to
     the only pitched line (robustness).
   - New diagnostic `harmony.key-mismatch` (warn; `{got}`, `{exp}`): a failing compose-brief whose heard scale is not

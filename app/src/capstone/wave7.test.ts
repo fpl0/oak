@@ -154,7 +154,7 @@ describe("JC3: the AABA plan with the bridge", () => {
     expect(items(noA.extras.original)[0]).toMatchObject({ ok: false, anchor: { from: 1, to: 8 } });
     expect(texts(noA.extras.original)[0]).toContain("at least 2 bars");
   });
-  test("with no I Got Rhythm key the original row reads J4.L04's head (decision 80) and the reference passes", async () => {
+  test("without a host melody the original row still checks J4.L04's head and the reference passes", async () => {
     const { JC3_PIECES } = await import("../../../content/advanced/capstones/JC3/pieces.ts");
     const ok = await read("JC3", JC3_PIECES.reference);
     expect(ok.result.status).toBe("pass");

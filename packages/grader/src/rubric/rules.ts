@@ -22,7 +22,6 @@ import {
   isMinorish,
   METERS,
   noteToMidi,
-  parseChordSymbol,
   parseRN,
   pcOf,
   relativeKey,
@@ -87,6 +86,7 @@ import { syncopation } from "../analyze/meter.ts";
 import { detectDevices, harmonySlots, heardSymbols } from "../analyze/piece.ts";
 import { transposeAfterScaleTracks } from "../analyze/scale-context.ts";
 import { resolveSection, sectionsFromAst } from "../analyze/sections.ts";
+import { compareChart } from "../analyze/song-changes.ts";
 import { pickSwingTrack, swingRatio } from "../analyze/swing.ts";
 import {
   loopPassBars,
@@ -2716,56 +2716,19 @@ const distinctPitches: Impl<"distinct-pitches"> = (r, n) => {
         : `${d === 1 ? "One pitch" : `${d} different pitches`}.`,
   };
 };
-/** Harmonic identity key for comparing chart chords against the learner's: root + triad core + seventh family. */
-const chordHarmonicKey = (c: ChordId): string =>
-  `${c.rootPc}:${triadCore(c).quality}:${seventhFamily(c) ?? ""}`;
-/**
- * The song's own chords, bar by bar (1-based from the first full bar), from `songForm` when the host passes it, as
- * root+quality keys in order (a chord repeated in a bar once). `null` without a chart.
- */
-function songChartRoots(ctx: RubricContext): (string[] | undefined)[] | null {
-  const form = ctx.songForm;
-  if (!form?.some((s) => s.chords)) return null;
-  const out: (string[] | undefined)[] = [undefined];
-  for (const s of form)
-    for (let i = 0; i < s.bars; i++) {
-      const chords = (s.chords?.[i] ?? []).flatMap((sym) => {
-        const c = parseChordSymbol(sym);
-        return c ? [chordHarmonicKey(c)] : [];
-      });
-      out.push(chords.length > 0 ? chords.filter((x, j) => j === 0 || chords[j - 1] !== x) : undefined);
-    }
-  return out;
-}
-/** The piece's chords (root+quality keys), bar by bar (the same numbering as `detectDevices`). */
-function pieceRootsByBar(n: Normalized, ctx: RubricContext): Map<number, string[]> {
-  const shift = ctx.pickup ? 0 : 1;
-  const out = new Map<number, string[]>();
-  for (const s of harmonySlots(n)) {
-    if (!s.chord) continue;
-    const bar = R.floor(s.span[0]) + shift;
-    const here = out.get(bar) ?? [];
-    const key = chordHarmonicKey(s.chord);
-    if (here[here.length - 1] !== key) here.push(key);
-    out.set(bar, here);
-  }
-  return out;
-}
 const deviceCount: Impl<"device-count"> = (r, n, ctx) => {
   const found = detectDevices(n, { ...ctx, bars: windowBars(n, ctx) });
   // A song's own devices are not the learner's (JC4, review:robustness): with the song's chart passed (`songForm`),
   // a device counts only in a bar where the learner changed the chords (the bar its first chord sounds in).
-  const chart = songChartRoots(ctx);
-  const piece = chart ? pieceRootsByBar(n, ctx) : null;
-  // The piece is read past the song's end when it loops (the 64-bar window): bar 34 of a 32-bar song is its bar 2.
-  const songBars = chart ? chart.length - 1 : 0;
-  const changedAt = (bar: number): boolean => {
-    const want = chart?.[songBars > 0 && bar > songBars ? ((bar - 1) % songBars) + 1 : bar];
-    if (!want) return true;
-    const got = piece?.get(bar) ?? [];
-    return got.length !== want.length || got.some((x, i) => x !== want[i]);
-  };
-  const all = chart ? found.filter((d) => changedAt(d.bar)) : found;
+  const form = ctx.songForm;
+  const changedAt = form?.some((s) => s.chords)
+    ? compareChart(
+        harmonySlots(n),
+        form.flatMap((s) => Array.from({ length: s.bars }, (_, i) => s.chords?.[i] ?? [])),
+        !!ctx.pickup,
+      )
+    : null;
+  const all = changedAt ? found.filter((d) => changedAt(d.bar)) : found;
   // Each device once, with the bar it first sounds in ("each detected and named with its bar", CF-A).
   const first = new Map<string, number>();
   for (const d of all) if (!first.has(d.device)) first.set(d.device, d.bar);

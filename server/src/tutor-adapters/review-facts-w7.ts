@@ -3,7 +3,7 @@
 // piece. The plan is read from the capstone's own rubric (the tracks its rules name: the clave on `perc`, the
 // polyrhythm's two parts, the Euclidean bell, the walking bass), so a review talks about the parts the brief asks
 // for and nothing a learner's piece happens to contain by chance. The song a capstone reads (JC3's model head,
-// JC4's standard) comes from its answer key: its changes one a bar and its melody note by note, as
+// JC4's standard) comes from its answer key: its changes bar by bar and its melody note by note, as
 // `GradeContext.songMelody` gives it to the grader. A view that is not built, or throws on an odd piece, is left out.
 import type { CapstoneDef, MeterId, Rat, RubricRule, SongDef, TrackRef } from "@oak/content-kit";
 import { LABEL_ROLES, R } from "@oak/content-kit";
@@ -26,6 +26,8 @@ import {
   registerClashView,
   reharmView,
   type SongMelodyNote,
+  songChangesOf,
+  standInModel,
   tensionView,
   twoFiveView,
   voicingView,
@@ -43,10 +45,14 @@ export interface W7ViewPlan {
    */
   walking: { bass: TrackRef; harmony: TrackRef; ifWalking?: boolean } | null;
   comping: TrackRef | null;
-  /** JC3: the changes one a bar the A sections keep, and the model head's notes (when its answer key exists). */
-  contrafact: { changes: string[]; model: SongMelodyNote[] | null } | null;
-  /** JC4: the standard's changes one a bar and its melody (null when its answer key has no melody layer). */
-  reharm: { reference: string[]; melody: SongMelodyNote[] | null; pickup: boolean } | null;
+  /** JC3 checks the same two references in the tutor, the grader and the checklist. */
+  contrafact: {
+    changes: string[];
+    model: SongMelodyNote[] | null;
+    lessonModel: ReturnType<typeof standInModel>;
+  } | null;
+  /** JC4: every change in the standard and its melody (null when its answer key has no melody layer). */
+  reharm: { reference: string[][]; melody: SongMelodyNote[] | null; pickup: boolean } | null;
   /** Swing and microtiming per track: every learner track (`"all"`) or none. */
   feel: "all" | null;
   clave: TrackRef | null;
@@ -71,32 +77,19 @@ export const EMPTY_W7_PLAN: W7ViewPlan = {
 type RuleBody = RubricRule & { fn?: string; params?: Record<string, unknown>; [k: string]: unknown };
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
-/** One chord a bar from a song's lead sheet (the first chord of each bar, held), `answerKey.bars` long. */
-export function songChanges(song: Pick<SongDef, "answerKey">): string[] {
-  const chords = song.answerKey.chords ?? [];
-  const out: string[] = [];
-  let last = chords[0]?.symbol ?? "";
-  for (let b = 1; b <= song.answerKey.bars; b++) {
-    last = chords.filter((c) => c.bar === b).sort((x, y) => x.beat - y.beat)[0]?.symbol ?? last;
-    out.push(last);
-  }
-  return out;
-}
-
 /**
- * The song a capstone draft is on: a `song.*` tag of the draft that the capstone offers, else its only song, else
- * null (the app's `songOfDraft`). Only songs with an answer key are returned.
+ * Mirror the app's `songOfDraft`. Before JC4 offered a second tune its untagged drafts were all on Georgia.
  */
 export function songOfCapstone(
-  def: Pick<CapstoneDef, "song">,
+  def: Pick<CapstoneDef, "id" | "song">,
   tags: readonly string[],
   songs: readonly SongDef[],
 ): SongDef | null {
-  const offered = ((def as { song?: readonly string[] }).song ?? []).filter((id) =>
-    songs.some((s) => s.id === id),
-  );
+  const offered: readonly string[] = def.song ?? [];
   const tagged = tags.find((t) => t.startsWith("song.") && offered.includes(t));
-  const id = tagged ?? (offered.length === 1 ? offered[0] : null);
+  const legacy =
+    def.id === "JC4" && offered.includes("song.georgia-on-my-mind") ? "song.georgia-on-my-mind" : null;
+  const id = tagged ?? legacy ?? (offered.length === 1 ? offered[0] : null);
   return id ? (songs.find((s) => s.id === id) ?? null) : null;
 }
 
@@ -120,7 +113,11 @@ export function w7PlanFor(
     if (r.rule === "custom" && r.fn === "walking-bass")
       plan.walking = { bass: str(p.bass) ?? "@bass", harmony: str(p.harmony) ?? "@chords" };
     if (r.rule === "custom" && r.fn === "contrafact" && Array.isArray(p.changes))
-      plan.contrafact = { changes: (p.changes as unknown[]).map(String), model: melodyOf };
+      plan.contrafact = {
+        changes: (p.changes as unknown[]).map(String),
+        model: melodyOf,
+        lessonModel: standInModel(p),
+      };
     if (r.rule === "custom" && r.fn === "clave-aligned") {
       const t = str(p.track);
       if (t) plan.claveAlign.push(t);
@@ -147,7 +144,7 @@ export function w7PlanFor(
   // JC4: the standard's changes and its melody, so the review can say which devices replaced which chords and
   // whether the tune stayed as written.
   if (id === "JC4" && song)
-    plan.reharm = { reference: songChanges(song), melody: melodyOf, pickup: song.pickup !== undefined };
+    plan.reharm = { reference: songChangesOf(song), melody: melodyOf, pickup: song.pickup !== undefined };
   return plan;
 }
 
@@ -239,15 +236,7 @@ export function w7Inputs(
   }
   if (plan.contrafact) {
     const k = plan.contrafact;
-    const v = safe(() =>
-      ok(
-        contrafactView(n, {
-          ...c,
-          changes: k.changes,
-          ...(k.model && k.model.length > 0 ? { model: k.model } : {}),
-        }),
-      ),
-    );
+    const v = safe(() => ok(contrafactView(n, { ...c, ...k })));
     if (v) out.contrafact = v as never;
   }
   if (plan.feel) out.feel = safe(() => feelView(n, c)) as never;

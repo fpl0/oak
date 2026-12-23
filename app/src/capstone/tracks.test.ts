@@ -7,6 +7,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { SongDef } from "@oak/content-kit";
 import * as grader from "@oak/grader";
 import { belowLowIntervalLimit } from "@oak/theory";
+import body from "../../../content/repertoire/body-and-soul/song.ts";
 import georgia from "../../../content/repertoire/georgia-on-my-mind/song.ts";
 import sgb from "../../../content/repertoire/sweet-georgia-brown/song.ts";
 import { toolbox } from "../../../content/toolbox.ts";
@@ -71,11 +72,17 @@ function reharmed(code: string): string {
 }
 
 describe("songs", () => {
-  test("JC3 reads I Got Rhythm; JC4 uses Georgia on My Mind without a picker; AC1 offers two songs and picks", () => {
+  test("JC3 reads I Got Rhythm; JC4 and AC1 offer two songs and remember the draft’s choice", () => {
     expect(songsOf(capstone("JC3"))).toEqual(CAPSTONE_SONGS.JC3 as never);
     expect(picksSong(capstone("JC3"))).toBe(false);
     expect(usesSongDraft(capstone("JC3"))).toBe(false);
-    expect(picksSong(capstone("JC4"))).toBe(false);
+    const jc4 = capstone("JC4");
+    expect(songsOf(jc4)).toEqual(["song.georgia-on-my-mind", "song.body-and-soul"]);
+    expect(picksSong(jc4)).toBe(true);
+    expect(songOfDraft(jc4, ["flavour.pop", body.id])).toBe(body.id);
+    expect(songOfDraft(jc4, [georgia.id])).toBe(georgia.id);
+    // Old drafts without a song tag are Georgia even if the song order changes.
+    expect(songOfDraft({ ...jc4, song: [body.id, georgia.id] }, [])).toBe(georgia.id);
     expect(usesSongDraft(capstone("JC4"))).toBe(true);
     expect(picksSong(capstone("AC1"))).toBe(true);
     expect(usesSongDraft(capstone("AC1"))).toBe(true);
@@ -86,11 +93,11 @@ describe("songs", () => {
     expect(songOfDraft(capstone("AC1"), ["flavour.pop"])).toBeNull();
     expect(songOfDraft(capstone("JC3"), [])).toBe("song.i-got-rhythm");
   });
-  test("the original changes: one chord a bar, 32 bars, the turnaround's G7 in bar 31", () => {
+  test("the original changes: 32 bars, including both chords in the bar 31 turnaround", () => {
     const ch = originalChanges(song);
     expect(ch).toHaveLength(32);
-    expect(ch[0]).toBe("D7");
-    expect(ch[30]).toBe("G7");
+    expect(ch[0]).toEqual(["D7"]);
+    expect(ch[30]).toEqual(["G7", "C7"]);
     expect(changesPattern(song)).toContain("[G7 C7]");
   });
 });
@@ -129,7 +136,7 @@ describe("JC4: the reharmonisation draft", () => {
     const rows = reharmRows(view);
     expect(rows.map((r) => r.text)).toEqual([
       "Bar 11: B♭m7, a backdoor (the song has C7 in this bar).",
-      "Bar 31: G♭7, a tritone sub (the song has G7 in this bar).",
+      "Bar 31: G♭7, a tritone sub (the song has C7 in this bar).",
     ]);
     expect(deviceTally(view, 3)).toEqual({
       text: "2 different devices of 3: backdoor, tritone sub.",
@@ -139,6 +146,19 @@ describe("JC4: the reharmonisation draft", () => {
     const r = await gradePiece("JC4", code, song.key, { songMelody: mel });
     expect(r.rubric?.find((x) => x.ruleId === "melody")?.ok).toBe(true);
     expect(r.rubric?.find((x) => x.ruleId === "devices")?.ok).toBe(false);
+  });
+  test("a change under Body and Soul’s repeated opening E♭m7 replaces A♭7 on beat three", async () => {
+    const code = reharmStarter(body).replace("[Ebm7 Ab7]", "[Ebm7 D7b13]");
+    const view = grader.reharmView(await evalPiece(code), {
+      meter: body.meter,
+      bars: body.answerKey.bars,
+      key: body.key,
+      code,
+      reference: originalChanges(body),
+    });
+    expect(view).toMatchObject({
+      devices: [{ device: "tritone sub", bar: 2, was: "Ab7", now: "D7b13" }],
+    });
   });
   test("the melody line is the one locked range; a changed melody is noticed (and fails the rule)", async () => {
     const start = reharmStarter(song);
@@ -157,53 +177,57 @@ describe("JC4: the reharmonisation draft", () => {
     expect(r.rubric?.find((x) => x.ruleId === "melody")?.ok).toBe(false);
     expect(lockedMelodyEditable('chords: chord("<C>")')).toBeUndefined();
   });
-  test("JC4 workedStart returns reharmStarter(georgia) with clean voicings and ownStart keeps the locked melody", async () => {
-    const jc4 = capstone("JC4");
-    const georgiaSong = georgia as SongDef;
-    const worked = workedStart(jc4, georgiaSong);
-    expect(worked).toBe(reharmStarter(georgiaSong));
-    expect(workedStart(jc4, null)).toBeNull();
-    if (!worked) throw new Error("expected JC4 workedStart");
+  for (const standard of [georgia, body]) {
+    test(`JC4: ${standard.title} starts with clean voicings, a locked melody and no devices`, async () => {
+      const jc4 = capstone("JC4");
+      const target = standard as SongDef;
+      const worked = workedStart(jc4, target);
+      expect(worked).toBe(reharmStarter(target));
+      expect(workedStart(jc4, null)).toBeNull();
+      if (!worked) throw new Error("expected JC4 workedStart");
 
-    const bare = ownStart(jc4, worked);
-    expect(bare).not.toBeNull();
-    expect(melodySpan(bare ?? "")?.text).toBe(melodySpan(worked)?.text);
-    expect(melodyTouched(bare ?? "", georgiaSong)).toBe(false);
+      const bare = ownStart(jc4, worked);
+      expect(bare).not.toBeNull();
+      expect(melodySpan(bare ?? "")?.text).toBe(melodySpan(worked)?.text);
+      expect(melodyTouched(bare ?? "", target)).toBe(false);
 
-    const toNum = ([a, b]: readonly [number, number]) => a / b;
-    const piece = await evalPiece(worked);
-    const mel = piece.all.filter((e) => e.track === "mel" && e.midi !== null);
-    const ch = piece.all.filter((e) => e.track === "chords" && e.midi !== null);
-    expect(mel.length).toBeGreaterThan(0);
-    expect(new Set(ch.map((c) => Math.floor(toNum(c.onset)))).size).toBe(32);
-    let buried = 0;
-    let m2 = 0;
-    let lil = 0;
-    for (const m of mel) {
-      const mStart = toNum(m.onset);
-      const mEnd = mStart + toNum(m.dur);
-      const sounding = ch.filter((c) => {
-        const cStart = toNum(c.onset);
-        const cEnd = cStart + toNum(c.dur);
-        return cStart < mEnd - 1e-6 && cEnd > mStart + 1e-6;
-      });
-      if (!sounding.length) continue;
-      if (Math.max(...sounding.map((c) => c.midi as number)) > (m.midi as number)) buried++;
-      for (const c of sounding) if (Math.abs((m.midi as number) - (c.midi as number)) === 1) m2++;
-    }
-    const byOnset = new Map<string, number[]>();
-    for (const c of ch) {
-      const k = `${c.onset[0]}/${c.onset[1]}`;
-      byOnset.set(k, [...(byOnset.get(k) ?? []), c.midi as number]);
-    }
-    for (const [, ms] of byOnset) {
-      const s = [...new Set(ms)].sort((a, b) => a - b);
-      for (let i = 0; i + 1 < s.length; i++) {
-        if (belowLowIntervalLimit(s[i] as number, s[i + 1] as number)) lil++;
+      const toNum = ([a, b]: readonly [number, number]) => a / b;
+      const piece = await evalPiece(worked);
+      const view = grader.reharmView(piece, { meter: "4/4", bars: 32, reference: originalChanges(target) });
+      expect(view).toMatchObject({ devices: [] });
+      const mel = piece.all.filter((e) => e.track === "mel" && e.midi !== null);
+      const ch = piece.all.filter((e) => e.track === "chords" && e.midi !== null);
+      expect(mel.length).toBeGreaterThan(0);
+      expect(new Set(ch.map((c) => Math.floor(toNum(c.onset)))).size).toBe(32);
+      let buried = 0;
+      let m2 = 0;
+      let lil = 0;
+      for (const m of mel) {
+        const mStart = toNum(m.onset);
+        const mEnd = mStart + toNum(m.dur);
+        const sounding = ch.filter((c) => {
+          const cStart = toNum(c.onset);
+          const cEnd = cStart + toNum(c.dur);
+          return cStart < mEnd - 1e-6 && cEnd > mStart + 1e-6;
+        });
+        if (!sounding.length) continue;
+        if (Math.max(...sounding.map((c) => c.midi as number)) > (m.midi as number)) buried++;
+        for (const c of sounding) if (Math.abs((m.midi as number) - (c.midi as number)) === 1) m2++;
       }
-    }
-    expect({ buried, m2, lil }).toEqual({ buried: 0, m2: 0, lil: 0 });
-  });
+      const byOnset = new Map<string, number[]>();
+      for (const c of ch) {
+        const k = `${c.onset[0]}/${c.onset[1]}`;
+        byOnset.set(k, [...(byOnset.get(k) ?? []), c.midi as number]);
+      }
+      for (const [, ms] of byOnset) {
+        const s = [...new Set(ms)].sort((a, b) => a - b);
+        for (let i = 0; i + 1 < s.length; i++) {
+          if (belowLowIntervalLimit(s[i] as number, s[i + 1] as number)) lil++;
+        }
+      }
+      expect({ buried, m2, lil }).toEqual({ buried: 0, m2: 0, lil: 0 });
+    });
+  }
 });
 
 describe("AC1: two versions", () => {

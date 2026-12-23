@@ -1,16 +1,12 @@
 // JC3 Rhythm-Changes Contrafact (contracts §6.6 JC3, content/specs/J5.md): the brief of content/capstones.ts graded
 // through the real grader in capstone mode, the way the capstone workspace grades it, with the model head passed as
 // `GradeContext.songMelody` (the host reads it from I Got Rhythm's answer key).
-//   - The model: until author:repertoire's answer key for song.i-got-rhythm exists, a STAND-IN head written for this
-//     test (Oak's own riff tune on rhythm changes, 32 bars), never served. Once the key exists, the last block grades
-//     the reference against the real head and the real head as a learner's tune.
+//   - The tests use Oak's own 32-bar riff for controlled comparisons, then the printed refrain and J4.L04's head.
 //   - Every graded claim is a piece: the reference and three other right heads pass every required line (one per
 //     shipped flavour's sounds); the model's own head, a bridge of one bar a chord, a VI7 in the A, a bridge tune on
 //     roots, a muted tune, 24 bars and the starter each fail exactly the lines named.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import type { CapstoneDef, GradeResult, SongDef } from "@oak/content-kit";
+import type { CapstoneDef, GradeResult } from "@oak/content-kit";
 import { R, stripMarkers } from "@oak/content-kit";
 import * as grader from "@oak/grader";
 import {
@@ -23,6 +19,7 @@ import {
   JC3_STAND_IN,
   JC3_TEMPLATE,
 } from "../../../capstones.ts";
+import rhythm from "../../../repertoire/i-got-rhythm/song.ts";
 import { toolbox } from "../../../toolbox.ts";
 import { evaluate, lint, unlockedFor } from "../../../validate/harness.ts";
 import { JC3_PIECES } from "./pieces.ts";
@@ -280,7 +277,10 @@ describe("heads that pass every required line", () => {
       "the reference quoting two bars of the old head (funk: rhodes and finger bass, tenor)",
       head({
         bpm: 176,
-        melA: REF_A.replace("<[d5 ~ bb4 d5] [eb5 ~ f5 ~]", "<[bb4 c5 d5 f5] [g5 ~ ~ ~]"),
+        melA: REF_A.replace(
+          "<[d5 ~ bb4 d5] [eb5 ~ f5 ~] [d5 ~ bb4 g4]",
+          "<[bb4 c5 d5 f5] [g5 ~ ~ ~] [d5 ~ g4 bb4]",
+        ),
         melB: REF_B,
         sounds: { chords: "rhodes", bass: "fingerbass", lead: "tenor" },
       }),
@@ -299,10 +299,17 @@ describe("heads that pass every required line", () => {
 });
 
 describe("heads that fail, each on the line it breaks", () => {
+  test("two bars from the model plus one from the lesson in all three A sections is nine bars", async () => {
+    const melA = REF_A.replace("<[d5 ~ bb4 d5] [eb5 ~ f5 ~]", "<[bb4 c5 d5 f5] [g5 ~ ~ ~]");
+    const r = await grade(head({ melA, melB: REF_B }), MODEL);
+    expect(failing(r)).toEqual(["original"]);
+    expect(detail(r, "original")).toContain("28%");
+    expect(detail(r, "original")).toContain("I Got Rhythm or the head you read in Reading a Standard");
+  });
   test("the model's own head as the tune fails `original` alone, naming the bars it repeats", async () => {
     const r = await grade(head({ melA: MODEL_A, melB: MODEL_B }), MODEL);
     expect(failing(r)).toEqual(["original"]);
-    expect(detail(r, "original")).toMatch(/repeat the old head \(bar 1, 2, 3\)/);
+    expect(detail(r, "original")).toMatch(/repeat the head of I Got Rhythm \(bar 1, 2, 3\)/);
   });
   test("the same head an octave lower is still the old head", async () => {
     const r = await grade(head({ melA: MODEL_A, melB: MODEL_B, melTail: ".transpose(-12)" }), MODEL);
@@ -369,7 +376,7 @@ describe("heads that fail, each on the line it breaks", () => {
   });
 });
 
-// --- the stand-in model: J4.L04's head, while I Got Rhythm has no answer key (W7 gate, decision 80) ---------------
+// --- the lesson melody, also used in content checks without a grade context -------------------------------------
 
 /** J4.L04's head, pinned to that lesson: one of its reference solutions plays exactly `J4_HEAD_A`. */
 async function j4l04HeadNotes(): Promise<number[][]> {
@@ -380,7 +387,7 @@ async function j4l04HeadNotes(): Promise<number[][]> {
   return notes.map((x) => [x.onset[0], x.onset[1], x.dur[0], x.dur[1], x.midi]);
 }
 
-describe("without I Got Rhythm's key the brief's stand-in is the model (decision 80)", () => {
+describe("the brief still checks J4.L04 when the host supplies no melody", () => {
   test("the stand-in is J4.L04's head, note for note, in the three A sections", async () => {
     expect(JC3_STAND_IN.notes.map((x): number[] => [...x])).toEqual(await j4l04HeadNotes());
     expect([...JC3_STAND_IN.at]).toEqual([0, 8, 24]);
@@ -409,10 +416,6 @@ describe("without I Got Rhythm's key the brief's stand-in is the model (decision
     const r = await grade(head({ melA: A, melB: REF_B, melTail: ".transpose(-12)" }));
     expect(failing(r)).toContain("original");
   });
-  test("a host's songMelody wins over the stand-in", async () => {
-    const r = await grade(head({ melA: MODEL_A, melB: MODEL_B }), MODEL);
-    expect(detail(r, "original")).toMatch(/repeat the old head/);
-  });
 });
 
 /** J4.L04's HEAD_BARS as written there (pinned against the lesson by the stand-in test above). */
@@ -427,28 +430,29 @@ const J4_HEAD_A = [
   "[c5@2 a4@2]",
 ];
 
-// --- the real model, once author:repertoire has written it -------------------------------------------------------
-
-const IGR = join(import.meta.dir, "..", "..", "..", "repertoire", "i-got-rhythm", "song.ts");
 describe("against I Got Rhythm's answer key (song.i-got-rhythm)", () => {
-  if (!existsSync(IGR)) {
-    test.todo("the reference passes `original`; the head itself fails it (no answer key yet)");
-    return;
-  }
-  test("the reference passes `original`; the head itself, as a learner's tune, fails it", async () => {
-    const song = ((await import(IGR)) as { default: SongDef }).default;
-    const layer = (song.answerKey.layers.melody ?? "").replace(/^[A-Za-z_$][\w$]*\s*:\s*/, "");
+  const layer = (rhythm.answerKey.layers.melody ?? "").replace(/^[A-Za-z_$][\w$]*\s*:\s*/, "");
+  let notes: grader.SongMelodyNote[];
+  beforeAll(async () => {
     expect(layer).not.toBe("");
-    const shift = song.pickup ? 1 : 0;
-    const notes = (await melodyNotes(`melody: ${layer}`, song.answerKey.bars + shift)).map((x) => ({
-      ...x,
-      onset: R.sub(x.onset, [shift, 1]),
-    }));
-    const ok = await grade(REFERENCE, notes);
-    expect(failing(ok)).toEqual([]);
+    expect(rhythm.answerKey.bars).toBe(34);
+    notes = await melodyNotes(`melody: ${layer}`, rhythm.answerKey.bars);
+    expect(notes.some((x) => R.floor(x.onset) === 33)).toBe(true);
+  });
+  test("the 32-bar reference passes, and copying the printed refrain fails originality", async () => {
+    expect(failing(await grade(REFERENCE, notes))).toEqual([]);
     const copy = `${REFERENCE.split("\nmel:")[0]}\nmel: ${layer}`;
     const r = await grade(copy, notes);
     expect(failing(r)).toContain("original");
+    expect(detail(r, "original")).toContain("repeat the head of I Got Rhythm (bar 1, 2, 3)");
+  });
+  test("loading the refrain preserves the lesson check and the allowance for short quotes", async () => {
+    const r = await grade(JC3_PIECES.oldHead, notes);
+    expect(failing(r)).toEqual(["original"]);
+    // The three lesson A sections and the printed refrain's C in bar 24 are shared.
+    expect(detail(r, "original")).toContain("78%");
+    expect(detail(r, "original")).toContain("the head you read in Reading a Standard (bar 1, 2, 3)");
+    expect(failing(await grade(JC3_PIECES.quote, notes))).toEqual([]);
   });
 });
 

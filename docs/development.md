@@ -96,6 +96,14 @@ bun run walkthrough:check wt.switch-angel-trance-again
 
 The first command reports missing or changed files without downloading anything. The second renders each step in headless Chromium. Without `--verify`, the fetcher asks before retrieving remote sources and uses `yt-dlp` for video. The seven step files have `oak:` sources and require an existing local copy or backup. The fetcher alone cannot recreate them.
 
+The [walkthrough test](../content/validate/walkthroughs.test.ts) only needs the seven step files. To require this check in an isolated profile, point it at the `walkthroughs` folder of an existing local backup. This reads the step files in place and leaves the learner database untouched.
+
+```sh
+OAK_WALKTHROUGH_FIXTURES="/path/to/backup/data/walkthroughs" bun test --isolate content/validate/walkthroughs.test.ts
+```
+
+An explicit path makes missing files a failure. Without it, the test first looks for the profile's `steps/` folder, then for a private copy under `walkthrough-local/wt.switch-angel-trance-again/steps/` at the checkout root. Keep the entire set together. The test checks each file's size, hash and Toolbox entries and never fills gaps from another copy. A checkout without either source reports a skip. Git ignores `walkthrough-local/`, and the desktop build excludes it.
+
 ## Desktop builds
 
 On an Apple silicon Mac, start from the repository root after installing dependencies and mirroring the pack.
@@ -109,7 +117,7 @@ node desktop/scripts/smoke.cjs
 
 The [staging script](../desktop/scripts/stage.sh) packages the built app, production dependencies, Bun and the locked sound pack. `OAK_SRC=<checkout>` selects another source tree. The DMG, ZIP and app appear in `desktop/release/`.
 
-The [smoke test](../desktop/scripts/smoke.cjs) uses a temporary learner and browser profile. It checks audio, editing, Quiet mode, saving and reopening a sketch, transcription, Studio and the map. Pass another path to `Oak.app` to check that bundle.
+The [smoke test](../desktop/scripts/smoke.cjs) uses a temporary learner and browser profile. It checks audio, editing, Quiet mode, saving and reopening a sketch, transcription, Studio and the map. It also restores a backup and checks that one right-arrow press saves the font size exactly once and that the size and High contrast survive a reload. Pass another path to `Oak.app` to check that bundle.
 
 ## Releases
 
@@ -120,7 +128,7 @@ version=$(node -p "require('./desktop/package.json').version")
 desktop/scripts/release.sh "$version" --dry-run --no-blog --no-install
 ```
 
-Remove `--dry-run` to build the pushed commit in a clean worktree, package it and write `SHA256SUMS`. Review the notes and assets before confirming publication. Use `--notes-file <path>` for custom notes and `--sha <commit>` to select a commit. For a build you can inspect before publishing, add `--no-publish --keep-worktree`.
+Remove `--dry-run` to build the pushed commit in a clean worktree, package it and run the smoke test against the resulting app. A publishing run also checks the lead sheets, the two jazz scores, JC3, JC4 and all seven private walkthrough steps. It reads the steps from `OAK_WALKTHROUGH_FIXTURES`, the original checkout’s `walkthrough-local/` or the profile’s `walkthroughs/`, in that order. Missing steps fail the publishing run. Local builds with `--no-publish` do not require private files. A failure stops the release before checksums or publication. Review the notes and assets before confirming publication. Use `--notes-file <path>` for custom notes and `--sha <commit>` to select a commit. For a build you can inspect before publishing, add `--no-publish --keep-worktree`.
 
 The blog edit and replacement of `/Applications/Oak.app` are separate optional steps. Keep `--no-blog --no-install` to skip them. The script asks before each outward action unless you pass `--yes`.
 

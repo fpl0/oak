@@ -611,12 +611,12 @@ export const WAVE7_SEED_DESCRIPTIONS: readonly DevSeedPoint[] = [
   {
     point: "JC3 open",
     description:
-      "J.CP2 passed and J5.L05 done (JC1 and JC2 released). Today: JC3.S1; JC4 is open too once a standard is written.",
+      "J.CP2 passed and J5.L05 done. JC1 and JC2 are released. JC3.S1 is next, and JC4 is open too.",
   },
   {
     point: "JC4 open",
     description:
-      "JC3 released (a rhythm-changes contrafact in B♭, 32 bars AABA; its `original` line cannot run until I Got Rhythm has an answer key, every other required line passes). Today: JC4.S1 on Georgia on My Mind.",
+      "JC3 released. The 32-bar AABA contrafact in B♭ passes the originality check against I Got Rhythm and Reading a Standard. JC4.S1 opens on Georgia on My Mind.",
   },
   {
     point: "JC4.S2 done",

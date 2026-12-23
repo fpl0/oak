@@ -288,6 +288,10 @@ export function Loaded({
   const songQ = useSong(songId);
   const song = songQ.data ?? null;
   const songMelody = useSongMelody(song);
+  // These comparisons need the printed head (JC3) or the original standard (JC4).
+  // Wait for the song and its notes before checking a draft or advancing a session.
+  const missingReference = (def.id === "JC3" || def.id === "JC4") && !songMelody.data?.length;
+  const loadingReference = missingReference && (songQ.isFetching || songMelody.isFetching);
   // The song's chart for a device-counting brief (JC4), keyed by the brief and the song's id only, so a re-render
   // that hands over equal objects never restarts the live check (the check waits 650 ms of quiet).
   const countsDevices = (def.brief?.rubric ?? []).some((r) => r.rule === "device-count");
@@ -387,7 +391,7 @@ export function Loaded({
       setLive((s) => (s.checking ? { ...s, checking: false } : s));
       return;
     }
-    if (unlocksQ.isPending) return;
+    if (unlocksQ.isPending || missingReference) return;
     const my = ++seq.current;
     setLive((s) => ({ ...s, checking: true }));
     const delay = liveRef.current.outcome === null ? 0 : 650;
@@ -403,7 +407,7 @@ export function Loaded({
       );
     }, delay);
     return () => clearTimeout(t);
-  }, [def, code, unlocked, unlocksQ.isPending, checkExtras, importReview]);
+  }, [def, code, unlocked, unlocksQ.isPending, checkExtras, importReview, missingReference]);
 
   const band = bandOn
     ? bandFor(
@@ -517,7 +521,7 @@ export function Loaded({
   };
 
   const checkMyTrack = async (): Promise<Official | null> => {
-    if (checkingNow) return null;
+    if (checkingNow || missingReference) return null;
     setCheckingNow(true);
     try {
       const src = codeRef.current;
@@ -551,11 +555,12 @@ export function Loaded({
       const today = sessionReadiness(rows, final, practice(outcome));
       const following = def.sessionDefs[nextIndex + 1];
       const count = today && today.required === 1 ? "requirement" : "requirements";
-      // CF-A: the check names the devices it found, with their bars, and which are still open.
+      // JC4 counts only changes the learner made. CF-A counts every device in the piece.
+      const hits = outcome.reharm?.devices ?? outcome.analysis?.deviceList ?? [];
       const counter = brief.rubric.find((x) => x.rule === "device-count");
       const devicesLine =
         counter && counter.rule === "device-count" && outcome.result.status !== "error"
-          ? `Devices: ${deviceSummary(deviceRows(counter.devices, outcome.analysis?.deviceList ?? []), counter.min)}`
+          ? `Devices: ${deviceSummary(deviceRows(counter.devices, hits), counter.min)}`
           : null;
       setNotice({
         code: src,
@@ -613,7 +618,7 @@ export function Loaded({
   };
 
   const finishSession = async () => {
-    if (!nextSession) return;
+    if (!nextSession || analysisGate || missingReference) return;
     try {
       const { sketchId } = await save(codeRef.current, true);
       await flushTime();
@@ -814,6 +819,7 @@ export function Loaded({
   const stale = outcome !== null && outcome.code !== code;
   const initialResult =
     outcome === null &&
+    !missingReference &&
     !state.draftChangedSinceCheck &&
     code === initialCode &&
     (state.lastResult?.rubric?.length ?? 0) > 0
@@ -829,8 +835,8 @@ export function Loaded({
   );
   const ready = readiness(rows);
   // JC4.S1 is the analysis (transcribe's analysis stage): the session ends once it is checked or shown.
-  const [analysisDone, setAnalysisDone] = useState(false);
-  const analysisGate = def.id === "JC4" && nextIndex === 0 && !allDone && song !== null && !analysisDone;
+  const [analysedSong, setAnalysedSong] = useState<string | null>(null);
+  const analysisGate = def.id === "JC4" && nextIndex === 0 && !allDone && (!song || analysedSong !== song.id);
   const beyond =
     outcome && !stale
       ? beyondBrief(brief.rubric, outcome.result, {
@@ -886,6 +892,7 @@ export function Loaded({
                 bars: outcome.bars,
                 form,
                 analysis: outcome.analysis,
+                deviceHits: outcome.reharm?.devices,
               }
             : null,
         ),
@@ -953,7 +960,7 @@ export function Loaded({
   const checkedPassing =
     official && readiness(checklistOf(brief.rubric, official.outcome.result)).ready ? official.code : null;
   const gate = releaseGate({
-    liveReady: ready.ready && !stale && !live.checking,
+    liveReady: ready.ready && !stale && !live.checking && !missingReference,
     checkedPassingCode: checkedPassing,
     code,
     checkedHere: official !== null,
@@ -1210,6 +1217,7 @@ export function Loaded({
             <Button
               variant="secondary"
               loading={checkingNow}
+              disabled={missingReference}
               icon={<CheckCheck aria-hidden className="size-4" />}
               onClick={() => void checkMyTrack()}
               data-testid="check-track"
@@ -1223,7 +1231,7 @@ export function Loaded({
               <Button
                 variant="primary"
                 loading={complete.isPending}
-                disabled={analysisGate}
+                disabled={analysisGate || missingReference}
                 title={
                   analysisGate
                     ? "Check the analysis first (or show it): this session is the analysis"
@@ -1358,6 +1366,27 @@ export function Loaded({
                 <span data-testid="capstone-key-note">{keyNote}</span>
               </Callout>
             )}
+            {missingReference && !loadingReference && (
+              <Callout
+                tone="attention"
+                title={
+                  def.id === "JC3" ? "I Got Rhythm couldn’t open" : "The original standard couldn’t open"
+                }
+                actions={
+                  <Button
+                    size="sm"
+                    data-testid="retry-song"
+                    onClick={() => void (song ? songMelody.refetch() : songQ.refetch())}
+                  >
+                    Retry
+                  </Button>
+                }
+              >
+                {def.id === "JC3"
+                  ? "You can keep editing and saving. Oak needs both reference tunes to check your melody."
+                  : "You can keep editing and saving. Retry to load the original melody and chords before continuing."}
+              </Callout>
+            )}
             {live.error && !evalError && (
               <Callout tone="attention" title="The live check stopped">
                 {live.error} The next edit tries again.
@@ -1383,7 +1412,6 @@ export function Loaded({
               outcome={stale ? null : outcome}
               form={form}
               song={song}
-              songLoading={songId !== null && songQ.isPending}
               songMelody={songMelody.data ?? null}
               sketchId={draftSaver.sketchId}
               band={band}
@@ -1397,7 +1425,7 @@ export function Loaded({
                 setCode(next);
               }}
               onBars={onBars}
-              onAnalysis={setAnalysisDone}
+              onAnalysis={(done) => setAnalysedSong(done ? songId : null)}
             />
             {!importReview &&
               draftSaver.sketchId &&

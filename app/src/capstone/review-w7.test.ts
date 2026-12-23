@@ -9,7 +9,7 @@
 // - RC2's bell row (`perc3`, E(5,16)) listed the bass's tresillo as a ticked E(3, 8) under an open bell line;
 // - RC1's stab line ticked "1 of 10 notes an 8th or shorter" and read a 16-bar piece's hits as "in 8 bars";
 // - a one-bar vamp "lands on the one in all 1 bars".
-// JC3's `original` line cannot be judged here: no I Got Rhythm answer key exists yet (listed for the gate).
+// JC3 compares both heads in jazz-opening.test.ts and content/advanced/capstones/JC3/jc3.test.ts.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { KeySpec, SongDef } from "@oak/content-kit";
 import { evaluateForGrading, formView, keyEstimate, modeView, type SongMelodyNote } from "@oak/grader";

@@ -187,6 +187,19 @@ in_dir "$WT" bun install --frozen-lockfile
 run mkdir -p "$WT/sounds/pack"
 run rsync -a --exclude .DS_Store "$SOUNDS_FROM/sounds/pack/$PACK_VERSION" "$WT/sounds/pack/"
 in_dir "$WT" bun run build
+if [ "$PUBLISH" = 1 ]; then
+  # A clean worktree has no private walkthrough files. Read them in place
+  # and require the comparison to run before publishing a release.
+  FIXTURES="${OAK_WALKTHROUGH_FIXTURES:-$REPO/walkthrough-local}"
+  if [ -z "${OAK_WALKTHROUGH_FIXTURES:-}" ] && [ ! -d "$FIXTURES" ]; then
+    FIXTURES="${OAK_DATA_DIR:-$HOME/.oak}/walkthroughs"
+  fi
+  [[ "$FIXTURES" = /* ]] || FIXTURES="$PWD/$FIXTURES"
+  in_dir "$WT" env OAK_WALKTHROUGH_FIXTURES="$FIXTURES" bun test --isolate \
+    content/validate/walkthroughs.test.ts packages/notation/src/corpus.test.ts \
+    content/repertoire/{body-and-soul,i-got-rhythm}/song.test.ts \
+    content/advanced/capstones/{JC3/jc3,JC4/jc4}.test.ts
+fi
 
 # --- 2. package -----------------------------------------------------------------------------------------------
 say "2. Package the desktop app"
@@ -200,6 +213,7 @@ if [ "$DRY" = 0 ]; then
   BUILT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
   [ "$BUILT" = "$VERSION" ] || die "the built app says version $BUILT, not $VERSION"
 fi
+in_dir "$WT/desktop" node scripts/smoke.cjs "$APP"
 
 # --- 3. checksums ---------------------------------------------------------------------------------------------
 say "3. Write SHA256SUMS"

@@ -4,6 +4,22 @@
 
 [Course review](README.md) · [Blind student trials](learners.md) · [Independent assessment](assessment.md) · [Exercise index](exercises.csv)
 
+## Follow-up after the 3.0.0 release
+
+On 23 December the final isolated run passed **28,531 tests in 1,195 files** with zero failures, skips or pending cases. All 37 desktop tests passed. TypeScript, lint, generated specs, the two capstone content checks and the production build passed. The [browser selection](#browser-selections) passed 47 of 47 on the first attempt, covering 12 files. This was a targeted browser run.
+
+The original review below records one skip and four deferred comparisons. The [walkthrough test](../../../content/validate/walkthroughs.test.ts) now ran against all seven original private step files. Their hashes, sizes and Toolbox references matched. The seven steps also rendered with the local sound pack. [Publishing](../../development.md#releases) requires the step files in place. A negative control with an absent source failed before packaging. The files remain outside Git and the desktop bundle.
+
+The four [jazz comparisons](../course-practice.md#jazz-repertoire) run unconditionally. JC3 recognises a copy of either reference tune and counts a bar shared by both once. JC4 starts both songs at zero devices. On Body and Soul the first E♭m7 lasts into bar 2. A change at beat three of bar 2 replaces A♭7. The chart, checklist, assessment and tutor now agree. The first session waits for the analysis and allows recovery if the reference fails to load. Untagged Georgia drafts retain their song.
+
+The new score exposed a separate L6 error. An extra dominant in the second half of a held bar earned full credit because the grader chose only the longest overlap. The [regression](../../../packages/grader/src/grade/decisions-wave6.test.ts) checks that the inserted chord costs the bar and names its beat. Repeating the right chord still passes.
+
+Six offline renders covered both settings, the first eight bars of the JC3 preview, both JC4 starters and an edited Body and Soul. All 170 bars had audio, with no missing sounds and a maximum absolute peak of 0.814. These comparisons do not substitute for a musician's edition review.
+
+The [native smoke test](../../../desktop/scripts/smoke.cjs) restores a temporary archive, reopens Appearance and checks focus and a single trusted right-arrow event on the font slider. It requires exactly one successful save against the restored revision and checks for 16 px and High contrast after reload. The earlier timeout had no saved font change. Its precise trigger was not established. The new test reports separately whether input arrived, Oak changed the value and the setting reached disk. Publication stops on any failure.
+
+The signed build of course `1b2071a05729` passed the native smoke test and strict signature verification before and after it ran. All 819 web assets and 198 generated content files matched the build. The sound pack check verified 714 files. The temporary app contained no learner database or private walkthrough steps. This check used disposable profiles and left the installed app unchanged.
+
 ## Evidence at the close of the review
 
 | Check | Result | Interpretation |
@@ -112,4 +128,18 @@ for f in $specs; do
 done
 bun run e2e --jobs 2 --shift 4120 $args
 
+```
+
+For the post-release regression run, use the same isolated data directory with the [private walkthrough steps](../../development.md#walkthrough-files) available. The following selection covers retries, restores, the slow Toolbox phrase, transcription, both jazz capstones and the first-bar prompts.
+
+```zsh
+specs=(app/src/capstone/e2e/{first-bar,jc4-song,w7-capstones}.pw.ts
+app/src/session/e2e/{durability,goal-create-retry,preferences,restore-tabs}.pw.ts
+app/src/transcribe/e2e/{save-recovery,w5-ladder,w5-songs}.pw.ts
+app/src/toolbox/e2e/{lenses,zz-memory}.pw.ts)
+args=()
+for f in $specs; do
+  args+=( --file "$f" )
+done
+bun run e2e --jobs 3 --quiet-jobs 1 --shift 3970 $args
 ```

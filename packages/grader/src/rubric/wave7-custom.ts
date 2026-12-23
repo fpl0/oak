@@ -670,8 +670,7 @@ const songChanges = (ctx: RubricContext): string[] =>
 /**
  * A stand-in model head written into the rubric (W7 gate, decision 80): `{ name, notes, at }`, where `notes` are one
  * section's notes as `[onsetNum, onsetDen, durNum, durDen, midi]` from the section's first bar and `at` the bars
- * (0-based) where that section starts. JC3 reads it while the song's own answer key is not on file, so the
- * contrafact rule still judges what is heard: a tune that repeats the head the course taught on these changes.
+ * (0-based) where that section starts. JC3 checks this lesson melody alongside the printed refrain.
  */
 export function standInModel(
   p: Record<string, unknown>,
@@ -716,14 +715,13 @@ const contrafact: CorrectionRule = (n, ctx, p) => {
     const gap = melodyGap(n, bars, { minBars, perBars: num(p, "perBars", bars) }, melRef);
     if (gap) return gap;
   }
-  // The song's own head when the host has it; else the stand-in the brief names (the head the course taught).
-  const standIn = ctx.songMelody && ctx.songMelody.length > 0 ? null : standInModel(p);
-  const model = ctx.songMelody && ctx.songMelody.length > 0 ? ctx.songMelody : (standIn?.notes ?? null);
   const v = contrafactView(n, {
     meter: ctx.meter,
     bars,
     changes,
-    ...(model ? { model } : {}),
+    model: ctx.songMelody ?? null,
+    modelName: str(p, "modelName", "the old head"),
+    lessonModel: standInModel(p),
     melody: melRef,
     harmony: str(p, "harmony", "@chords"),
     ...(ctx.pickup ? { pickup: ctx.pickup } : {}),
@@ -739,7 +737,7 @@ const contrafact: CorrectionRule = (n, ctx, p) => {
       detail: `${pct(v.changesRatio)} of the bars keep the song's changes; at least ${pct(minChanges)} (bar ${v.changedBars.slice(0, 3).join(", ")} ${v.changedBars.length === 1 ? "differs" : "differ"}). A contrafact keeps the old chords under a new tune`,
       ...(v.changedBars[0] ? { where: { bar: v.changedBars[0] } } : {}),
     };
-  if (!model)
+  if (!v.headName)
     return {
       ok: false,
       value: 0.5,
@@ -747,7 +745,7 @@ const contrafact: CorrectionRule = (n, ctx, p) => {
       credit: 0.5,
       detail: "the changes are the song's; its head is not available to check that your tune is new",
     };
-  const old = standIn ? standIn.name : "the old head";
+  const old = v.headName;
   return v.sharedMelodyRatio <= maxShared + EPS
     ? {
         ok: true,

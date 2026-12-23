@@ -118,7 +118,7 @@ const CASES: Case[] = [
     terms: JC34_TERMS,
     lines: [
       "form: A A B A (AABA); section bars count from the first full bar",
-      "contrafact: the model's changes kept in 100% of bars · the melody repeats the model's head in 9% of its bars (bars 1, 9, 25)",
+      "contrafact: the model's changes kept in 100% of bars · the melody repeats a reference tune in 9% of its bars (bars 1, 9, 25)",
       "walking_bass: bass · 32 bars · 8 walk without a fault · 24 with a fault",
       "walking_bass bar 1: beat 4 leaps 7 half steps into the next bar",
       "avoid_note: bar 5 · Eb5 is the 11 over Bb7, held or on the beat",

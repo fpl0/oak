@@ -65,6 +65,29 @@ describe("d11: the right root with the wrong quality earns no credit for its bar
     expect(r.score).toBe(1);
     expect(songLadderPassed(changes, r)).toBe(true);
   });
+  test("a wrong chord inside a held bar costs that bar and names the beat, even after the right chord", async () => {
+    const same = await gradeChanges(KEY.replace("F", "[F F]"));
+    expect(same.score).toBe(1);
+    // A single late chord still has to cover half the slot.
+    expect((await gradeChanges(KEY.replace("F", "[~ F]"))).score).toBe(1);
+    expect((await gradeChanges(KEY.replace("F", "[~@3 F]"))).score).toBeCloseTo(15 / 16, 6);
+    for (const [pattern, beat] of [
+      ["[F C7]", 3],
+      ["[F@3 G7]", 4],
+    ] as const) {
+      const wrong = await gradeChanges(KEY.replace("F", pattern));
+      expect(wrong.score).toBeCloseTo(15 / 16, 6);
+      expect(wrong.diagnostics?.find((d) => d.id === "harmony.rn")?.where).toMatchObject({ bar: 1, beat });
+    }
+    // Holding the right chords only for the first half of each bar cannot pass.
+    const all = await gradeChanges(
+      KEY.split(" ")
+        .map((symbol) => `[${symbol} G7]`)
+        .join(" "),
+    );
+    expect(all.score).toBe(0);
+    expect(songLadderPassed(changes, all)).toBe(false);
+  });
   test("every V7 written minor fails, and the first such bar is named", async () => {
     const r = await gradeChanges(KEY.replace(/C7/g, "Cm"));
     expect(r.status).toBe("fail");

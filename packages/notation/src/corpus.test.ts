@@ -21,7 +21,7 @@ import {
 
 setDefaultTimeout(30_000);
 
-// The jazz track's standards from content/repertoire's answer keys, as soon as each exists (standards-w7.ts).
+// The jazz track's standards from content/repertoire's answer keys, including the two 1930 refrains.
 const standards = await standardEntries();
 
 const key3 = (e: {
@@ -149,10 +149,7 @@ describe("golden corpus", () => {
     expect(new Set(CORPUS.map((e) => e.name)).size).toBe(CORPUS.length);
   });
 
-  for (const slug of standards.missing)
-    test.todo(`standard ${slug}: no answer key in content/repertoire yet`);
-
-  for (const entry of [...CORPUS, ...standards.entries]) {
+  for (const entry of [...CORPUS, ...standards]) {
     test(entry.name, async () => {
       const r = await runEntry(entry);
       const { score, abc, check } = r;

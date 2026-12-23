@@ -16,6 +16,80 @@ const data = path.join(root, "data");
 const output = process.env.OAK_SMOKE_OUTPUT;
 if (output) fs.mkdirSync(output, { recursive: true });
 
+async function checkRestoredFont(page) {
+  const { origin } = new URL(page.url());
+  const read = async (endpoint) => {
+    const response = await page.request.get(`${origin}/api/${endpoint}`, {
+      headers: { origin, "X-Oak": "1" },
+    });
+    assert.equal(response.status(), 200, endpoint);
+    return response;
+  };
+  const revision = "x-oak-course-revision";
+  const previous = (await read("bootstrap")).headers()[revision];
+  const backup = await read("backup/export?audio=0");
+  await page.goto(`${origin}/settings/appearance`);
+  const contrast = page.getByRole("switch", { name: "High contrast" });
+  await contrast.click();
+  await expect(contrast).toBeChecked();
+  await page.getByRole("link", { name: "Data", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Export backup" })).toBeVisible();
+  // Keep the native confirmation dialog out of an unattended run. Accept only this temporary archive.
+  await page.evaluate(() => {
+    const confirm = window.confirm;
+    window.confirm = (question) => {
+      window.confirm = confirm;
+      return question.includes("smoke.oakbackup");
+    };
+  });
+  await page.locator('input[accept*="oakbackup"]').setInputFiles({
+    name: "smoke.oakbackup",
+    mimeType: "application/zip",
+    buffer: await backup.body(),
+  });
+  await expect(page.getByText("Backup restored", { exact: true })).toBeVisible();
+  const restored = await read("bootstrap");
+  const current = restored.headers()[revision];
+  assert.ok(previous && current && current !== previous, "Restore must replace the course revision");
+  assert.equal((await restored.json()).settings.editorFontSize, 15);
+
+  // Use Oak's own navigation so the key goes to the same renderer that imported the archive.
+  await page.getByRole("link", { name: "Appearance", exact: true }).click();
+  await expect(contrast).toBeChecked();
+  const slider = page.getByRole("slider", { name: "Editor font size" });
+  await expect(page.locator("html")).toHaveCSS("--oak-editor-size", "15px");
+  await expect(slider).toHaveValue("15");
+  await slider.scrollIntoViewIfNeeded();
+  await slider.focus();
+  await expect(slider).toBeFocused();
+  const keys = await slider.evaluateHandle((input) => {
+    const received = [];
+    input.addEventListener("keydown", (e) => received.push([e.key, e.isTrusted]));
+    return received;
+  });
+  const writes = [];
+  page.on("response", (response) => {
+    if (response.url() === `${origin}/api/settings/editorFontSize`) writes.push(response);
+  });
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await keys.jsonValue(), [["ArrowRight", true]], "Font slider must receive one keydown");
+  await expect(slider).toHaveValue("16");
+  await expect.poll(() => writes.length).toBe(1);
+  assert.equal(writes[0].status(), 200);
+  const request = writes[0].request();
+  assert.equal(request.method(), "PUT");
+  assert.equal(request.headers()[revision], current);
+  assert.equal(request.postDataJSON().value, 16);
+  const persisted = await read("bootstrap");
+  assert.equal((await persisted.json()).settings.editorFontSize, 16);
+  await page.reload();
+  await expect(slider).toHaveValue("16");
+  await expect(page.locator("html")).toHaveCSS("--oak-editor-size", "16px");
+  await expect(contrast).toBeChecked();
+  assert.equal(writes.length, 1, "The single keypress must only save once");
+  console.log("Restored backup, High contrast and one ArrowRight font edit persisted after reload.");
+}
+
 async function run(reopen) {
   const env = { ...process.env, OAK_DATA_DIR: data };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -183,6 +257,7 @@ async function run(reopen) {
       await next.click();
       await expect.poll(() => new URL(page.url()).pathname).toBe(target.pathname);
       console.log("Relaunch, saved notes, tools and What's next passed.");
+      await checkRestoredFont(page);
     }
     assert.deepEqual(errors, []);
   } catch (e) {

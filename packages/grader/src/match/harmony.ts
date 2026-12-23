@@ -186,23 +186,23 @@ const overlap = (a: readonly [Rat, Rat], b: readonly [Rat, Rat]): number => {
 };
 
 /**
- * Compares answer chord slots with target slots (exercises §3.5 `compareSlots`): each target slot takes
- * the answer slot with the largest overlap (< 50% → `harmony.missing-chord`), then bass, root, quality and
- * inversion are scored per slot and folded with the level's weights, duration-weighted over the target.
+ * Numeral steps compare a held target at each answer change on a bar line. Strict transcription also
+ * checks changes inside a bar. A lone late entry still needs to cover half the original slot, so only
+ * a second or subsequent chord overlapping that slot can split it in strict mode.
  */
-/**
- * A target chord held over several bars is compared bar by bar wherever the answer changes chord on a bar line
- * inside it (wave 5 gate: Careless Love with bars 2–3 written as B♭ under a four-bar F scored 0.966, and the wrong
- * bars were never named). A target with no change inside it is left whole, so right answers score as before.
- */
-export function splitAtAnswerBars(t: readonly ChordSlot[], a: readonly ChordSlot[]): ChordSlot[] {
+function splitAtAnswerChanges(
+  t: readonly ChordSlot[],
+  a: readonly ChordSlot[],
+  strict: boolean,
+): ChordSlot[] {
   const out: ChordSlot[] = [];
   for (const ts of t) {
-    const cuts = a
+    const starts = a
+      .filter((s) => R.lt(ts.span[0], s.span[1]) && R.lt(s.span[0], ts.span[1]))
       .map((s) => s.span[0])
-      .filter((x) => R.lt(ts.span[0], x) && R.lt(x, ts.span[1]) && R.eq(x, [R.floor(x), 1]))
-      .sort((x, y) => num(x) - num(y))
+      .sort(R.cmp)
       .filter((x, i, xs) => i === 0 || !R.eq(x, xs[i - 1] as Rat));
+    const cuts = starts.filter((x, i) => R.lt(ts.span[0], x) && (strict ? i > 0 : R.eq(x, [R.floor(x), 1])));
     if (cuts.length === 0) {
       out.push(ts);
       continue;
@@ -240,6 +240,10 @@ function addsSeventhOnly(target: ChordId, answer: ChordId): boolean {
   return plain && triadCore(target).quality === triadCore(answer).quality;
 }
 
+/**
+ * Each target slot takes the answer with the largest overlap (at least half its span). Strict
+ * transcription gives every bar the lowest credit of any chord in it. Other steps weight by duration.
+ */
 export function compareSlots(
   tIn: readonly ChordSlot[],
   a: readonly ChordSlot[],
@@ -253,7 +257,7 @@ export function compareSlots(
   const strict = cfg.wrongQuality === "none";
   // With `wrongQuality: "none"` every bar is judged on its own ("changes ≥ 0.85 per bar", contracts §6.6): a
   // reference chord held over several bars is one slot per bar, so the first wrong bar is the one named.
-  const t = strict ? splitAtBars(tIn) : byNumeral ? splitAtAnswerBars(tIn, a) : tIn;
+  const t = strict || byNumeral ? splitAtAnswerChanges(strict ? splitAtBars(tIn) : tIn, a, strict) : tIn;
   const base = { ...LEVEL_WEIGHTS[cfg.level], ...(cfg.weights ?? {}) };
   if (!cfg.inversion) delete base.inversion;
   // A part weighted 0 is not graded at all (no credit and no message): X2's changes leave the bass to its own check.

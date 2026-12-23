@@ -83,6 +83,8 @@ const CONTENT: CapstoneContent = {
 let capstoneState: CapstoneState = OPEN_STATE;
 const apiCalls: Array<{ name: string; input: unknown }> = [];
 const songQueries: Array<string | null> = [];
+let songStatus: "pending" | "error" | "ready" = "ready";
+let songRetries = 0;
 
 mock.module("@tanstack/react-router", () => ({
   useNavigate: () => () => {},
@@ -180,9 +182,14 @@ mock.module(new URL("./x1/songs.ts", import.meta.url).pathname, () => ({
   useSong: (id: string | null) => {
     songQueries.push(id);
     return {
-      data: id === "song.georgia-on-my-mind" ? GEORGIA : null,
-      isPending: false,
-      isError: false,
+      data: songStatus === "ready" && id === "song.georgia-on-my-mind" ? GEORGIA : null,
+      isPending: songStatus === "pending",
+      isFetching: songStatus === "pending",
+      isError: songStatus === "error",
+      refetch: async () => {
+        songRetries++;
+        songStatus = "ready";
+      },
     };
   },
   songWritten: (id: string) => id === "song.georgia-on-my-mind",
@@ -207,13 +214,14 @@ const { createRoot } = await import("react-dom/client");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { BriefPanel } = await import("./BriefPanel.tsx");
 const { CapstoneScreen } = await import("./CapstoneScreen.tsx");
-const { Workspace } = await import("./Workspace.tsx");
+const { Loaded, Workspace } = await import("./Workspace.tsx");
 
 const container = document.createElement("div");
 document.body.append(container);
 const root = createRoot(container);
 
 afterEach(async () => {
+  songStatus = "ready";
   await act(() => root.render(null));
 });
 afterAll(async () => {
@@ -353,7 +361,7 @@ test("SingleWorkspace constrains outer overflow and workbench min-height", async
   expect(scroller?.className).toContain("overscroll-contain");
 });
 
-test("CapstoneScreen JC4 Start loads Georgia on My Mind without a picker and seeds reharmStarter, metadata, and song tag", async () => {
+test("CapstoneScreen legacy single-song JC4 Start loads Georgia on My Mind without a picker and seeds reharmStarter, metadata, and song tag", async () => {
   apiCalls.length = 0;
   songQueries.length = 0;
   capstoneState = { ...OPEN_STATE, id: "JC4" } as unknown as CapstoneState;
@@ -423,4 +431,46 @@ test("CapstoneScreen JC4 Start loads Georgia on My Mind without a picker and see
   expect(ownCreate?.body.key).toEqual(GEORGIA.key);
   expect(ownPatch?.body.tags).toContain("song.georgia-on-my-mind");
   expect(ownPatch?.body.tags).toContain(OWN_START);
+});
+
+test("JC4 S1 cannot finish while the chart loads or fails, and retry still requires the analysis", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["capstone-song-melody", GEORGIA.id], [{ onset: [0, 1], dur: [1, 4], midi: 60 }]);
+  const state = { ...IN_PROGRESS_STATE, id: "JC4" } as CapstoneState;
+  const render = () =>
+    act(() =>
+      root.render(
+        <QueryClientProvider client={qc}>
+          <Loaded
+            def={JC4_DEF}
+            state={state}
+            content={CONTENT}
+            sketchId={null}
+            latest={null}
+            tags={[]}
+            grown={null}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  const button = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+  songStatus = "pending";
+  await render();
+  expect(button("finish-session")?.disabled).toBe(true);
+  expect(button("check-track")?.disabled).toBe(true);
+  expect(button("retry-song")).toBeNull();
+
+  songStatus = "error";
+  await render();
+  expect(button("finish-session")?.disabled).toBe(true);
+  await act(() => button("retry-song")?.click());
+  expect(songRetries).toBe(1);
+  await render();
+  expect(button("retry-song")).toBeNull();
+  expect(button("check-track")?.disabled).toBe(false);
+  expect(button("finish-session")?.disabled).toBe(true);
+  await act(() => button("analysis-check")?.click());
+  expect(button("finish-session")?.disabled).toBe(true);
+  await act(() => button("analysis-reveal")?.click());
+  expect(button("finish-session")?.disabled).toBe(false);
 });

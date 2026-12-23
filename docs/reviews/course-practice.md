@@ -44,7 +44,12 @@ The swing warm-up test uses a 25-minute session. After U11.L07, the simulated le
 
 ## Jazz repertoire
 
-The repository has four conditional tests waiting for answer keys to *I Got Rhythm* and *Body and Soul*. The [repertoire records](../../content/repertoire/index.ts) identify the source editions still to be checked. Both notation cases and the two corresponding capstone comparisons stay pending. The working course paths have separate tests. JC3 uses Oak’s own J4.L04 tune as its originality reference and rejects a copy. JC4 uses *Georgia on My Mind* and checks for three distinct reharmonisation techniques while keeping the melody. The transcription ladder also offers [original Oak studies](../../server/src/services/studies.ts) while historical scores await verification.
+Two [repertoire records](../../content/repertoire/index.ts) now have full teaching settings. Each has a separate ABC reading of the printed vocal line. Tests compare pitch, attack and release for every note and check the engraved lead sheets.
+
+- [I Got Rhythm](../../content/repertoire/i-got-rhythm/song.ts) follows [New World Music, 1930, pp. 4–5](https://commons.wikimedia.org/wiki/File:George_Gershwin_and_Ira_Gershwin_-_I_Got_Rhythm.pdf), including the closing two-bar tag and 83 note attacks. JC3 checks the 32-bar head against this refrain and the J4.L04 model. A matching bar counts once even when both sources share it.
+- [Body and Soul](../../content/repertoire/body-and-soul/song.ts) follows [Harms, 1930, pp. 5–7, Baylor University](https://digitalcollections-baylor.quartexcollections.com/Documents/Detail/body-and-soul-from-threes-a-crowd/2220259). Oak takes the first ending and moves all 130 note attacks up a semitone. The bridge moves to D, then C, before returning to D♭. JC4 also offers Georgia on My Mind. Only changes the learner makes can earn credit for reharmonization.
+
+The setting notes document reductions to the accompaniments. A musician must still check each edition before its historical transcription becomes eligible for the ladder. [Original Oak studies](../../server/src/services/studies.ts) remain available.
 
 ## Browser coverage and test time
 
@@ -69,7 +74,11 @@ The previous six-worker run reported 315.6 minutes of test time. We used four wo
 
 ## Verification on this Mac
 
-The full check passed type checking and lint. It recorded 28,245 unit passes, the one optional walkthrough skip described above, the four repertoire TODOs and 37 desktop passes. The browser run took 84.1 minutes, with 289.1 minutes summed across tests. All timing groups met their limits. Of 2,049 listed cases, 2,047 passed after retries and two optional sound calibration and diagnostic runs were skipped. The runner returned exit code 1 because eight tests failed on the first pass.
+The [post-release run](oak-3/verification.md#follow-up-after-the-300-release) covers the previously deferred scores and the walkthrough with its original files. All 28,531 isolated tests passed with no skips or pending cases.
+
+### Earlier practice audit
+
+The full check passed type checking and lint. It recorded 28,245 unit passes, one optional walkthrough skip, four deferred repertoire comparisons and 37 desktop passes. The browser run took 84.1 minutes, with 289.1 minutes summed across tests. All timing groups met their limits. Of 2,049 listed cases, 2,047 passed after retries and two optional sound calibration and diagnostic runs were skipped. The runner returned exit code 1 because eight tests failed on the first pass.
 
 We fixed the two editing bugs above and corrected test timing or setup in the lesson, practice, tutor, warm-up and tempo flows. A fresh four-worker run covered all eight affected files, both new regression cases and related Studio, Workbench and Toolbox checks. All 66 cases passed on the first attempt. The focused run took 4.2 minutes. We did not repeat the entire suite.
 

@@ -476,7 +476,7 @@ Each track opens at its gate and can interleave with U14–U17. Order inside a t
 | JC3.S1 | Capstone: Rhythm-Changes Contrafact (1/3) | A sections in B♭. | — | — |
 | JC3.S2 | Capstone: Rhythm-Changes Contrafact (2/3) | Bridge D7 G7 C7 F7. | — | — |
 | JC3.S3 | Capstone: Rhythm-Changes Contrafact (3/3) | Arrange and release. | — | — |
-| JC4.S1 | Capstone: Reharmonize a Standard (1/3) | Analyse Georgia on My Mind (1930). | — | — |
+| JC4.S1 | Capstone: Reharmonize a Standard (1/3) | Map the original chords of your chosen standard. | — | — |
 | JC4.S2 | Capstone: Reharmonize a Standard (2/3) | Reharmonize with ≥3 devices; melody untouched. | — | — |
 | JC4.S3 | Capstone: Reharmonize a Standard (3/3) | Voice-lead and release. | — | — |
 

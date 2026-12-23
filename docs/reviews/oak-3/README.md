@@ -62,7 +62,7 @@ Follow each linked review for the decision on each lesson, the unit songs, teach
 
 Count a compound exercise and its children to keep the shared prompt visible. There are 55 such parents in lessons and six at checkpoints. An example can accompany an exercise on the same step. The 183 song activities comprise 165 contributions and 18 side activities. A checkpoint also has a recipe for drawing fresh questions, with 133 skill and family pairings across the recipes.
 
-[Projects, transcription and repertoire](projects.md) covers 20 projects across 50 sessions. Seventeen composition briefs add 298 authored cases. Three transcription projects have 22 layer checks and a form map. The review covers the eight ladder levels, ten original transcription studies and all 37 repertoire records. Twenty-five have playable scores. A playable setting and a historically verified edition are different claims. The new studies are original.
+[Projects, transcription and repertoire](projects.md) covers 20 projects across 50 sessions. Seventeen composition briefs add 298 authored cases. Three transcription projects have 22 layer checks and a form map. The review covers the eight ladder levels, ten original transcription studies and all 37 repertoire records. Twenty-seven have playable scores. A playable setting and a historically verified edition are different claims. The new studies are original.
 
 ### What changed the decisions
 
@@ -109,7 +109,7 @@ The strongest evidence would be a second performance on unfamiliar material afte
 ## What to test next
 
 1. **High · Independent musicianship.** Run the [human protocol](learners.md) with novice programmers and uneven intermediate players, including Quiet users. Compare first attempts, answers after help, delayed retrieval and a clean outside Strudel session. Look for an intention before the code, a discernible alteration, a recovery and a reason for keeping it. Test whether students voluntarily choose the blank route. Change its placement if they consistently miss it.
-2. **High · Repertoire.** Keep historical verification pending. Have a musician compare the source editions, pickups, adaptations and charts in the [project register](projects.md#historical-catalogue-and-answer-keys), beginning with the project settings. Resolve the two missing jazz keys and four conditional tests only with appropriate source evidence.
+2. **High · Repertoire.** Keep historical verification pending. Have a musician compare the source editions, pickups, adaptations and charts in the [project register](projects.md#historical-catalogue-and-answer-keys), beginning with the project settings. The [two new jazz settings](../course-practice.md#jazz-repertoire) have automated score comparisons. Check both against the cited editions.
 3. **Medium · Musical breadth and listening.** Require a human jury exercise in a different meter and a sustained arrangement with an unfamiliar source. Compare versions on small speakers and headphones. Include stylistic specialists for swing, clave and the relationship between bass and percussion. Review cultural context and examples for traditions where a small set of patterns gives a narrow picture.
 4. **Medium · Assessment and access.** Play borderline submissions for two independent raters. Recheck sparse pieces, long silences, envelope extremes, tap latency and disagreements about style. Test keyboard and screen-reader navigation, realistic microphones and Quiet equivalence with users. Preserve an intentional rest unless the task needs the missing entrance.
 

@@ -342,6 +342,7 @@ export function gradeSongLadder(req: SongLadderGradeRequest): Promise<GradeResul
 // the bar of each device (CF-A's device rows and the "Your devices so far" card).
 export { chordKeys, type KeysByBarOptions, keyChangesByBar, keysByBar } from "./analyze/key-plan.ts";
 export { type Device, detectDevices, MODULATION_MIN_BARS, SYNCOPATED_BASS_MIN } from "./analyze/piece.ts";
+export { songChangesOf } from "./analyze/song-changes.ts";
 // Wave 6 seam (docs/design/wave6.md §3.2): the U12–U17 views, the L8 / CF-T standard ladder, the rule fields
 // that are not built yet.
 export {

@@ -9,7 +9,7 @@ import { R } from "@oak/content-kit";
 import { chromaticHarmonyView, type FormView, keyPlanView, modeView, type Normalized } from "@oak/grader";
 import { keyDisplay } from "@oak/theory";
 import { type BarAnchor, spanOf } from "./anchors.ts";
-import { DEVICE_INFO, type DeviceRow, deviceRows } from "./devices.ts";
+import { DEVICE_INFO, type DeviceHit, type DeviceRow, deviceRows } from "./devices.ts";
 import { clock } from "./piece.ts";
 import type { PieceForm, RowExtra } from "./wave5.ts";
 
@@ -289,7 +289,13 @@ export type Wave6Extra =
 export function wave6Extras(
   rules: readonly RubricRule[],
   result: GradeResult | null,
-  piece: (PieceRead & { form: PieceForm | null; analysis: AnalysisSummary | null }) | null,
+  piece:
+    | (PieceRead & {
+        form: PieceForm | null;
+        analysis: AnalysisSummary | null;
+        deviceHits?: readonly DeviceHit[] | undefined;
+      })
+    | null,
 ): Record<string, Wave6Extra> {
   const out: Record<string, Wave6Extra> = {};
   if (!piece || result === null || result.status === "error") return out;
@@ -304,7 +310,7 @@ export function wave6Extras(
       else if (rule.rule === "form" && rule.contains?.length)
         items = containsFound(rule.contains, piece.form);
       else if (rule.rule === "device-count") {
-        const rows = deviceRows(rule.devices, piece.analysis?.deviceList ?? []);
+        const rows = deviceRows(rule.devices, piece.deviceHits ?? piece.analysis?.deviceList ?? []);
         out[rule.id] = {
           kind: "devices",
           rows,

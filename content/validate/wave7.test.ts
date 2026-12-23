@@ -249,15 +249,13 @@ describe("the advanced tracks are complete (contracts §2.6, §2.7)", () => {
       );
     }
   });
-  test("every track capstone has a tested brief and its sessions (JC3 against its stand-in head, decision 80)", async () => {
+  test("every track capstone has a tested brief and its sessions", async () => {
     const counts: Record<string, number> = { JC1: 2, JC2: 2, JC3: 3, JC4: 3, RC1: 2, RC2: 2, AC1: 3, AC2: 3 };
     const all = await capstonesWithSongTests(capstones);
     for (const [id, n] of Object.entries(counts)) {
       const c = all.find((x) => x.id === id);
       expect([id, c?.sessionDefs.length]).toEqual([id, n]);
       const tests = c?.brief?.tests ?? [];
-      // JC3's `contrafact` reads I Got Rhythm's head once its answer key exists, and until then the brief's stand-in
-      // (J4.L04's head; W7 gate, decision 80), so its brief is tested like every other.
       expect([id, tests.some((t) => t.expect === "pass"), tests.some((t) => t.expect === "fail")]).toEqual([
         id,
         true,
@@ -323,9 +321,7 @@ describe("the track checkpoints and capstones pass content:check, the correction
       const cp = cpFiles.defs.find((c) => c.id === id);
       expect(issuesOf(await checkCheckpoint(cp as NonNullable<typeof cp>))).toEqual([]);
     });
-  // JC3 waits for I Got Rhythm's answer key (its brief has no tests yet). AC1's two versions are rendered by the
-  // capstone workspace (`capstone.versions` is IMPLEMENTED), so every listed capstone checks clean.
-  for (const id of ["JC1", "JC2", "JC4", "RC1", "RC2", "AC1", "AC2"])
+  for (const id of ["JC1", "JC2", "JC3", "JC4", "RC1", "RC2", "AC1", "AC2"])
     test(id, async () => {
       const c = capstones.find((x) => x.id === id);
       const found = issuesOf(await checkCapstone(c as NonNullable<typeof c>));

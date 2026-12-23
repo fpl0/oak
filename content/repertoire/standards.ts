@@ -20,7 +20,7 @@
 //
 // `verifiedBy` stays the pending marker: no human has checked these answer keys against the cited prints.
 // standards.test.ts checks each against a separate transcription (an ABC text kept in the test), attack by attack.
-import { defineSong, type SongDef, type SongId, type SwingSpec } from "@oak/content-kit";
+import { defineSong, type KeyPlanEntry, type SongDef, type SongId, type SwingSpec } from "@oak/content-kit";
 import { belowLowIntervalLimit, chordPcs, parseChordSymbol, tempoLine } from "@oak/theory";
 import { PENDING_VERIFIER } from "./fragment.ts";
 import { songById } from "./index.ts";
@@ -38,6 +38,8 @@ export interface StandardSetting {
   harmony: readonly BarHarmony[];
   /** The sections in order (the form map's answer), 1-based bars inclusive; also the phrases unless given. */
   sections: readonly { label: string; bars: [number, number] }[];
+  /** The key in force at each modulation, starting with the home key. */
+  keyPlan?: KeyPlanEntry[];
   /** Alternative defensible form-label sequences over the same section boundaries (e.g. ABCA / ABAC). */
   altForms?: readonly (readonly string[])[];
   /** Phrases when they are not the sections (the L6 song cuts 4-bar lines). */
@@ -185,6 +187,29 @@ function melodyFloor(melody: readonly string[]): number {
   return min;
 }
 
+// Keep degrees local to the current key. A group can span two bars when the tune
+// ties across a bar line, so count bars rather than array indexes.
+function standardMelody(s: StandardSetting, tonic: string): string {
+  const plan = s.keyPlan;
+  let bar = 1;
+  const degrees = s.melody.map((group) => {
+    const key = plan?.findLast((change) => change.bar <= bar)?.key;
+    bar += barsOfGroup(group);
+    return toDegrees(group, key?.tonic ?? tonic, 4);
+  });
+  let scale = `${tonic}4:major`;
+  if (plan?.length) {
+    if (plan[0]?.bar !== 1) throw new Error(`${s.id}: key plan must start at bar 1`);
+    const scales = plan.map(({ bar, key }, i) => {
+      const length = (plan[i + 1]?.bar ?? s.harmony.length + 1) - bar;
+      if (key.mode !== "major" || length < 1) throw new Error(`${s.id}: invalid key plan at bar ${bar}`);
+      return `${key.tonic}4:major!${length}`;
+    });
+    scale = `<${scales.join(" ")}>`;
+  }
+  return `n("<${degrees.join(" ")}>").scale("${scale}").s("piano")`;
+}
+
 /** The four layers of a setting, each a labelled-track body without its label (as `SongDef.answerKey.layers`). */
 export function standardLayers(s: StandardSetting, tonic: string) {
   const ballad = s.bpm < 100;
@@ -217,7 +242,7 @@ export function standardLayers(s: StandardSetting, tonic: string) {
     drums,
     bass: `n("<${toDegrees(bass.join(" "), tonic, 2)}>").scale("${tonic}2:major").s("upright").lpf(900)`,
     chords,
-    melody: `n("<${toDegrees(s.melody.join(" "), tonic, 4)}>").scale("${tonic}4:major").s("piano")`,
+    melody: standardMelody(s, tonic),
   };
 }
 
@@ -252,6 +277,7 @@ export function standardSong(s: StandardSetting): SongDef {
     provenance: entry.provenance,
     verifiedBy: PENDING_VERIFIER,
     key: entry.key,
+    ...(s.keyPlan ? { keyPlan: s.keyPlan } : {}),
     meter: entry.meter,
     bpm: s.bpm,
     swing: SWING_8THS,

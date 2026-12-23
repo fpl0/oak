@@ -8,8 +8,8 @@
 // since U08.L01. No new term, no new tool, no new drill. Spec: content/specs/U17.md.
 //
 // The standard: the spec names the end of Body and Soul's second A section and the first bars of its bridge, from
-// the verified answer key of `song.body-and-soul`. That answer key does not exist yet (no content/repertoire/
-// body-and-soul, no human verifier), so S4 and S5 take the spec's fallback: an Oak ballad of six bars in the same
+// the verified answer key of `song.body-and-soul`. A person still needs to check the transcription against the
+// Harms print. S4 and S5 use the spec's original Oak ballad of six bars in the same
 // shape, D♭ major into D major a half step up, the new key announced by its own ii and V7 (Em7 A7) at the start
 // of bar 3. The lesson names no standard and quotes none; the standard is offered in the gym once it is verified.
 //

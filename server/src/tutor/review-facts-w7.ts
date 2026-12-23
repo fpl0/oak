@@ -534,7 +534,7 @@ export function w7FactLines(f: ReviewFacts): string[] {
   const cf = f.contrafact;
   if (cf)
     lines.push(
-      `contrafact: the model's changes kept in ${pct(cf.changesRatio)} of bars${cf.changedBars.length > 0 ? ` (changed in ${barsWord(cf.changedBars)})` : ""} · the melody repeats the model's head in ${pct(cf.sharedMelodyRatio)} of its bars${cf.sharedBars.length > 0 ? ` (${barsWord(cf.sharedBars)})` : ""}`,
+      `contrafact: the model's changes kept in ${pct(cf.changesRatio)} of bars${cf.changedBars.length > 0 ? ` (changed in ${barsWord(cf.changedBars)})` : ""} · the melody repeats a reference tune in ${pct(cf.sharedMelodyRatio)} of its bars${cf.sharedBars.length > 0 ? ` (${barsWord(cf.sharedBars)})` : ""}`,
     );
 
   const tn = f.tensions;

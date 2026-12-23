@@ -41,6 +41,7 @@ import { chordSlots } from "./chords.ts";
 import { mod12, pitched } from "./events.ts";
 import { keyFromContext } from "./key.ts";
 import { detectDevices, harmonySlots, heardSymbols } from "./piece.ts";
+import { compareChart } from "./song-changes.ts";
 import { selectTrack, tracksOfRole } from "./tracks.ts";
 
 /** A view that is typed but not built yet: hosts show "Not built yet" and rules fail with `rubric.unknown`. */
@@ -616,36 +617,28 @@ export const JAZZ_DEVICE_NAMES = ["tritone sub", "secondary ii–V", "backdoor",
 export function reharmView(
   n: Normalized,
   ctx: Ctx & {
-    reference: readonly string[];
+    reference: readonly (string | readonly string[])[];
     code?: string;
     melody?: readonly { onset: Rat; midi: number }[];
     melodyTrack?: TrackRef;
   },
 ): ReharmView | NotBuilt {
-  const slots = harmonySlots(n);
+  const changedAt = compareChart(harmonySlots(n), ctx.reference, !!ctx.pickup);
   const shift = ctx.pickup ? 1 : 0;
   const devices = detectDevices(n, ctx)
     .filter((d) => (JAZZ_DEVICE_NAMES as readonly string[]).includes(d.device))
-    .map((d) => {
-      const b = d.bar - (ctx.pickup ? 0 : 1);
-      const was = changeAt(ctx.reference, b);
-      const now = chordAt(slots, undefined, b + 0.0) ?? null;
-      // The device's own chord: the first chord of its bar that differs from the reference's.
-      const inBar = slots
-        .filter((s) => R.floor(s.span[0]) === b)
-        .map(chordOfSlot)
-        .filter((c): c is ChordId => !!c);
-      const changed = inBar.find((c) => !was || c.rootPc !== was.rootPc || c.quality !== was.quality) ?? now;
-      return {
-        device: d.device,
-        bar: d.bar,
-        was: was ? toCode(was) : "",
-        now: changed ? toCode(changed) : "",
-        differs: !!changed && (!was || changed.rootPc !== was.rootPc || changed.quality !== was.quality),
-      };
-    })
-    .filter((d) => d.differs)
-    .map(({ differs: _d, ...rest }) => rest);
+    .flatMap((d) => {
+      const change = changedAt(d.bar);
+      if (!change?.now) return [];
+      return [
+        {
+          device: d.device,
+          bar: d.bar,
+          was: change.was ? toCode(change.was) : "",
+          now: toCode(change.now),
+        },
+      ];
+    });
   let melodyKept = true;
   if (ctx.melody) {
     const mel = pitched(selectTrack(n, ctx.melodyTrack ?? "@melody"));
@@ -659,8 +652,10 @@ export function reharmView(
 export interface ContrafactView {
   /** Share of bars whose chord (triad core, on the bar's first chord) is the model's. */
   changesRatio: number;
-  /** Share of the melody's bars that repeat the model's head (same rhythm, same intervals from the same degree). */
+  /** Share of sounding bars that repeat either head. A bar that matches both counts once. */
   sharedMelodyRatio: number;
+  /** The matching head(s), or all the references checked when there are no matches. */
+  headName: string;
   /** 1-based bars that differ from the model's changes, and bars that repeat the model's head. */
   changedBars: number[];
   sharedBars: number[];
@@ -683,12 +678,26 @@ function sameBar(
   // when the changes moved with it, so the caller compares in the model's key).
   return mod12((a[0] as { midi: number }).midi - (b[0] as { midi: number }).midi) === 0;
 }
-/** A contrafact against its model (JC3): the form and changes kept, a melody that is not the model's. */
+type HeadNote = { onset: Rat; dur?: Rat; midi: number };
+function headBars(notes: readonly HeadNote[]) {
+  const byBar = new Map<number, { t: number; midi: number }[]>();
+  for (const x of notes) {
+    const t = R.toNum(x.onset);
+    const b = Math.floor(t + EPS);
+    byBar.set(b, [...(byBar.get(b) ?? []), { t: t - b, midi: x.midi }]);
+  }
+  for (const bar of byBar.values()) bar.sort((x, y) => x.t - y.t || x.midi - y.midi);
+  return byBar;
+}
+
+/** JC3 checks the printed head and the one from the lesson independently at each bar. */
 export function contrafactView(
   n: Normalized,
   ctx: Ctx & {
     changes: readonly string[];
-    model?: readonly { onset: Rat; dur?: Rat; midi: number }[];
+    model?: readonly HeadNote[] | null;
+    modelName?: string;
+    lessonModel?: { name: string; notes: readonly HeadNote[] } | null;
     melody?: TrackRef;
     harmony?: TrackRef;
   },
@@ -713,30 +722,32 @@ export function contrafactView(
     if (ok) kept++;
     else changedBars.push(b - shift + 1);
   }
-  const mel = pitched(selectTrack(n, melRef));
+  const models = [{ name: ctx.modelName ?? "the old head", notes: ctx.model }, ctx.lessonModel].flatMap(
+    (head) => (head?.notes?.length ? [{ name: head.name, bars: headBars(head.notes), matched: false }] : []),
+  );
+  const mel = headBars(pitched(selectTrack(n, melRef)));
   const sharedBars: number[] = [];
   let melBars = 0;
-  if (ctx.model && ctx.model.length > 0) {
-    const modelBars = new Map<number, { t: number; midi: number }[]>();
-    for (const x of ctx.model) {
-      const t = R.toNum(x.onset);
-      const b = Math.floor(t + EPS);
-      modelBars.set(b, [...(modelBars.get(b) ?? []), { t: t - b, midi: x.midi }]);
+  for (let b = shift; b < bars; b++) {
+    const mine = mel.get(b);
+    if (!mine) continue;
+    melBars++;
+    let shared = false;
+    for (const model of models) {
+      if (sameBar(mine, model.bars.get(b - shift) ?? [])) {
+        model.matched = true;
+        shared = true;
+      }
     }
-    for (let b = shift; b < bars; b++) {
-      const mine = mel
-        .filter((e) => Math.floor(at(e) + EPS) === b)
-        .map((e) => ({ t: at(e) - b, midi: e.midi }))
-        .sort((x, y) => x.t - y.t || x.midi - y.midi);
-      if (mine.length === 0) continue;
-      melBars++;
-      const theirs = (modelBars.get(b - shift) ?? []).sort((x, y) => x.t - y.t || x.midi - y.midi);
-      if (sameBar(mine, theirs)) sharedBars.push(b - shift + 1);
-    }
+    if (shared) sharedBars.push(b - shift + 1);
   }
   return {
     changesRatio: judged ? kept / judged : 0,
     sharedMelodyRatio: melBars ? sharedBars.length / melBars : 0,
+    headName: models
+      .filter((m) => !sharedBars.length || m.matched)
+      .map((m) => m.name)
+      .join(" or "),
     changedBars,
     sharedBars,
   };

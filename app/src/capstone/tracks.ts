@@ -12,7 +12,7 @@ import {
   type SongId,
   type ToolEntry,
 } from "@oak/api";
-import { type ReharmView, songFormOf } from "@oak/grader";
+import { type ReharmView, songChangesOf, songFormOf } from "@oak/grader";
 import type { BandSetup } from "@oak/strudel";
 import { METERS, parseChordSymbol, triadCore } from "@oak/theory";
 import { chordText, trackBodies } from "./wave7.ts";
@@ -21,12 +21,12 @@ import { chordText, trackBodies } from "./wave7.ts";
 
 /**
  * The songs a compose capstone works on when its brief does not list them (`CapstoneDef.song`): JC3's model (the
- * head whose changes a contrafact keeps and whose melody it must not repeat), JC4's 1930 standard, AC1's two
+ * head whose changes a contrafact keeps and whose melody it must not repeat), JC4's 1930 standards, AC1's two
  * tunes (contracts §2.6, §2.8; wave7.md §5.3).
  */
 export const CAPSTONE_SONGS: Readonly<Record<string, readonly SongId[]>> = {
   JC3: ["song.i-got-rhythm"],
-  JC4: ["song.georgia-on-my-mind"],
+  JC4: ["song.georgia-on-my-mind", "song.body-and-soul"],
   AC1: ["song.st-louis-blues", "song.sweet-georgia-brown"],
 };
 
@@ -62,11 +62,13 @@ export function usesSongDraft(def: Pick<CapstoneDef, "id" | "song" | "kind">): b
   return def.kind === "compose" && songsOf(def).length > 0 && def.id !== "JC3";
 }
 
-/** The song a draft was started on (its tag), else the capstone's only song. */
+/** A draft's song tag wins. Old untagged JC4 drafts predate the picker and always use Georgia. */
 export function songOfDraft(def: Pick<CapstoneDef, "id" | "song">, tags: readonly string[]): SongId | null {
   const offered = songsOf(def);
   const tagged = tags.find((t): t is SongId => t.startsWith("song.") && offered.includes(t as SongId));
-  return tagged ?? (offered.length === 1 ? (offered[0] as SongId) : null);
+  if (tagged) return tagged;
+  if (def.id === "JC4" && offered.includes("song.georgia-on-my-mind")) return "song.georgia-on-my-mind";
+  return offered.length === 1 ? (offered[0] as SongId) : null;
 }
 
 /** "setcpm(72/4)": the tempo line of a song's answer key, else one built from its BPM and meter. */
@@ -75,30 +77,14 @@ export function tempoLineOf(song: Pick<SongDef, "answerKey" | "bpm" | "meter">):
   return first?.trim() ?? `setcpm(${song.bpm}/${METERS[song.meter].unitsPerBar})`;
 }
 
-/** One chord a bar from the song's lead sheet (the first chord of each bar), `bars` long. */
-export function originalChanges(song: Pick<SongDef, "answerKey">): string[] {
-  const chords = song.answerKey.chords ?? [];
-  const out: string[] = [];
-  let last = chords[0]?.symbol ?? "";
-  for (let b = 1; b <= song.answerKey.bars; b++) {
-    last = chords.filter((c) => c.bar === b).sort((x, y) => x.beat - y.beat)[0]?.symbol ?? last;
-    out.push(last);
-  }
-  return out;
-}
+/** All of the original changes, including every chord in a split bar. */
+export const originalChanges = songChangesOf;
 
 /** The lead sheet's chords as one mini-notation pattern, a bar per step (beats inside a bar split it evenly). */
 export function changesPattern(song: Pick<SongDef, "answerKey">): string {
-  const chords = song.answerKey.chords ?? [];
-  const bars: string[] = [];
-  let last = chords[0]?.symbol ?? "C";
-  for (let b = 1; b <= song.answerKey.bars; b++) {
-    const here = chords.filter((c) => c.bar === b).sort((x, y) => x.beat - y.beat);
-    if (here.length === 0) bars.push(last);
-    else if (here.length === 1) bars.push((here[0] as { symbol: string }).symbol);
-    else bars.push(`[${here.map((c) => c.symbol).join(" ")}]`);
-    last = here.at(-1)?.symbol ?? last;
-  }
+  const bars = originalChanges(song).map((chords) =>
+    chords.length > 1 ? `[${chords.join(" ")}]` : (chords[0] ?? "C"),
+  );
   return `<${bars.join(" ")}>`;
 }
 
@@ -109,7 +95,9 @@ export const LOCKED_MELODY_NOTE = "// The melody stays exactly as the song has i
  * JC4's draft: the song's tempo, its melody (locked) and its original changes on piano, for the learner to
  * reharmonise. The chords line is theirs; the melody line is read-only in the editor.
  */
-export function reharmStarter(song: Pick<SongDef, "answerKey" | "bpm" | "meter">): string {
+export function reharmStarter(song: Pick<SongDef, "id" | "answerKey" | "bpm" | "meter">): string {
+  // Body and Soul dips to A3 in the bridge. Leave room for it above a two-note piano voicing.
+  const piano = song.id === "song.body-and-soul" ? 'n("2,3").anchor("d4")' : 'n("1,2,3,4").anchor("e4")';
   const melody = song.answerKey.layers.melody ?? 'note("~")';
   return [
     tempoLineOf(song),
@@ -118,7 +106,7 @@ export function reharmStarter(song: Pick<SongDef, "answerKey" | "bpm" | "meter">
     "",
     LOCKED_MELODY_NOTE,
     `mel: ${melody.replace(/^[A-Za-z_$][\w$]*\s*:\s*/, "")}`,
-    'chords: chord(changes).n("1,2,3,4").anchor("e4").mode("below").voicing().s("piano").gain(.6)',
+    `chords: chord(changes).${piano}.mode("below").voicing().s("piano").gain(.6)`,
     `bass: chord(changes).rootNotes(2).s("upright")`,
   ].join("\n");
 }
@@ -189,7 +177,7 @@ export function melodyTouched(code: string, song: Pick<SongDef, "answerKey">): b
 }
 
 /**
- * "Bar 31: G♭7, a tritone sub (the song has G7 in this bar)." One line per device a reharmonisation adds, in bar
+ * "Bar 31: G♭7, a tritone sub (the song has C7 in this bar)." One line per device a reharmonisation adds, in bar
  * order, each device once per bar.
  */
 export function reharmRows(view: ReharmView): { bar: number; device: string; text: string }[] {

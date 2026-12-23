@@ -705,16 +705,16 @@ export const J5: UnitSpec = {
             "In bars 17–24 the bridge moves through D7, G7, C7 and F7, two bars each. Comping on 2 and 4 still sets out the changes. A short tail from a swung note over the barline can ring into the next bar.",
             '`chord-tones`: `{ rule: "chord-tones-strong", minRatio: 0.55, melody: "@melody", harmony: "@chords", strength: "strong" }`. A piece with no melody fails ("no melody notes on strong beats over a chord", probed).',
             '`bridge-guides`: `{ rule: "guide-tones", track: "@melody", harmony: "@chords", minRatio: 0.5, at: "change", section: { bars: [17, 24] } }` (at least two of the bridge\'s four changes met by a 3rd or a 7th). A bridge tune on roots fails (probed: 0 of 4).',
-            "`original` compares the tune with the model and checks each eight-bar section. Use two or more pitches across at least two bars in every A and in the bridge. Leave as much space as the phrase needs.",
+            "`original` compares the tune with both reference tunes and checks each eight-bar section. Use two or more pitches across at least two bars in every A and in the bridge. Leave as much space as the phrase needs.",
           ],
         },
         {
           title: 'How "original" is checked',
           lead: "Honestly and only as far as code can hear it; nothing in pass or fail is a judgement of taste, and no model is asked.",
           items: [
-            "Oak compares each bar with I Got Rhythm’s head when an answer key is available. Until then, the reference is the A section read in J4.L04. A quote counts when the notes enter within a sixteenth, start on the same pitch class and trace the same intervals. A copy an octave away still counts. Quote up to one quarter of the bars in which the tune enters.",
+            "Oak compares each bar with the head of I Got Rhythm and the A section read in J4.L04. A bar that matches both counts once. A quote counts when the notes enter within a sixteenth, start on the same pitch class and trace the same intervals. A copy an octave away still counts. Quote up to one quarter of the bars in which the tune enters.",
             "The changes are I Got Rhythm's: `changesMinRatio: 0.85` of the bars match rhythm changes on the triad core (a contrafact keeps them), which `a-changes` and `bridge` already pin bar by bar.",
-            "The comparison can identify only echoes of the model. The listening question is whether a player could sing your riff back after hearing the first A.",
+            "The comparison can identify only echoes of these two tunes. The listening question is whether a player could sing your riff back after hearing the first A.",
             "Repeating your own riff is welcome. As a listening experiment, give the last A a different ending and decide which take sings better.",
             "The tutor's review (contracts §10.6, consent-gated) may comment on the tune's shape; it never affects pass or fail.",
           ],
@@ -818,7 +818,7 @@ export const J5: UnitSpec = {
       ],
       notes: [
         "The first session checks the eight bars already written. The release includes the bridge and the return to A, with all four sections heard.",
-        "The model in `JC3_STAND_IN` is Oak’s own J4.L04 tune, placed at bars 1, 9 and 25. When `song.i-got-rhythm` has its own verified melody, that becomes the reference instead.",
+        "The J4.L04 tune in `JC3_STAND_IN` starts at bars 1, 9 and 25. Compare it alongside the first 32 bars of `song.i-got-rhythm`. The two-bar tag belongs to the printed refrain and sits outside the capstone form.",
         "The score and checklist both use the same rendered attacks for guide tones. A bass root can introduce a change one beat ahead of the first chord of the bar.",
         'Dev seeds (docs/design/wave7.md §6): "JC3 open" (J.CP2 passed), "JC3.S2 done" (A and bridge written), "JC3 released"; the capstone engineer\'s specs start from them.',
       ],
@@ -827,9 +827,9 @@ export const J5: UnitSpec = {
       id: "JC4",
       author: "capstones-jazz-b",
       intent:
-        "The jazz track's last piece: a 1930 standard, Georgia on My Mind or Body and Soul, reharmonized by the learner with at least three of the four devices of J5, its melody exactly as written. Session 1 hears the standard in Oak's plain setting and analyses it: the form, the cadences, the places a device fits under the tune's long notes; it ends with one device in place. Session 2 reharmonizes: three different devices or more, the tune untouched, every new chord agreeing with the notes the tune holds. Session 3 voice-leads the comping, so the new chords move as smoothly as the old, and releases. It should sound like a jazz pianist's ballad version of an old song: the tune you know over harmony that keeps surprising you.",
+        "Choose Georgia on My Mind or Body and Soul. Analyse the plain setting and try one change under a long note. Keep the tune and add at least three different devices from J5. In the last session, bring the voices closer together and listen through the entire arrangement.",
       opens:
-        'When J.CP2 is passed or soft-passed (contracts §4.3), and only with a song whose answer key is verified (repertoire `availableFrom`, `verifiedBy`). While closed: "Opens after the second jazz checkpoint". If neither song is verified when J.CP2 is passed, the card says "Waiting for its song" and Today never offers it (the session engineer\'s plan already skips a capstone with no playable song, as CF-T does).',
+        "After J.CP2 is passed or soft-passed (contracts §4.3), the learner can choose either teaching setting. Historical transcription on the ladder has a separate human verification requirement.",
       band: "The starter plays the original melody over piano chords and upright bass. Change the harmony in the draft and follow how the bass moves beneath the tune.",
       sections: [
         {
@@ -838,13 +838,13 @@ export const J5: UnitSpec = {
           items: [
             "Keep the melody at its original pitches and rhythm, including the pickup. The song already supplies this line, so preserving it earns no independent J14 credit.",
             "At least 85% of the tune’s structural notes must be chord tones or available tensions over their chords. The skill map checks J02 after the player changes the harmony under the original melody.",
-            "Use at least three different devices under the tune, choosing among a tritone substitute, secondary ii–V, backdoor and passing diminished chord. Oak counts only devices that start in a bar where the chord roots differ from the original chart. Session one invites one change. The three-device requirement applies to the complete arrangement.",
+            "Use at least three different devices under the tune, choosing among a tritone substitute, secondary ii–V, backdoor and passing diminished chord. Oak counts only devices that start in a bar where the sequence of chords differs from the original chart. Session one invites one change. The three-device requirement applies to the complete arrangement.",
           ],
         },
         {
           title: "What stays the learner's free choice",
           items: [
-            "Which song (Georgia on My Mind or Body and Soul, whichever has a verified answer key), and which three devices (or all four), in which bars.",
+            "Choose Georgia on My Mind or Body and Soul, which three or four devices to use and where to place them.",
             "How many chords a bar (one, two, or a passing chord on beat 4), extensions on the new chords (`7b9` and `9` under `ireal`; sevenths under `lefthand`), the comping rhythm, the bass (two-feel or walking).",
             "Tempo 56–100, the instrument on the tune (`tenor`, `vibes`, `trumpet`, `mutetpt`, `piano`), swing or a straight ballad feel.",
             'In S3, how the chords are voiced: `.dict("lefthand")` (which voice-leads by itself), hand-written shells or rootless voicings (J1.L05, J3.L01) on some bars.',
@@ -854,19 +854,19 @@ export const J5: UnitSpec = {
       sessions: [
         {
           id: "JC4.S1",
-          goal: "Analyse Georgia on My Mind (1930).",
+          goal: "Map the original chords of your chosen standard.",
           opens:
-            "A choice of the two songs (only verified ones are offered), then the starter: the picked song's melody as `mel` in Oak's setting from the answer key (`n(…).scale(…)` with its pickup, contracts §6.11), its original changes in `const changes` driving `chords` (`lefthand`) and a hand-written bass, brushes on the jazz kit, at ballad tempo; `arrange()` in the song's sections.",
+            "Choose a standard. The starter uses its melody and tempo, with piano and upright bass following `const changes`. A saved draft reopens on the same song.",
           hear: "The standard through once in the plain setting; then any section looped from the form lens.",
-          see: 'The capstone workspace with the form lens, the chord band in numerals and the chord-tone lens on the melody (each structural note coloured chord tone, tension or outside), and a form map to fill (the `form` answer in `input: "map"`, as CF-T.S1). Checklist: "The form of the song" (S1), "One device that fits the tune" (S1), the three release lines greyed until S2. Session bar: "Session 1 of 3: Analyse".',
+          see: "Analyse the original chart in the capstone workspace. Compare the chord symbols with the numerals you hear against each key.",
           work: [
-            "Cut the song into its sections and label them (the form map: A A B A; for Body and Soul the bridge is in another key, the chord band shows where).",
+            "Find the four eight-bar sections. In Body and Soul, follow the bridge into D and then C before the return to D♭.",
             "Find the cadences: where each ii–V–I lands, which V7s could take a tritone substitute, which bars hold one chord for two bars (room for a ii–V aimed at the next chord), where two chords a whole step apart could take a passing diminished chord.",
-            "Put ONE device in, where the tune's long notes agree with it (the chord-tone lens shows it), and hear the whole song with it.",
+            "Try one substitution where a long note fits both chords. Listen to the approach and the resolution.",
           ],
           checks: [
-            '`formMap` (`id: "form-map"`, `vocabulary: "letters"`, `boundaries: "asked"`, `pass: 1`, implemented, `capstone.form-map`) against the song\'s `answerKey.sections`.',
-            "Session line: `reharmonize` with `devices`, `min: 1`, and `melody` (`song-melody-kept`): one device, the tune untouched. Nothing blocks saving.",
+            "Finish the analysis by checking a correct reading or showing the answer. Wait for the chart to load before advancing.",
+            "Saving stays available while the reference loads. The first substitution is practice. The complete arrangement needs three different devices.",
           ],
           ends: 'Draft saved and bound to JC4.S1; the Coda says "Next time: three devices, the tune untouched".',
           epr: {
@@ -874,7 +874,7 @@ export const J5: UnitSpec = {
               "A 1930 standard played by the learner's own trio with the first new chord under it, the familiar tune suddenly lit differently.",
             pace: "Listening and labelling with the lenses doing the reading; one device placed. The song arrives written: nothing is transcribed (CF-T did that).",
             return:
-              "The Coda names the form and the device placed, and says what comes next: two more devices.",
+              "Reopen the same song with its melody locked and choose the next place to change a chord.",
           },
         },
         {
@@ -931,16 +931,16 @@ export const J5: UnitSpec = {
         "The learner's own line; the tutor's listening note only with consent.",
       ],
       tests: [
-        "Per offered song (the verified ones), a passing piece with three different devices placed where the tune agrees, per shipped flavour.",
+        "For each song, a passing piece keeps the melody and uses three different devices where the tune agrees.",
         "Fails, one line each: the starter (`devices`); two devices only (`devices`); the tune moved a step (`melody`); a new chord under a long note that is outside it and not an available tension (`tensions`).",
-        "A piece whose only devices are the original song's own (the starter with nothing changed, or with chords changed elsewhere to non-devices) fails `devices`: the reason `reharmonize` replaces `device-count`.",
+        "A device already in the original chart earns no credit. Repeating a chord or revoicing it leaves the harmony unchanged.",
       ],
       notes: [
-        'Scaffold changes for author:capstones-jazz-b (content/capstones.ts JC4; re-read the file before editing): `devices` becomes `reharmonize` with `devices` as above; the starter becomes the picked song\'s setting (needs `song: ["song.georgia-on-my-mind", "song.body-and-soul"]` on the brief, as CF-T\'s `song`, and the session\'s starter built from the answer key); S1 gains the form map; the hints stop naming a particular chord of a particular song (rung 3 may, rung 1–2 never).',
-        "Georgia on My Mind has its answer key (content/repertoire/georgia-on-my-mind/song.ts) and JC4 is tested and passing against it; Body and Soul still awaits an answer key. No later arrangement or recording is a source; no lyric is used (contracts §2.8).",
-        "Needs from the grader: `song-melody-kept`, `allowed-tensions` (rebuilt to read the melody), `reharmonize.devices` with `min` counting different devices and every chord of a bar read, `reharmonize` choosing the reference whose melody the piece keeps when the brief offers two songs, and `GradeContext.songMelody` for the picked song.",
+        "The sketch tag stores the chosen song. Older drafts without a tag use Georgia on My Mind.",
+        "Both tunes have settings in `content/repertoire` and tests against the JC4 brief. Neither setting uses lyrics or a later recording (contracts §2.8).",
+        "The grader checks `song-melody-kept` and `allowed-tensions` against the supplied melody. The `device-count` rule and the live card compare every change in a bar with the original chart, including a chord held over the bar line.",
         "Body and Soul changes key at its bridge (repertoire note): the devices are read in the key in force at each bar (`keysByBar`), so a tritone substitute in the bridge counts in the bridge's key.",
-        'Dev seeds: "JC4 open" (J.CP2 passed, a verified song), "JC4.S2 done", "JC4 released"; with JC3 released too, "whole course complete" (wave7.md §6) when every other session is done.',
+        "Development seeds include “JC4 open”, “JC4.S2 done” and “JC4 released”.",
       ],
     },
   ],

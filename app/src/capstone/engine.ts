@@ -17,10 +17,13 @@ import type { PickupSpec } from "@oak/content-kit";
 import {
   type FormView,
   formView,
+  isNotBuilt,
   keyEstimate,
   modeView,
   type Normalized,
   normalize,
+  type ReharmView,
+  reharmView,
   type SongMelodyNote,
   type songFormOf,
   soundingNotes,
@@ -47,6 +50,8 @@ export interface CheckOutcome {
   n: Normalized | null;
   bars: number;
   analysis: AnalysisSummary | null;
+  /** JC4 compares every chord with the original. The card, checklist and check notice all read this result. */
+  reharm?: ReharmView;
   anchors: Record<string, BarAnchor | null>;
   key: KeySpec | null;
   /** The piece's sections (one `arrange()` per labelled track, contracts §6.3); `null` when it does not evaluate. */
@@ -136,6 +141,17 @@ export async function checkPiece(
   );
   const analysis = n ? pieceAnalysis(n, { code, meter: def.meter, key, bars }) : null;
   const form = n ? safeFormView(n, code, bars) : null;
+  const reharm =
+    def.id === "JC4" && n && extras.songForm
+      ? reharmView(n, {
+          meter: def.meter,
+          bars,
+          code,
+          ...(key ? { key } : {}),
+          reference: extras.songForm.flatMap((s) => s.chords ?? []),
+          ...(extras.songMelody ? { melody: extras.songMelody } : {}),
+        })
+      : null;
   const unmet = new Set((result.rubric ?? []).filter((r) => !r.ok).map((r) => r.ruleId));
   const details: Record<string, string | null> = {};
   for (const r of result.rubric ?? [])
@@ -146,6 +162,7 @@ export async function checkPiece(
     n,
     bars,
     analysis,
+    ...(reharm && !isNotBuilt(reharm) ? { reharm } : {}),
     anchors: anchorsOf(brief.rubric, unmet, n, bars, details, formSectionsOf(form)),
     key,
     form,

@@ -1,9 +1,8 @@
 // The Wave 7 dev seeds are honest about the track capstones (wave7.md §6): every track capstone the "whole course
 // complete" point releases — JC1–JC4, RC1, RC2, AC1 (both versions), AC2 — is graded here against its own brief
 // with the real grader, in capstone mode, the way the capstone workspace grades it (the song's melody as
-// `GradeContext.songMelody`, AC1's other version as `otherVersion`), and passes every required line. The one line
-// that cannot run is JC3's `original` while I Got Rhythm has no answer key (content/repertoire: no 1930 source was
-// opened); once the key exists it must pass too. A seed that released a piece failing its brief would show a
+// `GradeContext.songMelody`, AC1's other version as `otherVersion`), and passes every required line.
+// A seed that released a piece failing its brief would show a
 // learner a "released" track the course itself refuses — the corrections pass found three (JC3's iii–VI in the A,
 // JC4 with one device, AC1 with no sound shaped).
 import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
@@ -26,6 +25,14 @@ beforeAll(async () => {
 });
 
 const TRACK_CAPSTONES = ["JC1", "JC2", "JC3", "JC4", "RC1", "RC2", "AC1", "AC2"] as const;
+
+test("the tutor keeps older untagged JC4 drafts on Georgia and honours newer song tags", () => {
+  const def = real.capstones.find((c) => c.id === "JC4") as CapstoneDef;
+  expect(songOfCapstone(def, ["flavour.pop"], real.songs)?.id).toBe("song.georgia-on-my-mind");
+  expect(songOfCapstone(def, ["song.body-and-soul"], real.songs)?.id).toBe("song.body-and-soul");
+  const withoutBody = real.songs.filter((s) => s.id !== "song.body-and-soul");
+  expect(songOfCapstone(def, ["song.body-and-soul"], withoutBody)).toBeNull();
+});
 
 test("seeded release notes use the saved key for pitched pieces and no key for drums", async () => {
   const h = await harness({ dev: true, content: real, now: "2026-11-15T12:00:00.000Z" });
@@ -80,12 +87,11 @@ test("every track capstone released by “whole course complete” passes its br
       expect({ id, versions: versions.length }).toEqual({ id, versions: id === "AC1" ? 2 : 1 });
       const sketch = repos.sketches.get(repos.album.version(track?.id as string, 1)?.sketchId as string);
       const song = songOfCapstone(def, sketch?.tags ?? [], real.songs);
-      // JC3's model (I Got Rhythm) is the capstone's only song even without a key; JC4 and AC1 are on a written one.
-      if (id === "JC4" || id === "AC1")
-        expect({ id, song: song?.id ?? null }).not.toEqual({ id, song: null });
+      if (id === "JC3") expect(song?.id).toBe("song.i-got-rhythm");
       const songMelody = song
         ? await songMelodyOf(song, (c, o) => grader.evaluateForGrading(c, o))
         : undefined;
+      if (id === "JC3" || id === "JC4" || id === "AC1") expect(songMelody?.length ?? 0).toBeGreaterThan(0);
       const last = def.sessionDefs.at(-1)?.id as SessionId;
       for (const [i, v] of versions.entries()) {
         const other = versions[1 - i];
@@ -116,11 +122,11 @@ test("every track capstone released by “whole course complete” passes its br
           } as never,
         });
         const bad = (r.rubric ?? []).filter((x) => x.required && !x.ok).map((x) => x.ruleId);
+        if (id === "JC3")
+          expect(r.rubric?.find((x) => x.ruleId === "original")).toMatchObject({ required: true, ok: true });
         if (bad.length > 0) failing[`${id} v${i + 1}`] = bad;
       }
     }
-    // JC3 reads I Got Rhythm's head once its key exists, and the brief's stand-in (J4.L04's head) until then
-    // (W7 gate, decision 80): every released piece passes every required line either way.
     expect(failing).toEqual({});
   } finally {
     await h.close();

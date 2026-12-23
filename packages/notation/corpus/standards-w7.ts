@@ -1,10 +1,5 @@
-// The jazz track's standards, engraved from content/repertoire's own answer keys (author:repertoire writes them from
-// prints of 1930 or earlier; `verified` stays false until a person checks print): each melody as a lead sheet with
-// its chords, its section letters four bars a line, its key plan and its swing. An answer key that does not exist yet
-// is reported as a todo by corpus.test.ts, never faked. These entries are read back from the ABC exactly as the
-// golden corpus is (pitches and durations against the input), but carry no snapshot: the keys belong to another
-// author and may still change.
-import { existsSync } from "node:fs";
+// Every listed standard is required. The golden corpus compares the engraved lead sheet
+// with the played notes and timings, including each section and key change.
 import { fileURLToPath } from "node:url";
 import type { KeySpec, MeterId, PickupSpec, SwingSpec } from "@oak/content-kit";
 import { formSectionMarks } from "../src/wave7.ts";
@@ -38,16 +33,10 @@ interface SongShape {
 const songFile = (slug: string) =>
   fileURLToPath(new URL(`../../../content/repertoire/${slug}/song.ts`, import.meta.url));
 
-/** Corpus entries for the standards whose answer key exists; the others by name, as todos. */
-export async function standardEntries(): Promise<{ entries: CorpusEntry[]; missing: string[] }> {
+export async function standardEntries(): Promise<CorpusEntry[]> {
   const entries: CorpusEntry[] = [];
-  const missing: string[] = [];
   for (const slug of JAZZ_STANDARDS) {
     const file = songFile(slug);
-    if (!existsSync(file)) {
-      missing.push(slug);
-      continue;
-    }
     const song = ((await import(file)) as { default: SongShape }).default;
     const off = song.pickup ? 0 : 1;
     const sections = song.answerKey.sections ?? [];
@@ -80,5 +69,5 @@ export async function standardEntries(): Promise<{ entries: CorpusEntry[]; missi
       expect: { ...(sections.length ? { parts: sections.map((s) => s.label) } : {}) },
     });
   }
-  return { entries, missing };
+  return entries;
 }

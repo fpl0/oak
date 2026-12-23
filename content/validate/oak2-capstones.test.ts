@@ -53,23 +53,22 @@ describe("the book's moves on the capstones (F1)", () => {
   });
 
   test("versions", () => {
-    // A clipped melody (AC1), walk (JC2) or bell (RC2) now faces the full requested span.
+    // JC3 checks both the printed refrain and the lesson head. JC4 offers two standards.
     const bumped = ["C1", "C5", "JC1", "X1", "X2"];
     for (const c of capstones) {
-      const want =
-        c.id === "CF-A"
-          ? 7
-          : ["C3", "C7", "JC3"].includes(c.id)
-            ? 6
-            : ["C4", "RC2"].includes(c.id)
-              ? 5
-              : ["CF-T", "JC2"].includes(c.id)
-                ? 4
-                : ["C0", "C2", "C6", "AC1", "JC4", "RC1", "AC2"].includes(c.id)
-                  ? 3
-                  : bumped.includes(c.id)
-                    ? 2
-                    : 1;
+      const want = ["CF-A", "JC3"].includes(c.id)
+        ? 7
+        : ["C3", "C7"].includes(c.id)
+          ? 6
+          : ["C4", "RC2"].includes(c.id)
+            ? 5
+            : ["CF-T", "JC2", "JC4"].includes(c.id)
+              ? 4
+              : ["C0", "C2", "C6", "AC1", "RC1", "AC2"].includes(c.id)
+                ? 3
+                : bumped.includes(c.id)
+                  ? 2
+                  : 1;
       expect([c.id, c.version]).toEqual([c.id, want]);
       if (c.brief) expect([c.id, c.brief.version]).toEqual([c.id, want]);
     }

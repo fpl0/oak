@@ -7,6 +7,7 @@
 // seeded take: the one real-time take per capstone whose brief needs it belongs to the journey (d9).
 import { expect, test } from "@playwright/test";
 import { JC3_PIECES } from "../../../../content/advanced/capstones/JC3/pieces.ts";
+import rhythm from "../../../../content/repertoire/i-got-rhythm/song.ts";
 import { rms } from "../../studio/e2e/helpers.ts";
 import { editor, rule, ruleId, setCode, shots, watchErrors } from "./w5-support.ts";
 import {
@@ -95,7 +96,7 @@ test("JC3: Changes only plays eight bars and compares the opening tune before th
   expect(await rms(page, 1800)).toBeGreaterThan(0.001);
   await play.click();
   const model = page.getByRole("region", { name: "Model tune" });
-  for (const name of ["Hear Oak’s tune", "Chords alone"]) {
+  for (const name of ["Hear Oak’s tune", "Hear I Got Rhythm", "Chords alone"]) {
     await model.getByRole("button", { name }).click();
     const stop = model.getByRole("button", { name: "Stop" });
     await expect(stop).toBeVisible();
@@ -107,7 +108,10 @@ test("JC3: Changes only plays eight bars and compares the opening tune before th
   await page.keyboard.type("d5");
   await expect(code).toContainText("d5 ~ ~ ~");
   await setCode(page, "JC3", JC3_PIECES.oldHead);
-  await expect(page.getByTestId("session-practice")).toContainText("repeat", { timeout: 30_000 });
+  await expect(page.getByTestId("session-practice")).toContainText("Reading a Standard", { timeout: 30_000 });
+  const copy = JC3_PIECES.reference.replace(/^mel: .*$/m, `mel: ${rhythm.answerKey.layers.melody}`);
+  await setCode(page, "JC3", copy);
+  await expect(page.getByTestId("session-practice")).toContainText("I Got Rhythm", { timeout: 30_000 });
   await setCode(page, "JC3", JC3_PIECES.reference);
   await expect(page.getByTestId("session-req-count")).toContainText("3 of 3", { timeout: 30_000 });
   await expect(page.getByTestId("session-practice")).toContainText("Opening tune heard");
@@ -119,15 +123,14 @@ test("JC3: the AABA plan, the bridge's chords, read from the sections; a tune of
   test.setTimeout(120_000);
   await seedPoint(page, "JC3 open");
   const form = ruleId("JC3", "form");
-  test.skip(!form, "JC3's brief has no form rule");
+  if (!form) throw new Error("JC3’s brief must include the form rule");
   await startFirstSession(page, "JC3");
-  await writePiece(page, "JC3", JC3_AABA, form as string);
+  await writePiece(page, "JC3", JC3_AABA, form);
   const plan = page.getByTestId("form-plan");
   await expect(plan.locator("li[data-state='ok']")).toHaveCount(4, { timeout: 45_000 });
   await expect(plan.locator("li[data-letter='B']")).toContainText("The bridge");
   await expect(page.getByTestId("bridge-chords")).toHaveText("The bridge plays D7 G7 C7 F7.");
-  // W7 gate (decision 80): with no I Got Rhythm key the tune is judged against J4.L04's head, so a head of the
-  // learner's own meets every line (the course can be completed); J4.L04's head in every A does not.
+  // The lesson melody stays a reference after the printed refrain has loaded.
   const original = ruleId("JC3", "custom", (r) => r.fn === "contrafact") as string;
   await setCode(page, "JC3", JC3_PIECES.oldHead);
   await expect(rule(page, original)).toHaveAttribute("data-state", "open", { timeout: 45_000 });
@@ -172,7 +175,7 @@ test("JC4 from “JC4 open”: S1's analysis shown, then S2's reharmonisation wi
   await seedPoint(page, "JC4 open");
   const errors = watchErrors(page);
   await page.goto("/capstone/JC4");
-  // Georgia on My Mind is picked (the one standard with an answer key); session 1 is the analysis.
+  await expect(page.getByRole("radio", { name: "Georgia on My Mind" })).toBeChecked();
   const start = page.getByRole("button", { name: /^Start session 1 of 3$/ });
   await expect(start).toBeEnabled({ timeout: 60_000 });
   await start.click();

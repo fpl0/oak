@@ -511,9 +511,10 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       ),
       perBars: num("Group width in bars (default the whole form)."),
       maxSharedRatio: ratio("Default 0.5."),
+      modelName: { kind: "string", doc: "How feedback names the song supplied by the host." },
       standIn: {
         kind: "model",
-        doc: "A stand-in model head, read only when the host passes no `songMelody` (the song has no answer key): one section's notes and the bars where it starts (W7 gate, decision 80).",
+        doc: "A lesson melody to check alongside the song. Give one section’s notes and the bars where it starts.",
       },
     },
   },
