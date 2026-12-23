@@ -35,6 +35,7 @@ import {
   GOVERNOR,
   LISTEN_BLOCK_SEC,
   REVIEW_DAY_MAX_SEC,
+  STREAK,
   type WarmupPlan,
 } from "@oak/srs";
 import type { ContentIndex } from "./content/index.ts";
@@ -185,6 +186,19 @@ export class LearnerAdapter implements SrsLearnerPort {
   dayFloor(): string | null {
     return this.services.streak.time.activityFloor();
   }
+  recordFact(day: string, previous: number | undefined): number {
+    // Stay inside the review transaction. Recounting after an await can award the same set
+    // twice or miss it, and re-dating earlier answers after a zone change can lose a set.
+    let count: number;
+    if (previous === undefined) {
+      // Older saves have the revlog, including this answer, but no daily count.
+      const { timeZone, rolloverHour } = this.profile();
+      const since = dayStartInstant(day, timeZone, rolloverHour).toISOString();
+      count = Math.max(1, this.repos.srs.factAnswersSince(since).length);
+    } else count = previous + 1;
+    if (count % STREAK.factCards === 0) this.services.streak.reviewSet(count, { facts: true, day });
+    return count;
+  }
   /** The next `n` sessions of the default order still to do (a split lesson at 15 minutes is two). */
   upcomingSessions(n: number): ("lesson" | "checkpoint" | "capstone" | "gym")[] {
     const out: ("lesson" | "checkpoint" | "capstone" | "gym")[] = [];
@@ -217,6 +231,9 @@ export class LearnerAdapter implements SrsLearnerPort {
   }
   activeLeeches() {
     return this.services.adaptive.activeLeechesMap();
+  }
+  isShelved(id: string) {
+    return this.repos.adaptive.get(id)?.status === "shelved";
   }
 }
 
@@ -255,7 +272,6 @@ export class SrsAdapter implements SrsPort {
   }
   resetCaches(): void {
     this.#recall = null;
-    this.#firstMore = null;
   }
 
   /**
@@ -303,8 +319,7 @@ export class SrsAdapter implements SrsPort {
     // 2026-11-13, reversing decision 23: the warm-up's seconds are no longer counted against the cap). The count
     // comes from the "more" sets and fact cards already done today, so a reload of /practice/review cannot start
     // it again.
-    if (input.more) this.#markMore(now);
-    const left = REVIEW_DAY_MAX_SEC - this.moreDoneTodaySec();
+    const left = REVIEW_DAY_MAX_SEC - this.moreDoneTodaySec(input.more);
     let { plan, items } = plan1(input.budgetSec, input.more);
     if (input.more) {
       if (left <= 0)
@@ -344,13 +359,6 @@ export class SrsAdapter implements SrsPort {
     };
   }
 
-  /** When "a little more" was first asked for on a learner day (d22): fact cards after it count against its cap. */
-  #firstMore: { day: string; at: string } | null = null;
-  #markMore(now: Date): void {
-    const day = this.services.streak.time.day();
-    if (this.#firstMore?.day !== day) this.#firstMore = { day, at: now.toISOString() };
-  }
-
   #dayStart(): string {
     const time = this.services.streak.time;
     const p = time.profile();
@@ -362,7 +370,7 @@ export class SrsAdapter implements SrsPort {
     const sets = this.repos.db
       .query(
         `SELECT family_ids, trials_total FROM drill_sessions
-         WHERE finished_at >= ? AND purpose NOT IN ('lesson', 'checkpoint')${moreOnly ? " AND warmup_item_id LIKE '%:m:%'" : ""}`,
+         WHERE finished_at >= ? AND trials_total > 0 AND purpose NOT IN ('lesson', 'checkpoint')${moreOnly ? " AND warmup_item_id LIKE '%:m:%'" : ""}`,
       )
       .all(since) as { family_ids: string; trials_total: number }[];
     let sec = 0;
@@ -392,20 +400,18 @@ export class SrsAdapter implements SrsPort {
    * d22: seconds of "a little more" done today — the sets of its blocks (their warm-up item ids carry `:m:`) and the
    * fact cards answered since it was first asked for. The warm-up (the day's first block) is not in it.
    */
-  moreDoneTodaySec(): number {
+  moreDoneTodaySec(begin = false): number {
     const since = this.#dayStart();
     const { sec, sets } = this.#setsSec(since, true);
-    const firstSet = this.repos.db
-      .query(
-        "SELECT MIN(started_at) AS at FROM drill_sessions WHERE started_at >= ? AND warmup_item_id LIKE '%:m:%'",
-      )
-      .get(since) as { at: string | null };
-    const day = this.services.streak.time.day();
-    const marks = [firstSet.at, this.#firstMore?.day === day ? this.#firstMore.at : null].filter(
-      (x): x is string => x !== null,
-    );
-    const from = marks.sort()[0];
-    const facts = from === undefined ? 0 : this.repos.srs.factAnswersSince(from).length;
+    const facts = this.service.extraFacts(this.#now(), begin, () => {
+      // Older saves recorded the first extra drill but no standalone fact counter.
+      const firstSet = this.repos.db
+        .query(
+          "SELECT MIN(started_at) AS at FROM drill_sessions WHERE started_at >= ? AND warmup_item_id LIKE '%:m:%'",
+        )
+        .get(since) as { at: string | null };
+      return firstSet.at === null ? 0 : this.repos.srs.factAnswersSince(firstSet.at).length;
+    });
     return sec + Math.floor(sets / 2) * LISTEN_BLOCK_SEC + facts * GOVERNOR.factCardSec;
   }
 
@@ -563,7 +569,7 @@ export class SrsAdapter implements SrsPort {
         if (worst === null || acc < worst.acc) worst = { id: c, acc };
       }
       focus[id] = worst?.id ?? null;
-      if (req.purpose === "repair" && req.familyIds.length === 1) {
+      if (!isRehab && req.purpose === "repair" && req.familyIds.length === 1) {
         const target = nextRepairSkill(this.content, this.repos, def, this.services.voice.quiet());
         if (target) {
           const chosen = focusForSkill(def, target, dto.openCategories, dto.maxOpenLevel, level);
@@ -649,6 +655,7 @@ export class SrsAdapter implements SrsPort {
     );
     const meanCredit = trials.length === 0 ? 0 : trials.reduce((s, t) => s + t.credit, 0) / trials.length;
     const medianRtMs = median(trials.map((t) => t.rtMs));
+    const isRehabSet = drill.setId.startsWith("rehab:");
     const reviews: SrsReviewResult[] = [];
     const evidence: Omit<Evidence, "at" | "day">[] = [];
     if (drill.finishedAt === null && records.length > 0) {
@@ -698,14 +705,18 @@ export class SrsAdapter implements SrsPort {
           playedLevel: played,
           meanAbsCents: cents.length === 0 ? null : cents.reduce((s, c) => s + Math.abs(c), 0) / cents.length,
         };
-        const isRehabSet = drill.setId.startsWith("rehab:");
         if (compositeId === null && drill.familyIds.length === 1 && this.repos.srs.card(familyId) !== null) {
           if (isRehabSet) {
-            if (mean >= 0.8) {
+            // Practice offers the same contrast without a sticky card. A
+            // voluntary set never creates a problem or schedules a recovery.
+            const state = this.repos.adaptive.get(familyId)?.status;
+            const recovering = state === "open" || state === "in_rehab";
+            const complete = mine.length === drill.trialsPlanned && mine.every((t, i) => t.idx === i);
+            if (recovering && complete && !outcome.revealed && mean >= 0.8) {
               this.services.adaptive.resolveRehab(familyId, now);
               const r = this.service.resolveRehabReview(familyId, drillSessionId, outcome, now);
               if (r !== null) reviews.push(r);
-            } else {
+            } else if (recovering) {
               this.services.adaptive.markInRehab(familyId, now);
             }
           } else if (drill.purpose === "srs" || drill.purpose === "repair" || drill.purpose === "keepalive") {
@@ -750,7 +761,7 @@ export class SrsAdapter implements SrsPort {
             `${drillSessionId}#${familyId}`,
           );
           evidence.push(...earned);
-          if (drill.purpose === "repair") {
+          if (drill.purpose === "repair" && !isRehabSet) {
             // A contrast question may exercise another skill in the same family. Only the
             // assigned skill pays down this set. Old sets had no assigned skill.
             const assigned = repairSkill(drill.focus[familyId]);

@@ -57,7 +57,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U06.L01",
-  version: 7,
+  version: 8,
   title: "The Seven Chords",
   objective:
     'I can build a triad on any degree of a key and move one stack onto any root with .add(n("…")): seven chords, all from the key\'s own notes.',
@@ -88,6 +88,9 @@ export default defineLesson({
         skills: [{ skill: "H01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the first two bass notes. Now imagine the chords above them. Which chord has the smaller gap between its bottom two notes?",
+        showObservationByEar: true,
         items: [{ code: HOOK, caption: "Up the key a step a bar, then back. Listen bar by bar.", bars: 8 }],
       },
     },

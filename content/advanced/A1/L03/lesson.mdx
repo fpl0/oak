@@ -27,7 +27,7 @@ The kick and the bass share the bottom of the sound, and only one of them needs 
 
 <Editor exercise="pluck-the-bass" />
 
-<OnPass>In the target, each bass note hits and fades to silence in 0.2 seconds. Your pluck is close. Set just `.decay()` and the sound falls to almost nothing on its own.</OnPass>
+<OnPass>In the target, each bass note hits and fades to silence in 0.2 seconds. If the bass still crowds the kick, listen for how long the low note hangs on. Set just `.decay()` and the sound falls to almost nothing on its own.</OnPass>
 </Step>
 
 <Step id="S5">
@@ -35,7 +35,7 @@ Now the opposite shape. On longer notes, a slow start and a long tail turn a squ
 
 <Editor exercise="swell-the-riff" />
 
-<OnPass>In the target, each riff note swells in over 0.3 seconds and rings on for 0.8 seconds after it ends. Your timing is close. Using just `.attack()` and `.release()` keeps the note at full level in between.</OnPass>
+<OnPass>In the target, each riff note swells in over 0.3 seconds and rings on for 0.8 seconds after it ends. For a late entrance, shorten the attack. For a blurred gap, shorten the release. Change one at a time.</OnPass>
 </Step>
 
 <Step id="S6">
@@ -51,7 +51,7 @@ You can shape pitch too. In bar 1, `.penv(24)` starts a sine two octaves high an
 
 <Example id="synth-kick" views="code" />
 
-Sing a short pluck and a long swell. Choose one shape to try on a part of your loop. If the riff feels too busy for a swell, leave a rest for its tail. For an extra challenge, give another part a contrasting shape.
+Sing a short pluck and a long swell. Choose one shape to try on a part of your loop. If the riff feels too busy for a swell, leave a rest for its tail. With the riff alone, compare a quick fall in volume with a quick fall in cutoff. In which version can you follow the pitch for longer?
 
 <Make exercise="shape-your-loop" />
 

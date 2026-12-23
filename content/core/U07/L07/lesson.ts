@@ -121,7 +121,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L07",
-  version: 6,
+  version: 7,
   title: "Call & Response",
   objective: "I can write a call in one part and a response in another part that answers it in the gap.",
   key: { tonic: "C", mode: "major" },

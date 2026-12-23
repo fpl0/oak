@@ -103,7 +103,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L04",
-  version: 7,
+  version: 8,
   title: "Chord-Scales",
   objective:
     "I can choose a scale that fits each chord of a ii–V–I and play a line that follows the changes.",

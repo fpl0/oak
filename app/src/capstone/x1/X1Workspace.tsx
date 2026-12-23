@@ -1,3 +1,4 @@
+import { listeningDecisions } from "@content/studio/listening-decisions.ts";
 // X1 "Folk Transcription" (contracts §2.4, §6.6 X1; wave4.md §5.1): the song the learner picked, worked phrase by
 // phrase over three sessions — phrases 1–2, phrases 3–4, then the chords bass-first — with the song beside the code
 // (A/B, loop a phrase, slower) and a check per phrase graded in the browser in capstone mode (key-relative melody at
@@ -818,6 +819,12 @@ function X1Loaded({
             </ul>
           )}
         </section>
+        {listeningDecisions[def.id] && (
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium text-link">Check your hearing</summary>
+            <p className="mt-1 text-text-2">{listeningDecisions[def.id]}</p>
+          </details>
+        )}
         {rubric.length > 0 && (
           <div data-testid="session-rubric" className="flex flex-col gap-2">
             <Checklist

@@ -99,7 +99,7 @@ const NONE = { roll: false, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L02",
-  version: 6,
+  version: 7,
   title: "Drop-2 & Spread",
   objective: "I can open a close voicing into a drop-2 voicing and carry a tune on its top note.",
   key: { tonic: "C", mode: "major" },

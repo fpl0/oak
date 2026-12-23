@@ -72,7 +72,7 @@ const MINOR = { tonic: "A", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L03",
-  version: 10,
+  version: 11,
   title: "Hearing Minor",
   objective:
     "I can hear me, le and te against home in a minor key, and tell a minor tune from a major one by its 3rd.",

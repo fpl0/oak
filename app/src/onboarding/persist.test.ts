@@ -119,9 +119,75 @@ describe("onboarding persistence", () => {
     await expect(store.save({ step: "loop" })).rejects.toBeInstanceOf(OakApiError);
   });
 
+  test("a delayed write cannot rewind either the local mirror or a returning learner", async () => {
+    const kv = memKV();
+    const server = fakeServer(freshState());
+    const steps: OnboardingPatch["step"][] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store = createOnboardingStore({
+      get: server.get,
+      put: async (p) => {
+        steps.push(p.step);
+        if (p.step === "loop") await gate;
+        return server.put(p);
+      },
+      kv,
+      now: () => NOW,
+    });
+    const loop = store.save({ step: "loop", completed: ["welcome"] });
+    const edit = store.save({ step: "edit", completed: ["welcome", "loop"] });
+    const resume = store.load();
+    await Promise.resolve();
+    expect(steps).toEqual(["loop"]);
+    expect(readLocal(kv)?.step).toBe("edit");
+    release();
+    await loop;
+    expect(readLocal(kv)?.step).toBe("edit");
+    await edit;
+    expect(steps).toEqual(["loop", "edit"]);
+    expect((await resume).state.step).toBe("edit");
+    expect((await server.get()).step).toBe("edit");
+  });
+
+  test("a rejected snapshot does not discard the corrected one behind it", async () => {
+    const server = fakeServer(freshState());
+    const store = createOnboardingStore({
+      get: server.get,
+      put: async (p) => {
+        if (p.sketchId === "missing") throw new OakApiError("onboarding.put", 404, "not_found", "missing");
+        return server.put(p);
+      },
+      kv: memKV(),
+      now: () => NOW,
+    });
+    const failed = store.save({ step: "coda", sketchId: "missing" });
+    const retry = store.save({ step: "coda", sketchId: "corrected" });
+    await expect(failed).rejects.toBeInstanceOf(OakApiError);
+    expect((await retry).sketchId).toBe("corrected");
+    expect((await server.get()).sketchId).toBe("corrected");
+  });
+
   test("finished stamps finishedAt once", () => {
     const a = mergePatch(freshState(), { finished: true }, NOW);
     expect(a.finishedAt).toBe(NOW);
     expect(mergePatch(a, { finished: true }, "later").finishedAt).toBe(NOW);
+  });
+
+  test("a local-only coda remains retryable until the server confirms the final save", async () => {
+    const kv = memKV();
+    const server = fakeServer("501");
+    const store = createOnboardingStore({ get: server.get, put: server.put, kv, now: () => NOW });
+    await store.load();
+    await store.save({ step: "coda", sketchId: "sk_1" });
+    const final = { step: "coda", sketchId: "sk_1", finished: true } as const;
+    await expect(store.save(final)).rejects.toBeInstanceOf(OakApiError);
+    expect(readLocal(kv)).toMatchObject({ step: "coda", sketchId: "sk_1", finishedAt: null });
+    server.build(freshState());
+    await store.save(final);
+    expect((await server.get()).finishedAt).toBe(NOW);
+    expect(readLocal(kv)?.finishedAt).toBe(NOW);
   });
 });

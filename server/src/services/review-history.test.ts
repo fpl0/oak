@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { DrillFinish, DrillTrialRecord, SessionSummary } from "@oak/api";
-import { createSrs } from "@oak/srs";
+import { createSrs, GOVERNOR } from "@oak/srs";
+import { createSrsWiring, type SrsAdapter, settingsStatePort } from "../srs-wiring.ts";
 import { type Harness, harness } from "../testing/harness.ts";
 
 let h: Harness;
@@ -33,7 +34,7 @@ async function finish(
 ) {
   const start = await h.json<{ id: string }>("POST", "/api/drills/sessions", {
     sessionId: warmup?.sessionId ?? null,
-    purpose,
+    ...(purpose === "contrast" ? { purpose: "repair", rehab: true } : { purpose }),
     familyIds: [familyId],
     warmupItemId: warmup?.warmupItemId ?? null,
   });
@@ -163,24 +164,62 @@ test("an explicitly skipped set closes without a grade or streak", async () => {
   expect(result.streak.todayQualified).toBe(false);
 });
 
+test.each(["lost", "revealed", "skipped"])(
+  "a %s contrast answer cannot resolve a sticky card",
+  async (mode) => {
+    const { repos, services } = h.server.deps;
+    services.adaptive.markInRehab(hear, h.clock.now());
+    const before = repos.srs.card(hear);
+    const trials: Partial<DrillTrialRecord>[] = [{}, {}, {}, {}, {}];
+    if (mode === "revealed") trials.push({ revealed: true });
+    if (mode === "skipped")
+      trials.push({ response: { answer: null, taps: null, sung: null, skipped: true } });
+    const result = await finish(hear, trials, "contrast");
+    expect(result.reviews).toEqual([]);
+    expect(repos.adaptive.get(hear)?.status).toBe("in_rehab");
+    expect(repos.srs.card(hear)).toEqual(before);
+  },
+);
+
+test("a voluntary contrast cannot schedule an extra Good, trigger a leech or use a checkpoint repair", async () => {
+  const { repos } = h.server.deps;
+  repos.checkpoints.setRepairs(
+    "U01.CP",
+    [{ skillId: "E01", familyId: hear, sets: 2 }],
+    h.clock.now().toISOString(),
+  );
+  const before = repos.srs.card(hear);
+  const passed = await finish(hear, [{}, {}, {}, {}, {}, {}], "contrast");
+  expect(passed.reviews).toEqual([]);
+  expect(repos.srs.card(hear)).toEqual(before);
+  await finish(
+    hear,
+    Array.from({ length: 6 }, () => ({ credit: 0, correct: false })),
+    "contrast",
+  );
+  expect(repos.adaptive.get(hear)).toBeNull();
+  expect(repos.checkpoints.repairs()[0]?.setsRemaining).toBe(2);
+});
+
+async function answer(cardId: string) {
+  const res = await h.req("POST", "/api/srs/review", {
+    cardId,
+    drillSessionId: null,
+    outcome: {
+      meanCredit: 1,
+      medianRtMs: 1200,
+      extraReplays: 0,
+      hintRung: 0,
+      revealed: false,
+      playedLevel: null,
+      meanAbsCents: null,
+    },
+  });
+  expect(res.status).toBe(200);
+}
+
 test("family reviews and first ratings on introduced cards cannot complete a set of five facts", async () => {
   const { services, repos } = h.server.deps;
-  const answer = async (cardId: string) => {
-    const res = await h.req("POST", "/api/srs/review", {
-      cardId,
-      drillSessionId: null,
-      outcome: {
-        meanCredit: 1,
-        medianRtMs: 1200,
-        extraReplays: 0,
-        hintRung: 0,
-        revealed: false,
-        playedLevel: null,
-        meanAbsCents: null,
-      },
-    });
-    expect(res.status).toBe(200);
-  };
   await answer(hear);
   repos.srs.addRevlog({
     cardId: "fact.c",
@@ -319,4 +358,79 @@ test("one review after a gap cannot grant thirty fresh days even without opening
   h.clock.advanceDays(1);
   await practice();
   expect(status()).toBe("strong");
+});
+
+test("practice planning never unshelves a voice card while reviving Quiet-mode cards", async () => {
+  const { repos, services } = h.server.deps;
+  expect(services.voice.quiet()).toBe(false);
+  const action = async (action: string) => {
+    expect((await h.req("POST", `/api/practice/leeches/${sing}/action`, { action })).status).toBe(200);
+  };
+  await action("shelve");
+  for (let day = 0; day < 3; day++) {
+    h.clock.advanceDays(1);
+    expect((await h.req("GET", "/api/srs/due")).status).toBe(200);
+    expect(repos.srs.card(sing)?.card.status).toBe("paused");
+  }
+  await action("resume");
+  expect(repos.srs.card(sing)?.card.status).toBe("active");
+});
+
+test.each([5, 6, 10])("%i fact answers arriving together count one review set per five", async (n) => {
+  const { services, repos } = h.server.deps;
+  const ids = repos.srs.cards({ kind: "fact" }).map((row) => row.card.id);
+  await Promise.all(Array.from({ length: n }, (_, i) => answer(ids[i % ids.length] as string)));
+  expect(repos.streak.day(services.streak.time.day())?.reviewSets).toBe(Math.floor(n / 5));
+});
+
+test("travelling west mid-set keeps all five fact answers on the open learner day", async () => {
+  const { repos, services } = h.server.deps;
+  h.clock.set("2026-11-16T05:30:00Z");
+  const session = services.sessions.start({ kind: "review", mapItemId: null, targetMinutes: 20 });
+  for (const id of ["fact.b", "fact.c", "fact.d", "fact.treble.E4"]) await answer(id);
+  repos.profile.patch({ timezone: "America/New_York" });
+  await answer("fact.treble.G4");
+  expect(services.streak.time.day()).toBe(session.day);
+  expect(repos.streak.day(session.day)?.reviewSets).toBe(1);
+});
+
+test("upgrading mid-set recovers today's fact count and clears it at rollover", async () => {
+  const { repos, services } = h.server.deps;
+  for (const id of ["fact.b", "fact.c", "fact.d", "fact.treble.E4"]) await answer(id);
+  const state = settingsStatePort(repos, h.clock);
+  const old = state.get();
+  if (!old) throw new Error("expected saved scheduler state");
+  delete old.today.factAnswers;
+  state.put(old);
+  await answer("fact.treble.G4");
+  expect(repos.streak.day(services.streak.time.day())?.reviewSets).toBe(1);
+  h.clock.advanceDays(1);
+  await answer("fact.b");
+  expect(state.get()?.today.factAnswers).toBe(1);
+});
+
+test("fact-only extra practice survives rebuilding the scheduler on the same database", async () => {
+  const deps = h.server.deps;
+  await answer("fact.b");
+  // Answers in the same clock tick can belong to different blocks.
+  expect((await h.req("GET", "/api/srs/due?more=1")).status).toBe(200);
+  await answer("fact.c");
+  expect((deps.srs() as SrsAdapter).moreDoneTodaySec()).toBe(GOVERNOR.factCardSec);
+  const { srs } = await createSrsWiring(deps);
+  expect(srs.moreDoneTodaySec()).toBe(GOVERNOR.factCardSec);
+  h.clock.advanceDays(1);
+  expect(srs.moreDoneTodaySec()).toBe(0);
+});
+
+test("skipping every question in two sets adds no listening break to extra review time", async () => {
+  const { services } = h.server.deps;
+  const session = services.sessions.start({ kind: "review", mapItemId: null, targetMinutes: 20 });
+  const response = { answer: null, taps: null, sung: null, skipped: true };
+  for (const i of [0, 1]) {
+    await finish(hear, [{ response }], "srs", {
+      sessionId: session.id,
+      warmupItemId: `${session.day}:m:${i}`,
+    });
+  }
+  expect((h.server.deps.srs() as SrsAdapter).moreDoneTodaySec()).toBe(0);
 });

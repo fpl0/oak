@@ -140,7 +140,7 @@ const HEARD = { context: "none", countInBars: 0, click: false, replays: -1 } as 
 const WHERE: IdentifyEx = {
   kind: "identify",
   id: "where-home-moves",
-  version: 1,
+  version: 2,
   role: "check",
   prompt: "Mark the first bar in the new key.",
   skills: [{ skill: "E13", w: 1 }],

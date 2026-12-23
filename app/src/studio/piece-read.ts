@@ -58,14 +58,25 @@ function probeBars(o: ReadOptions) {
   return clampBars(o.minimumBars === undefined ? o.bars : 2 * o.bars);
 }
 
+function lessonSpan(n: Normalized, o: ReadOptions, detected: number) {
+  const limit = clampBars(o.bars);
+  if (o.minimumBars === undefined) return Math.min(limit, detected);
+  const first = Math.max(o.minimumBars, detected);
+  if (first >= limit) return limit;
+  // The pitches and attacks might repeat while the second pass gets
+  // softer or changes colour. Verify a shorter span against both passes.
+  return phrasePeriod(n.all, Math.ceil(first), probeBars(o)) ?? limit;
+}
+
 function readNormalized(n: Normalized, o: ReadOptions & { code: string }): PieceRead {
   // The piece's own length (its `arrange()` total, else its period), never more than the bars asked for.
-  const detected = pieceBars(o.code, n.all, o.minimumBars === undefined ? undefined : probeBars(o));
+  // The last sounded event can be followed by one or more bars of rest.
+  const detected = pieceBars(o.code, n.all, probeBars(o));
   const bars = o.followPhrase
     ? (phrasePeriod(n.all, 1) ?? clampBars(o.bars))
     : o.keepLength
       ? clampBars(o.bars)
-      : Math.min(clampBars(o.bars), Math.max(o.minimumBars ?? 1, detected));
+      : lessonSpan(n, o, detected);
   const t = truncate(n, bars);
   // No key chosen: the estimate of the notes; a piece with no pitched notes has none.
   const key = o.key ?? (hasPitches(t) ? (keyEstimate(t.all)[0]?.key ?? null) : null);

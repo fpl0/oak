@@ -11,8 +11,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { Mic, Play, Square } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { errorWords } from "../lib/error-words.ts";
+import { idempotencyKey } from "../lib/idempotency.ts";
 import { getOak } from "../lib/oak.ts";
-import { useSketchCreate } from "../lib/queries.ts";
+import { useProfile, useSketchCreate } from "../lib/queries.ts";
 import { currentSessionId } from "../session/store.ts";
 import { MODES, TONICS } from "../studio/model.ts";
 import { sketchFromScraps } from "../studio/scraps/model.ts";
@@ -23,7 +24,8 @@ import { Button } from "../ui/kit/Button.tsx";
 import { Callout, SegmentedControl } from "../ui/kit/Controls.tsx";
 import { Dialog } from "../ui/kit/Dialog.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
-import { useVoice } from "../voice/use-voice.ts";
+import { isNotBuilt, quietViewOf } from "../voice/state.ts";
+import { useVoiceSync } from "../voice/sync.ts";
 import { captureEngines } from "./engines.ts";
 import {
   CAPTURE_METERS,
@@ -84,8 +86,18 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
   const [mode, setMode] = useState<CaptureMode>(
     request.mode && modes.includes(request.mode) ? request.mode : "hum",
   );
-  const [settings, setSettings] = useState<CaptureSettings>(() => readLastCapture(local()));
-  const [pending] = useState<PendingCapture | null>(() => readPendingCapture(session()));
+  const [pending, setPending] = useState<PendingCapture | null>(() => readPendingCapture(session()));
+  const [settings, setSettings] = useState<CaptureSettings>(() => {
+    const last = readLastCapture(local());
+    const body = pending?.body;
+    if (!body) return last;
+    return {
+      meter: body.meter ?? last.meter,
+      bpm: body.bpm ?? last.bpm,
+      target: body.role === "bass" ? "bass" : body.role === "tune" ? "melody" : last.target,
+      key: body.key ?? last.key,
+    };
+  });
   const to = pending?.to ?? request.to;
   const [phase, setPhase] = useState<Phase>(() =>
     pending ? { kind: "result", body: pending.body, notes: [] } : { kind: "idle" },
@@ -98,13 +110,18 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
   const runningRef = useRef(false);
   const runIdRef = useRef(0);
   const memoLoadRef = useRef(0);
-  const voice = useVoice();
-  const quiet = voice.quiet.quiet;
+  const voice = useVoiceSync();
+  const profile = useProfile();
+  const checkFailed = profile.isError || (voice.isError && !isNotBuilt(voice.error));
+  const checking = profile.isPending || voice.isPending;
+  const quiet = !profile.data || quietViewOf(voice.data ?? null, profile.data).quiet;
+  const blockMic = checkFailed || checking || quiet;
   const createScrap = useScrapCreate();
   const createSketch = useSketchCreate();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const mounted = useRef(true);
   // Set on mount too: StrictMode (dev) runs this effect's cleanup once before mounting again.
@@ -133,39 +150,61 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
   };
 
   const save = async (body: ScrapCreate) => {
-    writePendingCapture(session(), { body, to });
+    if (savingRef.current) return;
+    savingRef.current = true;
+    // One key per take, shared by the two endpoint-specific retry records.
+    // Persist it before sending either request so a reload can recover the reply.
+    const key = pending?.body.idempotencyKey ?? idempotencyKey();
+    const sessionId = pending?.sessionId === undefined ? currentSessionId() : pending.sessionId;
+    let attempt = {
+      body: { ...body, idempotencyKey: key },
+      to,
+      sessionId,
+      scrapSaved: pending?.scrapSaved ?? false,
+    };
+    const remember = () => {
+      writePendingCapture(session(), attempt);
+      setPending(attempt);
+    };
+    remember();
+    if (phase.kind !== "result") setPhase({ kind: "result", body, notes: [] });
     setSaving(true);
     try {
-      const saved = await createScrap.mutateAsync({ body });
-      writePendingCapture(session(), null);
+      const saved = await createScrap.mutateAsync({ body: attempt.body });
+      if (!mounted.current) return;
       writeLastCapture(local(), settings);
       if (to === "sketch") {
-        try {
-          const sketch = await createSketch.mutateAsync({
-            body: sketchFromScraps([saved], captureSketchTitle(body), currentSessionId()),
-          });
-          void qc.invalidateQueries({ queryKey: ["api", "scraps.list"] });
-          onClose();
-          void navigate({ to: "/studio/$sketchId", params: { sketchId: sketch.sketch.id } });
-        } catch (e) {
-          // The scrap is kept: the sketch can be made from Studio › Scraps.
-          onClose();
-          toast.error("Saved to scraps; the sketch wasn't made", errorWords(e));
-        }
+        attempt = { ...attempt, scrapSaved: true };
+        remember();
+        const sketch = await createSketch.mutateAsync({
+          body: { ...sketchFromScraps([saved], captureSketchTitle(body), sessionId), idempotencyKey: key },
+        });
+        if (!mounted.current) return;
+        writePendingCapture(session(), null);
+        void qc.invalidateQueries({ queryKey: ["api", "scraps.list"] });
+        onClose();
+        void navigate({ to: "/studio/$sketchId", params: { sketchId: sketch.sketch.id } });
       } else {
+        writePendingCapture(session(), null);
         onClose();
         toast.success("Saved to scraps", "Studio › Scraps has it.");
       }
     } catch (e) {
-      setPhase({ kind: "result", body, notes: [] });
-      toast.error("The idea wasn't saved", `${errorWords(e)} It stays here until you save or discard it.`);
+      if (!mounted.current) return;
+      toast.error(
+        attempt.scrapSaved ? "Oak couldn’t open the sketch" : "Oak couldn’t confirm the save",
+        errorWords(e),
+      );
     } finally {
-      setSaving(false);
+      savingRef.current = false;
+      if (mounted.current) setSaving(false);
     }
   };
 
   const discard = () => {
     writePendingCapture(session(), null);
+    setPending(null);
+    if (pending?.scrapSaved) return onClose();
     setPhase({ kind: "idle" });
   };
 
@@ -418,7 +457,7 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
     footer = (
       <>
         <Button variant="ghost" onClick={discard} disabled={saving} data-testid="capture-discard">
-          Discard
+          {pending?.scrapSaved ? "Keep in scraps" : "Discard"}
         </Button>
         <Button
           variant="primary"
@@ -439,7 +478,7 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
         <Button
           variant="primary"
           icon={<Mic aria-hidden className="size-4" />}
-          disabled={quiet}
+          disabled={blockMic}
           onClick={() => setHumming(true)}
           data-testid="capture-hum-start"
         >
@@ -509,7 +548,12 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
       >
         <div className="flex flex-col gap-3" data-testid="capture-dialog" aria-live="polite">
           {result ? (
-            <ResultView body={result.body} notes={result.notes} />
+            <>
+              <ResultView body={result.body} notes={result.notes} />
+              {pending?.scrapSaved && !saving && (
+                <p role="status">Saved to scraps. Try opening the sketch again or keep just the scrap.</p>
+              )}
+            </>
           ) : (
             <>
               {modes.length > 1 ? (
@@ -525,7 +569,22 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
                 />
               ) : null}
               <SettingsFields settings={settings} onChange={setSettings} mode={mode} disabled={busy} />
-              {mode === "hum" && quiet ? (
+              {mode === "hum" && checkFailed ? (
+                <div className="text-sm text-text-2">
+                  Oak couldn't check Quiet mode. The microphone stays closed.{" "}
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (voice.isError) void voice.refetch();
+                      if (profile.isError) void profile.refetch();
+                    }}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              ) : mode === "hum" && checking ? (
+                <p className="text-sm text-text-2">Checking Quiet mode…</p>
+              ) : mode === "hum" && quiet ? (
                 <p className="text-sm text-text-2">
                   Quiet mode is on, so the mic stays closed. Tapping a rhythm or bringing a voice memo still
                   works.
@@ -565,7 +624,7 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
           open
           onClose={() => setHumming(false)}
           plan={humPlan}
-          quiet={quiet}
+          quiet={blockMic}
           code=""
           useLabel={to === "sketch" ? "Save and open as a sketch" : "Save to scraps"}
           onUse={(_code, draft) => {

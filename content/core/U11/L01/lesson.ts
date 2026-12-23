@@ -1,5 +1,5 @@
 // U11.L01 Five Notes, Many Tunes. The major pentatonic leaves out degrees 4 and 7. Over the four-chord loop
-// it is a safe palette, not a guarantee: no note grinds for long, though some can still pull against a chord
+// the tune has no half steps of its own, though some notes can still pull against a chord
 // (C over G, a half step above B). In code it is `.scale("C4:major:pentatonic")` (unlocked here), and `n` counts
 // the scale's own five notes, so `n` 3 is degree 5 and `n` 4 is degree 6. What the learner
 // has: degrees and `n` (U03), the four-chord loop as stacks (U06.L01), the root bass (U08.L01). Not yet: the
@@ -89,7 +89,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U11.L01",
-  version: 10,
+  version: 11,
   title: "Five Notes, Many Tunes",
   objective: "I can write a melody on the major pentatonic, the major scale without 4 and 7.",
   key: { tonic: "C", mode: "major" },
@@ -512,7 +512,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Move the `mel` line onto C major pentatonic, where no note clashes for long. Use at least two of C D E G A. Play it with the Band, then try changing a note or a rest. Keep the version you like.",
+          "Move the `mel` line onto C major pentatonic. Use at least two of C D E G A. Play it with the Band, then try changing a note or a rest. Keep the version you like.",
         skills: [{ skill: "S09", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],

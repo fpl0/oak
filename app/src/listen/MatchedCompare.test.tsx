@@ -7,6 +7,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let coordinator = createCoordinator();
 let startedSources: { stop: ReturnType<typeof mock>; onended: (() => void) | null }[] = [];
+let analysisGate: Promise<void> | null = null;
 
 function fakeCtx() {
   return {
@@ -54,7 +55,10 @@ mock.module("@oak/strudel/offline", () => ({
   },
 }));
 mock.module(new URL("../lib/grader-client.ts", import.meta.url).pathname, () => ({
-  analyzeCode: async () => ({ ok: true, events: [] }),
+  analyzeCode: async () => {
+    if (analysisGate) await analysisGate;
+    return { ok: false };
+  },
   graderHost: async () => ({}),
   gradeInBrowser: async () => ({}),
   lintInBrowser: async () => ({ ok: true, diagnostics: [] }),
@@ -106,6 +110,7 @@ afterEach(() => {
   act(() => root?.unmount());
   coordinator = createCoordinator();
   startedSources = [];
+  analysisGate = null;
   fakeOak = {
     coordinator,
     ctx: fakeCtx(),
@@ -121,6 +126,40 @@ afterAll(async () => {
 const byTest = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 
 describe("MatchedCompare coordinator integration", () => {
+  test("cancel restores the controls before a slow length check returns and a late failure stays cancelled", async () => {
+    const gate = Promise.withResolvers<void>();
+    analysisGate = gate.promise;
+    const sides = SIDES.map(({ loopBars: _, ...s }) => s);
+    root = createRoot(container);
+    act(() => root.render(<MatchedCompare sides={sides} />));
+    await act(async () => byTest("compare-a")?.click());
+    const cancel = byTest("compare-progress")?.querySelector("button");
+    expect(cancel).toBeDefined();
+    act(() => cancel?.click());
+    expect(coordinator.get().activeId).toBeNull();
+    expect(byTest("compare-progress")).toBeNull();
+    expect(byTest("compare-a")?.hasAttribute("disabled")).toBe(false);
+    await act(async () => gate.reject(new Error("late failure")));
+    expect(container.querySelector("[role=alert]")).toBeNull();
+    expect(startedSources).toHaveLength(0);
+    analysisGate = null;
+    await act(async () => byTest("compare-b")?.click());
+    expect(byTest("compare-b")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("a successful retry clears the previous output error even when it reuses both renders", async () => {
+    root = createRoot(container);
+    act(() => root.render(<MatchedCompare sides={SIDES} />));
+    fakeOak.unlock = async () => false;
+    await act(async () => byTest("compare-a")?.click());
+    expect(coordinator.get().activeId).toBeNull();
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("Try starting");
+    fakeOak.unlock = async () => true;
+    await act(async () => byTest("compare-b")?.click());
+    expect(byTest("compare-b")?.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector("[role=alert]")).toBeNull();
+  });
+
   test("claims oak.coordinator on play, stops when an editor claims, and releases on stop/end/unmount", async () => {
     root = createRoot(container);
     act(() => root.render(<MatchedCompare sides={SIDES} />));

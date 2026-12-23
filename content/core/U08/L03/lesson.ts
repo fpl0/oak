@@ -81,7 +81,7 @@ const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U08.L03",
-  version: 9,
+  version: 10,
   title: "Walking Up to It",
   objective:
     "I can lead a bass line into a chord change with an approach note a step or a half step from the next root.",

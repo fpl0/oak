@@ -14,7 +14,7 @@
 //
 // The corrections-pass standard (AUTHORING §20.2):
 // - every required rule checks what is HEARD: in S5 the kick sounds on all four group starts and on no other eighth,
-//   in every bar (`onsets` `contains`, `excludes`, `perBar`), and the tempo is read in BPM through 9/8i (`tempo`);
+//   in every bar (`onsets` `equals`, `perBar`), and the tempo is read in BPM through 9/8i (`tempo`);
 //   the Make's accents (a kick, a snare, or a hit near the loudest of the drums) fall on the three group starts and
 //   nowhere else, in every bar (custom `grouping-accents`), so silent drums or a snare inside a group fail;
 // - each graded step pins a WRONG answer that uses the right function: 3+3+3 (nine eighths in the compound way);
@@ -187,18 +187,21 @@ const KICK_NINE: RubricRule = {
   skills: ["R16"],
   rule: "onsets",
   track: "kick",
-  contains: STARTS_2223,
-  excludes: [
-    [1, 9],
-    [1, 3],
-    [5, 9],
-    [7, 9],
-    [8, 9],
-  ],
+  drum: "kick",
+  equals: STARTS_2223,
   perBar: true,
 };
 
 // --- S6: the Make ---------------------------------------------------------------------------------------
+
+/** An independent eight-bar piece after the Make. A different grouping (3+2+2)
+ * keeps this from giving away the drum or bass solution. The middle two bars
+ * leave the bass alone to answer the wide leap in the clav. */
+const SEVEN_AGAIN = code(
+  'bass: note("<[a1@3 e2@2 g2@2] [f2@3 c2@2 e2@2] [a1@3 e2@2 g2@2] [f2@3 c2@2 e2@2] [a1 e2 a2 ~ g2 e2 ~] [f2 c2 ~ a1 ~ c2 e2] [a1@3 e2@2 g2@2] [f2@3 c2@2 a1@2]>").s("fingerbass").gain(.75)',
+  'mel: note("<[a4 ~ e5 c5 ~ b4 ~] [a4 ~ ~ g4 ~ f4 e4] [a4 ~ e5 c5 ~ d5 ~] [c5 ~ ~ a4 ~ g4 ~] ~ ~ [a4 ~ e5 c5 ~ b4 ~] [a4 ~ ~ g4 ~ a4 ~]>").s("clav").gain(.55)',
+  'drums: s("bd ~ ~ rim ~ rim ~").mask("<1!4 0!2 1!2>").gain(.6)',
+);
 
 const MAKE_HATS = 'hats: s("hh*7").gain(.4)';
 const MAKE_BASS = bass7("x ~ x ~ x ~ ~");
@@ -221,7 +224,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L02",
-  version: 7,
+  version: 8,
   title: "Odd Grooves",
   objective:
     "I can hear how a groove in 7/8 or 9/8 is grouped, and write grooves in both with the long group last.",
@@ -322,7 +325,7 @@ export default defineLesson({
         role: "practice",
         meter: "9/8i",
         prompt:
-          "Keep the hats steady at 240 eighths a minute. Compare the drum hits in the two bars. In which bar are all the gaps equal? Answer for bar 1.",
+          "Count one bar of steady hats. Compare the gaps between drum hits in the two bars, including the wait for the next downbeat. Give the number of eighths per bar and the grouping you hear in bar 1.",
         skills: [{ skill: "R16", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -410,7 +413,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "seven-into-nine",
-        version: 1,
+        version: 2,
         role: "check",
         meter: "9/8i",
         prompt:
@@ -456,6 +459,18 @@ export default defineLesson({
             feedback: ["code.unchanged"],
           },
           {
+            name: "all four kicks plus one between two eighths",
+            response: { code: sevenToNine("240/9", "[bd bd] ~ bd ~ bd ~ bd ~ ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the grouping on the hat instead of the kick",
+            response: { code: sevenToNine("240/9", "hh ~ hh ~ hh ~ hh ~ ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "nine the compound way: 3+3+3",
             response: { code: sevenToNine("240/9", "bd ~ ~ bd ~ ~ bd ~ ~") },
             expect: "fail",
@@ -493,6 +508,7 @@ export default defineLesson({
       kind: "make",
       title: "Your groove in seven",
       minutes: 2.75,
+      example: { id: "seven-again", code: SEVEN_AGAIN, bars: 8 },
       ui: { panels: ROLL, rollLabels: "none", band: false },
       exercise: {
         kind: "code-make",

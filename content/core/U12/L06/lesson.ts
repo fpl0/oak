@@ -101,7 +101,7 @@ const factPart = (
 ): FactEx => ({
   kind: "fact",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "I04", w: 1 }],
@@ -506,7 +506,7 @@ export default defineLesson({
         role: "practice",
         title: "Your trio",
         prompt:
-          "Write your song's first verse as a trio: voice the chords line for the left hand, with the same dictionary as the trio you fixed. Then give the comping a rhythm with `.struct()`, on the Rhodes or the jazz guitar, and keep the bass on the roots. You may swap in a loop of your own from this unit.",
+          "Voice the `chords:` line with the left hand dictionary you used earlier. Try keeping a bass on the roots and a tune above. If you like, swap in another seventh chord loop and use `.struct()` to make space for the tune.",
         skills: [
           { skill: "C07", w: 0.5 },
           { skill: "I04", w: 0.5 },

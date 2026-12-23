@@ -228,3 +228,27 @@ describe("days", () => {
     expect(r.summary.thisWeek.days).toHaveLength(7);
   });
 });
+
+test("the banner offers repair only when enough distinct practice days remain", () => {
+  for (let i = 0; i < 2; i++) practise(addDays(W0, i));
+  expect(at(W1).repair).toBeNull();
+  // A late third day makes repair possible on both Monday and Tuesday.
+  streak.qualify("review", { day: addDays(W0, 6) });
+  expect(at(W1).repair?.missingDays).toBe(2);
+  expect(at(addDays(W1, 1)).repair).toBeNull();
+  expect(h.server.deps.repos.streak.week(W0)?.status).toBe("tie-open");
+  expect(practise(addDays(W1, 1)).repair).toBeNull();
+});
+
+test("Monday's weekly prompt stays with the practice day after a westward clock shift", async () => {
+  h.clock.set(`${W1}T05:30:00Z`);
+  streak.qualify("review");
+  const prompt = async () =>
+    (await h.json<{ weeklyPrompt: { weekStart: string } }>("GET", "/api/practice/routines")).body
+      .weeklyPrompt;
+  const monday = await prompt();
+  expect(monday.weekStart).toBe(W1);
+  h.server.deps.repos.profile.patch({ timezone: "America/New_York" });
+  expect(streak.time.day()).toBe(W1);
+  expect(await prompt()).toEqual(monday);
+});

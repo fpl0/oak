@@ -5,15 +5,16 @@
 import type { AlbumSource } from "@oak/api";
 import { OakApiError } from "@oak/api";
 import type { BandDef, CapstoneDef, FlavourId, KeySpec, MeterId } from "@oak/content-kit";
-import { type EvalOptions, type EvalResult, normalize, sectionsFromAst } from "@oak/grader";
+import { type EvalOptions, type EvalResult, normalize } from "@oak/grader";
 import type { BandSetup, MuteMap } from "@oak/strudel";
 import { PieceRenderError, type RenderPieceRequest } from "@oak/strudel/offline";
 import { bpmToCps } from "@oak/theory";
 import { bandCodeAt } from "../../../content/bands/index.ts";
 import { type SketchBand, bandSetupFor as sketchBandSetup } from "../studio/model.ts";
 import { bandKeyText, bandTracksFor } from "./content.ts";
-import { MAX_CAPSTONE_BARS, pieceBars } from "./piece.ts";
-import { trackBodies } from "./wave7.ts";
+import { MAX_CAPSTONE_BARS, pieceBars, statedBars } from "./piece.ts";
+
+export { statedBars };
 
 const BAND_ROLES = new Set(["drums", "bass", "chords"]);
 
@@ -172,37 +173,15 @@ export function exportProgressText(progress: number): string {
 
 // --- a loop's length, for the renderer ------------------------------------------------------------------------
 
-/** The bars an arrangement states (`arrange()` on every sectioned track), or `null` for a loop without one. */
-export function statedBars(code: string): number | null {
-  const form = sectionsFromAst(code);
-  return form && "totalBars" in form && form.totalBars > 0 ? form.totalBars : null;
-}
-
-/**
- * The code the offline renderer takes for a piece (it renders only a piece whose arrangement says where it ends,
- * wave7.md §3.4): unchanged when it has one; a loop has each labelled track wrapped in `arrange([bars, …])` for
- * the piece's own length, the length its check read. Every note in those bars is the same (wave7.test.ts).
- */
-export function renderableCode(code: string, bars: number): string {
-  if (statedBars(code) !== null) return code;
-  const n = Math.max(1, Math.min(MAX_CAPSTONE_BARS, Math.round(bars)));
-  const bodies = trackBodies(code);
-  if (bodies.length === 0) return code;
-  const lines = code.split("\n");
-  const out: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] as string;
-    const m = /^([A-Za-z_$][\w$]*)\s*:\s?(.*)$/.exec(line);
-    if (!m || line.startsWith("const ")) {
-      out.push(line);
-      continue;
-    }
-    // The track's body: this line and the indented lines under it.
-    const body = [m[2] as string];
-    while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1] as string)) body.push(lines[++i] as string);
-    out.push(`${m[1]}: arrange([${n}, ${body.join("\n")}])`);
-  }
-  return out.join("\n");
+/** Keep the source verbatim. Wrapping individual lines in arrange() breaks
+ * comments, multiline expressions and semicolons. The renderer uses loopBars
+ * only when no explicit form exists, and still checks all its bounds. */
+export async function renderSource(
+  source: Pick<AlbumSource, "code" | "meter" | "loopBars">,
+  analyze: (code: string, opts: EvalOptions) => Promise<EvalResult>,
+) {
+  const loopBars = source.loopBars ?? (await pieceLength(source.code, analyze, source.meter));
+  return { code: source.code, loopBars };
 }
 
 /** The piece's length in bars as the capstone check reads it (its arrangement, else one period of its loop). */
@@ -215,5 +194,5 @@ export async function pieceLength(
   if (stated !== null) return stated;
   const ev = await analyze(code, { mode: "capstone", bars: MAX_CAPSTONE_BARS, lint: null, meter });
   if (!ev.ok) return 1;
-  return pieceBars(code, normalize(ev, { meter }).all);
+  return pieceBars(code, normalize(ev, { meter }).all, ev.bars);
 }

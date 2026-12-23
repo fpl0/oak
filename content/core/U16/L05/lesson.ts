@@ -83,7 +83,7 @@ const LEAD_SHEET = { melody: "mel", chords: "chords", title: "Aura Lee" } as con
 
 export default defineLesson({
   id: "U16.L05",
-  version: 8,
+  version: 9,
   title: "Mixture Lab",
   objective:
     "I can put new chords under a tune without changing it, and tell a borrowed chord from a secondary dominant by ear.",
@@ -342,7 +342,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Aura Lee's verse with its plain chords and the tune on a tenor sax: your song's solo, after the second chorus. Keep every note of the `mel` line. In `changes`, put at least two chords from outside the key: borrowed chords or secondary dominants. Pick each one so it holds the tune's long note in its bar.",
+          "Keep every note and rhythm on `mel:`. Put at least two borrowed chords or secondary dominants in `changes`. Check where the long notes of the tune sit over your new chords. If you keep a clash, listen for how it resolves.",
         skills: [
           { skill: "E12b", w: 0.4 },
           { skill: "H13", w: 0.3 },
@@ -405,7 +405,7 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "Two chords must come from outside the key. Which bars hold one long note? Those are the easiest places to try one.",
+          "Two chords must come from outside the key. Find a bar with one long note and sing that note over a chord from C minor.",
           "Bar 4 and bar 8 hold C, bars 2 and 6 lean on D. Find chords from C minor, or a V7 of the next chord, that contain those notes.",
           "In the modify step, B♭ went under the Ds of bar 6 and F minor shared bar 8 with C: those two are already enough. Then try one more in the first phrase.",
         ),

@@ -53,7 +53,11 @@ test("the scale checkpoint accepts a new eight-bar phrase and shows a distinct o
     if (item.source.kind === "make") break;
     await page.getByTestId("skip-item").click();
   }
-  await expect(page.getByText(/An eight-bar melody with/)).toBeVisible();
+  await expect(
+    page.getByText(
+      "An eight-bar melody moves between two or more note names in each half and ends on C in bar 8",
+    ),
+  ).toBeVisible();
   await expect(page.getByText(/The first half pauses on G/)).toBeVisible();
   const code = 'setcpm(96/4)\nmel: note("<g4 e4 d4 a4 b4 f4 g4 c5>").s("piano")';
   await page.getByTestId("editor-root").locator(".cm-content").click();

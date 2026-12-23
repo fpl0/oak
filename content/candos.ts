@@ -207,7 +207,7 @@ export const candos: readonly CanDoDef[] = [
   c("cd.code.odd-meters", "code", "I can write and count grooves in 5/4 and 7/8.", "R16", "R2.L01"),
   c("cd.hear.odd-grooves", "hear", "I can hear how an odd-meter groove is grouped.", "R16", "R2.L02"),
   c("cd.hear.hemiola", "hear", "I can hear six pulses regroup from threes into twos.", "R17", "R2.L03"),
-  c("cd.code.polyrhythm", "code", "I can play three against two, and four against three.", "R17", "R2.L04"),
+  c("cd.code.polyrhythm", "code", "I can play three against two and follow either pulse.", "R17", "R2.L04"),
   c("cd.code.polymeter", "code", "I can write two parts that drift apart and meet again.", "R17", "R2.L05"),
   c("cd.code.tresillo", "code", "I can write the tresillo and the cinquillo.", "R18", "R3.L01"),
   c("cd.hear.clave", "hear", "I can hear a clave's direction and line a groove up with it.", "R18", "R3.L02"),

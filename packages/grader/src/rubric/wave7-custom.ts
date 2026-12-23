@@ -27,7 +27,7 @@ import {
 } from "@oak/theory";
 import { extendedBars, melodyGap } from "../analyze/capstone-parts.ts";
 import type { ChordSlot } from "../analyze/chords.ts";
-import { inCycles, locAt, mod12, pitched, ratKey } from "../analyze/events.ts";
+import { inCycles, locAt, mod12, pitched, ratKey, simultaneities } from "../analyze/events.ts";
 import { melodyLine } from "../analyze/melody.ts";
 import { swingRatio } from "../analyze/swing.ts";
 import { selectTrack, tracksOfRole } from "../analyze/tracks.ts";
@@ -150,7 +150,8 @@ const walkingBass: CorrectionRule = (n, ctx, p) => {
   if (pitched(selectTrack(n, bassRef)).length === 0) return nothing(bassRef);
   const v = walkingBassView(n, {
     meter: ctx.meter,
-    bars: barsOf(n, ctx),
+    // When the bass plays alone a final rest must still count against a walk.
+    bars: ctx.bars ?? barsOf(n, ctx),
     bass: bassRef,
     harmony,
     ...(changes ? { changes } : {}),
@@ -516,7 +517,9 @@ function melodyKept(
   const shift = ctx.pickup ? 1 : 0;
   // One pass of the piece (its arrange() length): a 16-bar version of a 32-bar song is judged on its 16 bars,
   // never against the song's bars 17–32 while the version loops (build-author-capstones-sound).
-  const bars = ctx.totalBars && ctx.totalBars > 0 ? Math.min(barsOf(n, ctx), ctx.totalBars) : barsOf(n, ctx);
+  // Use the period we credit for length, including any silent tail. Stopping after
+  // one bar of a 32-bar pattern must not shorten the reference tune to one bar.
+  const bars = Math.min(ctx.totalBars || ctx.bars || barsOf(n, ctx), ctx.bars || Number.POSITIVE_INFINITY);
   // A swung tune is the same tune: an off-beat 8th of the song may sound up to a 16th later (3:1), the learner's
   // `.swingBy()` since U11.L07 (build-author-capstones-sound). Elsewhere a 32nd either way.
   const beat = 1 / METERS[ctx.meter].unitsPerBar;
@@ -1184,10 +1187,15 @@ const displacedCopy: CorrectionRule = (n, ctx, p) => {
               // When a backward shift moves a figure that starts after `d`, compare `[i + d, i + 1)` against
               // `[j, j + 1 - d)` (requiring `[j + 1 - d, j + 1)` to be empty) so bar `i`'s tail never collides.
               const lead = delta < 0 && windowShape(events, i, -delta, rhythmOnly).length === 0 ? -delta : 0;
+              // If the whole answer fits in its bar, stop at the bar line. Otherwise a fresh
+              // downbeat in the next bar gets counted as an extra note of the answer.
+              const tail =
+                delta > 0 && windowShape(events, i + 1 - delta, delta, rhythmOnly).length === 0 ? delta : 0;
+              if (tail > 0 && windowShape(events, j, tail, rhythmOnly).length > 0) continue;
               const start = j + delta + lead;
               if (start < -EPS) continue;
               // A copy that runs past the piece's end is compared up to the end (the loop comes round after it).
-              const len = Math.min(1 - lead, bars - start);
+              const len = Math.min(1 - lead - tail, bars - start);
               if (len <= EPS) continue;
               const head = windowShape(events, i + lead, len, rhythmOnly);
               if (new Set(head.map((x) => x.split(":")[0])).size < 2) continue;
@@ -1355,7 +1363,19 @@ const regrouped: CorrectionRule = (n, ctx, p) => {
       ? [p.track as string]
       : Object.keys(n.byTrack).filter((t) => !t.startsWith("band."));
   for (const ref of refs) {
-    const v = hemiolaView(n, { meter: ctx.meter, bars: barsOf(n, ctx), track: ref });
+    const min = num(p, "minPitchClasses", 0);
+    let heard = n;
+    if (min) {
+      // Keep accompaniment free. The actual chord attacks must carry both groupings.
+      const chords = simultaneities(selectTrack(n, ref).filter((e) => !e.drum))
+        .filter((s) => new Set(s.midis.map(mod12)).size >= min)
+        .flatMap((s) => s.events);
+      if (!chords.length)
+        return { ok: false, detail: "Play the two rhythms with chords. Start different notes together" };
+      heard = { ...n, byTrack: { ...n.byTrack } };
+      setTrackEvents(heard, ref, chords);
+    }
+    const v = hemiolaView(heard, { meter: ctx.meter, bars: barsOf(n, ctx), track: ref });
     if (!Array.isArray(v)) continue;
     const three = v.indexOf("3+3");
     const two = v.indexOf("2+2+2");
@@ -1376,10 +1396,24 @@ const regrouped: CorrectionRule = (n, ctx, p) => {
   };
 };
 /** `polymeter-cycle` (R2.L05): `a` repeats a cycle that crosses the bar line and lines up after `periodBars`; `b` keeps the bar. */
-const polymeterCycle: CorrectionRule = (n, ctx, p) => {
+const polymeterCycle: CorrectionRule = (source, ctx, p) => {
   const a = str(p, "a", "");
   const b = str(p, "b", "");
   if (!a || !b) return { ok: false, detail: "the rule needs `a` and `b`" };
+  let n = source;
+  if (p.kickAndSnare === true) {
+    n = { ...source, byTrack: { ...source.byTrack } };
+    setTrackEvents(
+      n,
+      a,
+      selectTrack(source, a).filter((e) => e.drum === "kick"),
+    );
+    setTrackEvents(
+      n,
+      b,
+      selectTrack(source, b).filter((e) => e.drum === "snare"),
+    );
+  }
   if (selectTrack(n, a).length === 0) return nothing(a);
   if (selectTrack(n, b).length === 0) return nothing(b);
   const bars = barsOf(n, ctx);
@@ -1657,7 +1691,13 @@ const counterMelody: CorrectionRule = (n, ctx, p) => {
 /** `slices-reordered` (A2.L04): a sample cut into `minSlices` slices that play in an order other than the sample's own. */
 const slicesReordered: CorrectionRule = (n, ctx, p) => {
   const ref = typeof p.track === "string" ? (p.track as string) : undefined;
-  const v = sampleChopView(n, { meter: ctx.meter, bars: barsOf(n, ctx), ...(ref ? { track: ref } : {}) });
+  const samples = strs(p, "samples");
+  const v = sampleChopView(n, {
+    meter: ctx.meter,
+    bars: barsOf(n, ctx),
+    ...(ref ? { track: ref } : {}),
+    ...(samples ? { samples } : {}),
+  });
   if (!("slices" in v)) return { ok: false, detail: v.notBuilt };
   const min = num(p, "minSlices", 4);
   if (v.slices < min)
@@ -1667,8 +1707,17 @@ const slicesReordered: CorrectionRule = (n, ctx, p) => {
       target: 1,
       detail:
         v.slices === 0
-          ? "no sample is cut into slices yet"
+          ? samples
+            ? "Start with a recorded drum break. Cut it where the kick and snare fall, then swap two hits"
+            : "no sample is cut into slices yet"
           : `the sample is cut into ${plural(v.slices, "slice")}; at least ${min}`,
+    };
+  if (samples && v.order.length === 1)
+    return {
+      ok: false,
+      value: 0.5,
+      target: 1,
+      detail: "Only one piece plays. Find a second hit in the break and move it ahead of the first",
     };
   return v.reordered
     ? { ok: true, value: 1, target: 1, detail: `${v.slices} slices, played in a new order` }
@@ -1682,14 +1731,38 @@ const slicesReordered: CorrectionRule = (n, ctx, p) => {
 // A2.L05 Make. Count shared attacks once, even for a four-note chord. A
 // held pad still counts when the melody enters later. Compare effective
 // note gain here, not the perceived loudness of different instruments.
-const layeredBalance: CorrectionRule = (n, _ctx, p) => {
+const layeredBalance: CorrectionRule = (n, ctx, p) => {
   const front = str(p, "louder", "");
   const middle = str(p, "quieter", "");
   const back = str(p, "background", "");
   const lines = [front, middle, back];
-  const tracks = lines.map((ref) => selectTrack(n, ref));
-  const missing = tracks.findIndex((events) => !events.length);
-  if (missing >= 0) return nothing(lines[missing] ?? back);
+  const parts = lines.map((ref) => selectTrack(n, ref));
+  const missing = parts.findIndex((events) => !events.length);
+  if (missing >= 0) {
+    const ref = lines[missing] ?? back;
+    if (!p.pitchedParts) return nothing(ref);
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail: `I can’t hear ${trackWord(ref)}. Check for rests or a drop of more than 24 dB from your loudest note. Try keeping the pad 12–18 dB below that peak`,
+    };
+  }
+  const tracks = p.pitchedParts ? parts.map(pitched) : parts;
+  if (p.pitchedParts) {
+    const unpitched = tracks.findIndex((events) => !events.length);
+    if (unpitched >= 0)
+      return {
+        ok: false,
+        detail: `Play pitched notes on ${trackWord(lines[unpitched] ?? back)} so you can balance a tune, chords and a pad`,
+      };
+    const tune = simultaneities(tracks[0] ?? []);
+    if (new Set(tune.map((entry) => entry.midis.at(-1))).size < 2)
+      return {
+        ok: false,
+        detail: "Hum a shape for the tune. Give it at least two different pitches in succession",
+      };
+  }
   const times = new Set(tracks.flat().map(at));
   const db = (a: number, b: number) => 20 * Math.log10(a / b);
   const between = (d: number, lo: number, hi: number) => d >= lo - EPS && d <= hi + EPS;
@@ -1699,19 +1772,19 @@ const layeredBalance: CorrectionRule = (n, _ctx, p) => {
     bedMax = num(p, "backgroundMaxDb", 18);
   let shared = 0,
     clear = 0;
+  const sharedBars = new Set<number>();
   let firstMiss: CorrectionEval | undefined;
-  const gainAt = (events: NEvent[], time: number) =>
-    events.reduce(
-      (gain, e) =>
-        at(e) <= time + EPS && time < at(e) + R.toNum(e.clipDur ?? e.dur) - EPS
-          ? Math.max(gain, e.gain)
-          : gain,
-      0,
-    );
+  const soundingAt = (e: NEvent, t: number) =>
+    at(e) <= t + EPS && t < at(e) + R.toNum(e.clipDur ?? e.dur) - EPS;
+  let heardChord = false;
   for (const time of [...times].sort((a, b) => a - b)) {
-    const [a, b, c] = tracks.map((events) => gainAt(events, time));
+    const sounding = tracks.map((events) => events.filter((e) => soundingAt(e, time)));
+    if (p.pitchedParts && new Set(pitched(sounding[1] ?? []).map((e) => mod12(e.midi))).size < 2) continue;
+    heardChord = true;
+    const [a, b, c] = sounding.map((events) => events.reduce((max, e) => Math.max(max, e.gain), 0));
     if (!a || !b || !c) continue;
     shared++;
+    sharedBars.add(Math.floor(time));
     const top = db(a, b),
       bottom = db(b, c);
     const frontFits = between(top, lo, hi);
@@ -1734,6 +1807,12 @@ const layeredBalance: CorrectionRule = (n, _ctx, p) => {
       detail: `Listen to bar ${bar}. The gain on ${trackWord(low)} is ${where} ${trackWord(high)}. Aim for ${frontFits ? bedMin : lo}–${frontFits ? bedMax : hi} dB below`,
     };
   }
+  if (p.pitchedParts && !heardChord)
+    return {
+      ok: false,
+      detail:
+        "Play at least two different chord tones together on the middle line. Octave doubles count once",
+    };
   if (!shared)
     return {
       ok: false,
@@ -1742,6 +1821,14 @@ const layeredBalance: CorrectionRule = (n, _ctx, p) => {
       detail: "Let the tune, chords and pad play together so you can hear their balance",
     };
   if (firstMiss && clear <= shared / 2) return firstMiss;
+  if ((ctx.bars ?? 1) >= 4 && sharedBars.size < 2)
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail:
+        "Let the tune, chords and pad overlap in at least two bars. A held chord counts when the tune comes in",
+    };
   return {
     ok: true,
     value: 1,

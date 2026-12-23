@@ -79,7 +79,7 @@ const NUMERALS = {
 
 export default defineLesson({
   id: "U11.L06",
-  version: 6,
+  version: 7,
   title: "Quick Change & Turnaround",
   objective: "I can add a quick change and a turnaround to a 12-bar blues.",
   key: { tonic: "C", mode: "blues" },

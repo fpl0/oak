@@ -1,7 +1,8 @@
 import type { LintContext } from "@oak/content-kit";
-import { normalize } from "@oak/grader";
 import { useEffect, useRef, useState } from "react";
 import { analyzeCode } from "../../lib/grader-client.ts";
+import { onAudioStop } from "../../lib/oak.ts";
+import { phraseEvents } from "./compare.ts";
 import { type WritingBand, writingSong } from "./phrase.ts";
 import { barCount, MAX_REPLY, replyPeriod } from "./reply-length.ts";
 import type { WritingStudy } from "./types.ts";
@@ -48,7 +49,7 @@ export function useReplyLength(
           controller.signal,
         );
         if (!result.ok) throw Error(result.error.message);
-        const bars = replyPeriod(normalize(result, { meter }).all, band.bars);
+        const bars = replyPeriod(phraseEvents(result, meter), band.bars);
         if (!controller.signal.aborted) setEstimate({ pattern, bars });
       } catch (e) {
         if (!controller.signal.aborted)
@@ -83,8 +84,9 @@ export function useReplyLength(
 /** Cmd/Ctrl+Enter often arrives while the worker is still counting the
  * last edit. Honour it once, while focus is still in that same editor. */
 export function usePlayAfterCount(span: ReturnType<typeof useReplyLength>, play: () => void) {
-  const waiting = useRef<{ editor: Element | null; until: number } | null>(null);
+  const waiting = useRef<{ editor: Element | null; until: number; unsubscribe(): void } | null>(null);
   const clear = () => {
+    waiting.current?.unsubscribe();
     waiting.current = null;
   };
   useEffect(() => clear, []);
@@ -97,8 +99,14 @@ export function usePlayAfterCount(span: ReturnType<typeof useReplyLength>, play:
   return {
     clear,
     run() {
-      if (span.loading) waiting.current = { editor: document.activeElement, until: performance.now() + 2500 };
-      else if (span.ready) play();
+      clear();
+      if (span.loading) {
+        waiting.current = {
+          editor: document.activeElement,
+          until: performance.now() + 2500,
+          unsubscribe: onAudioStop(new AbortController(), clear),
+        };
+      } else if (span.ready) play();
     },
   };
 }

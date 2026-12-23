@@ -12,7 +12,7 @@ import { longDate, type OpenRow, openList, roadLine } from "./finale-model.ts";
 export const COURSE_END_COPY = {
   heading: "You have completed Oak.",
   under:
-    "Every unit, every track and every capstone: twenty album tracks, including two songs and a standard taken down by ear. What you write next is up to you; Studio and the sketchbook stay open for it.",
+    "You finished every unit and all twenty album tracks, including three transcription projects. Check the liner notes for revealed answers. What will you write next? Studio and the sketchbook stay open for it.",
   recordHeading: "The record",
   tracksHeading: "The three tracks",
   canDoHeading: "What you can now do",

@@ -77,7 +77,7 @@ const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L04",
-  version: 5,
+  version: 6,
   title: "Passing & Neighbour Tones",
   objective:
     "I can decorate a tune with notes outside the chord that move by step: passing tones between chord tones, neighbour tones around one.",
@@ -107,10 +107,13 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Play both loops. Listen to beat 2 of loop 2, where each bar gains one note: do the added notes rub like wrong notes, or join the line up?",
+          "Play both loops. Listen to beat 2 of loop 2, where each bar gains one note: does the line continue in the same direction or turn back?",
         skills: [{ skill: "M04", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the first bar with the new note and then without it. Keep the same timing on the notes either side.",
+        showObservationByEar: true,
         items: [
           { code: PLAIN, caption: "Only the notes of each chord, on beats 1 and 3.", bars: 4 },
           { code: HOOK, caption: "The same tune with one more note in each bar. Listen to beat 2.", bars: 4 },

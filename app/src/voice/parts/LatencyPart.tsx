@@ -22,8 +22,9 @@ import { PartActions, PartFrame, type PartProps, ResultRow, StatusSlot, useSaveR
 const TAP_CLICKS = 16;
 const SING_CLICKS = 8;
 
-type TapPhase = "ready" | "tapping" | "result";
-type SingPhase = "ready" | "singing" | "result";
+type StepPhase = "ready" | "saving" | "unsaved" | "result";
+type TapPhase = StepPhase | "tapping";
+type SingPhase = StepPhase | "singing";
 type Sub = "tap" | "sing";
 
 export interface LatencyPartProps extends PartProps {
@@ -121,6 +122,45 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
     return () => onSub?.(null);
   }, [sub, withTap, withSing, onSub]);
 
+  // Quiet mode can arrive from another tab during the singing sub-step.
+  // Returning to the tap screen must also end the microphone measurement.
+  useEffect(() => {
+    if (!withSing && sing === "singing") {
+      stop.current?.abort();
+      closeInput();
+    }
+  }, [withSing, sing]);
+
+  const saveTap = async (r: TapResult) => {
+    setTap("saving");
+    const saved = await run.save({
+      kind: "tap-latency",
+      result: {
+        latencyMs: r.latencyMs,
+        jitterMs: r.jitterMs,
+        taps: r.taps,
+        matches: r.matches,
+        high: r.latencyMs > 120,
+      },
+      patch: { tapLatencyMs: Math.round(r.latencyMs), tapJitterMs: Math.round(r.jitterMs * 10) / 10 },
+    });
+    if (!alive.current) return;
+    if (saved) setKeptTapMs(r.latencyMs);
+    setTap(saved ? "result" : "unsaved");
+  };
+
+  const saveSing = async (ms: number) => {
+    setSing("saving");
+    const saved = await run.save({
+      kind: "sing-latency",
+      result: { latencyMs: ms },
+      patch: { singLatencyMs: Math.round(ms) },
+    });
+    if (!alive.current) return;
+    if (saved) setKeptSingMs(ms);
+    setSing(saved ? "result" : "unsaved");
+  };
+
   const startTaps = async () => {
     if (stop.current) return;
     setError(null);
@@ -171,29 +211,10 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
         setTap(tapResult ? "result" : "ready");
         return;
       }
-      // A good measurement is saved before its result shows, so Continue is open when the focus lands on it.
-      const saved =
-        tapVerdict(r).ok &&
-        (await run.save({
-          kind: "tap-latency",
-          result: {
-            latencyMs: r.latencyMs,
-            jitterMs: r.jitterMs,
-            taps: r.taps,
-            matches: r.matches,
-            high: r.latencyMs > 120,
-          },
-          patch: { tapLatencyMs: Math.round(r.latencyMs), tapJitterMs: Math.round(r.jitterMs * 10) / 10 },
-        })) !== null;
-      if (!alive.current) return;
-      if (ctl.signal.aborted) {
-        setTap(tapResult ? "result" : "ready");
-        return;
-      }
-      if (saved) setKeptTapMs(r.latencyMs);
       setTapResult(r);
       setTakes((n) => n + 1);
-      setTap("result");
+      if (tapVerdict(r).ok) await saveTap(r);
+      else setTap("result");
     } catch (e) {
       stream.current?.end();
       input.current?.disarm();
@@ -232,22 +253,10 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
         setSing(singMs !== null ? "result" : "ready");
         return;
       }
-      const saved =
-        singLatencyVerdict(ms).ok &&
-        (await run.save({
-          kind: "sing-latency",
-          result: { latencyMs: ms },
-          patch: { singLatencyMs: Math.round(ms) },
-        })) !== null;
-      if (!alive.current) return;
-      if (ctl.signal.aborted) {
-        setSing(singMs !== null ? "result" : "ready");
-        return;
-      }
-      if (saved) setKeptSingMs(ms);
       setSingMs(ms);
       setTakes((n) => n + 1);
-      setSing("result");
+      if (singLatencyVerdict(ms).ok) await saveSing(ms);
+      else setSing("result");
     } catch (e) {
       if (!alive.current) return;
       setSing(singMs !== null ? "result" : "ready");
@@ -271,6 +280,12 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
   const onTap = sub === "tap" || (!withSing && only !== "sing");
   const phaseNow = onTap ? tap : sing;
   const shown = phaseNow === "result";
+  const unsaved = phaseNow === "unsaved";
+  const retry = () => {
+    if (!unsaved) return void (onTap ? startTaps() : startSing());
+    if (onTap && tapResult) void saveTap(tapResult);
+    if (!onTap && singMs !== null) void saveSing(singMs);
+  };
   const savedNow = onTap ? tapSaved : singSaved;
   const goOn = () => {
     setError(null);
@@ -361,6 +376,11 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
       )}
 
       <StatusSlot>
+        {unsaved && (
+          <Callout tone="issue" title="Oak couldn’t save your timing.">
+            Choose Try again to save this measurement. You don’t need to {onTap ? "tap" : "sing"} again.
+          </Callout>
+        )}
         {onTap && tap === "result" && tv && (
           <Callout tone={tv.ok ? "success" : "attention"} title={tv.title}>
             <span data-testid="tap-result" data-ok={tv.ok ? "1" : "0"}>
@@ -396,21 +416,27 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
       <PartActions
         context={context}
         back={!onTap && withTap ? { label: "Tapping", onBack: () => setSub("tap") } : back}
-        onSkip={savedNow ? null : skip}
+        onSkip={savedNow && !unsaved ? null : skip}
         running={
           phaseNow === "tapping"
             ? { label: "Measuring…", onStop: stopTake }
             : phaseNow === "singing"
               ? { label: "Listening…", onStop: stopTake }
-              : null
+              : phaseNow === "saving"
+                ? { label: "Saving…" }
+                : null
         }
-        resultKey={shown ? `${sub}-${takes}` : null}
-        onRetry={shown ? () => void (onTap ? startTaps() : startSing()) : null}
-        {...(onTap ? { retryFocus: () => pad.current } : {})}
-        onContinue={shown || savedNow ? goOn : null}
+        resultKey={shown || unsaved ? `${sub}-${phaseNow}-${takes}` : null}
+        onRetry={shown || unsaved ? retry : null}
+        {...(onTap && !unsaved ? { retryFocus: () => pad.current } : {})}
+        onContinue={shown || unsaved ? goOn : null}
         continueDisabled={!savedNow || !shown}
         continueNote={
-          onTap ? "Try tapping again or choose Set up later." : "Try singing again or choose Set up later."
+          unsaved
+            ? "Save your timing to continue."
+            : onTap
+              ? "Try tapping again or choose Set up later."
+              : "Try singing again or choose Set up later."
         }
         line={shown && savedNow ? MEASURE_LINE : null}
         action={

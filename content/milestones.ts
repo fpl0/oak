@@ -71,8 +71,9 @@ export const milestones: readonly MilestoneDef[] = [
   }),
   defineMilestone({
     id: "ms.14",
-    title: "You can now transcribe a blues.",
-    description: "A blues taken down by ear, bass first, then the changes, then the melody, and released.",
+    title: "You released your blues transcription.",
+    description:
+      "You worked from the bass to the changes and melody. Check the liner notes for revealed phrases. Try the next bass line by ear before looking.",
     when: { capstones: ["X2"] },
   }),
   defineMilestone({
@@ -104,8 +105,9 @@ export const milestones: readonly MilestoneDef[] = [
   }),
   defineMilestone({
     id: "ms.20",
-    title: "You can now transcribe a standard.",
-    description: "Form, bass, changes and melody of a 1920s standard, taken down by ear and arranged.",
+    title: "You finished your standard transcription.",
+    description:
+      "You mapped the form, bass, changes and melody and arranged the piece. Try the first phrase of a different standard without hints.",
     when: { capstones: ["CF-T"] },
   }),
   defineMilestone({
@@ -118,7 +120,7 @@ export const milestones: readonly MilestoneDef[] = [
     id: "ms.07",
     title: "You finished the core. Side A is complete.",
     description:
-      "Both parts of the core finale are released: your own single, and a standard taken down by ear. You can compose a song and transcribe one.",
+      "You released your single and your arrangement of a standard. The liner notes mark revealed answers. Try a phrase from an unfamiliar tune by ear, without hints.",
     // ux §5.5 "Core Finale", "You have completed the core": all twelve core capstones (Side A) must be released.
     when: { capstones: ["C0", "C1", "C2", "X1", "C3", "C4", "C5", "X2", "C6", "C7", "CF-A", "CF-T"] },
   }),
@@ -189,7 +191,7 @@ export const milestones: readonly MilestoneDef[] = [
     id: "ms.28",
     title: "You have completed Oak.",
     description:
-      "Every unit, every track and every capstone: twenty album tracks, including two songs and a standard taken down by ear. What you write next is up to you; Studio and the sketchbook stay open for it.",
+      "You finished every unit and all twenty album tracks, including three transcription projects. Check the liner notes for revealed answers. What will you write next? Studio and the sketchbook stay open for it.",
     // Every capstone released (a capstone gates no lesson, so each is named) and the last required lesson and
     // checkpoint of each track (J5.L05 is optional enrichment, so J5.L04 closes the required jazz lessons): with
     // them every required session is done but the gym slots, which are scheduling, not sessions of the map

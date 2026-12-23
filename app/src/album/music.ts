@@ -52,18 +52,27 @@ export async function musicOf(
   const host = await graderHost();
   checkAborted(signal);
   const plan = coverQueryBars(v.code, v.analysis?.bars);
-  let ev = await host.analyze(
-    v.code,
-    {
-      mode: "capstone",
-      bars: plan.bars,
+  // The host replaces a worker that failed to start. Try that replacement
+  // once before caching a seed-only cover. Never retry a score that ran.
+  let retried = false;
+  const analyze = async (bars: number) => {
+    const opts = {
+      mode: "capstone" as const,
+      bars,
       lint: null,
       meter,
       ...(prelude === undefined ? {} : { prelude }),
-    },
-    signal,
-  );
-  checkAborted(signal);
+    };
+    let result = await host.analyze(v.code, opts, signal);
+    checkAborted(signal);
+    if (!retried && !result.ok && result.error.duringStartup) {
+      retried = true;
+      result = await host.analyze(v.code, opts, signal);
+      checkAborted(signal);
+    }
+    return result;
+  };
+  let ev = await analyze(plan.bars);
   if (!ev.ok) return null;
   let full = normalize(atEditorTempo(ev, meter, v.bpm ?? v.analysis?.bpm), { meter });
   const saved = v.analysis?.bars;
@@ -73,21 +82,10 @@ export async function musicOf(
       : pieceBars(v.code, full.all, plan.bars);
   // If a short probe didn't repeat inside half its window, widen to the full capstone cap so no long loop is clipped.
   if (!plan.exact && bars > PROBE_BARS / 2) {
-    ev = await host.analyze(
-      v.code,
-      {
-        mode: "capstone",
-        bars: MAX_CAPSTONE_BARS,
-        lint: null,
-        meter,
-        ...(prelude === undefined ? {} : { prelude }),
-      },
-      signal,
-    );
-    checkAborted(signal);
+    ev = await analyze(MAX_CAPSTONE_BARS);
     if (!ev.ok) return null;
     full = normalize(atEditorTempo(ev, meter, v.bpm ?? v.analysis?.bpm), { meter });
-    bars = pieceBars(v.code, full.all);
+    bars = pieceBars(v.code, full.all, ev.bars);
   }
   const n = truncate(full, bars);
   // An early save can precede the live key reading. Let the same analysis

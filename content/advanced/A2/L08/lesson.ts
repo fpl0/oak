@@ -102,12 +102,12 @@ const RICH = song(CARVING, { ...FULL, mel: 'n("<[0 2 4 7] [2 0 2 4] [4 2 6 4] [1
 const CARVED: RubricRule = {
   id: "carved-from-peak",
   label:
-    "Every section is the fullest one with parts or notes taken away, each bar at its own place; at least one section leaves out a part or plays clearly fewer notes",
+    "Hear at least two versions of the peak. One leaves out a part or plays clearly fewer notes. Keep each surviving note in its place.",
   required: true,
   skills: ["D09", "F05", "F06"],
   rule: "custom",
   fn: "carved",
-  params: { minDiffer: 2 },
+  params: { minDiffer: 2, soundingVersions: true },
 };
 const ARC: RubricRule = {
   id: "peak-between-thinner-sections",
@@ -126,6 +126,12 @@ const carvingHints = () =>
   );
 // The two musical mistakes share a code; the fidelity pins distinguish their details.
 const corrections = (): TestCase[] => [
+  {
+    name: "only one bar of the intro, all other sections silent",
+    response: { code: REFERENCE.replace(/^\w+: .+$/gm, '$&.mask("<1 0!63>")') },
+    expect: "fail",
+    feedback: ["rubric.unmet"],
+  },
   { name: "reference", response: { code: REFERENCE }, expect: "pass" },
   { name: "masks instead of silence", response: { code: MASKED }, expect: "pass" },
   { name: "mostly erasing notes inside parts", response: { code: ERASED }, expect: "pass" },
@@ -156,7 +162,7 @@ const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" }
 
 export default defineLesson({
   id: "A2.L08",
-  version: 5,
+  version: 6,
   title: "Peak First",
   objective: "Write the fullest section first, then make every other section by taking parts away.",
   key: { tonic: "A", mode: "minor" },
@@ -274,10 +280,10 @@ export default defineLesson({
         kind: "code-modify",
         id: "carve-the-sections",
         // 2 (W5, owner item 1): the label and the Done-when line drop "a quarter of the notes".
-        version: 2,
+        version: 3,
         role: "check",
         prompt:
-          "Make the intro, verse and outro from the chorus by taking parts or notes away, using silence or a mask. Add nothing and keep the chorus full. Done when at least one section leaves out a part or plays clearly fewer notes, and none plays a note the chorus does not play at that place.",
+          "Make the intro, verse and outro from the chorus by taking parts or notes away, using silence or a mask. Leave music in at least two sections and keep the chorus full. Done when at least one section leaves out a part or plays clearly fewer notes, and none plays a note the chorus does not play at that place.",
         skills: [
           { skill: "D09", w: 0.5 },
           { skill: "F05", w: 0.5 },
@@ -357,10 +363,10 @@ export default defineLesson({
         kind: "code-make",
         id: "write-your-peak",
         // 2 (W5, owner item 1): the label and the Done-when line drop "a quarter of the notes".
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
-          "Write your own fullest section in the Chorus parts, then make the intro, verse and outro by taking parts or notes away. The bass and chords are a starting point. Done when every section plays only what the fullest section plays at the same place, and at least one section leaves out a part or plays clearly fewer notes.",
+          "Write your own fullest section in the Chorus parts, then make the intro, verse and outro by taking parts or notes away. Leave music in at least two sections. Keep surviving notes in their places. Let one section leave out a part or play clearly fewer notes.",
         skills: [
           { skill: "D09", w: 0.5 },
           { skill: "F06", w: 0.5 },

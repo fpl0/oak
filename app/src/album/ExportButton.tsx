@@ -13,9 +13,8 @@ import { useCapstoneContent } from "../capstone/content.ts";
 import {
   exportErrorText,
   exportProgressText,
-  pieceLength,
-  renderableCode,
   renderRequestOf,
+  renderSource,
   wavFileName,
 } from "../capstone/export.ts";
 import { formatDuration } from "../lib/format.ts";
@@ -124,8 +123,7 @@ export function ExportButton({
         stopIfCancelled();
         request = songReleaseRenderRequest(snapshot);
       } else {
-        // A loop is rendered for its own length (the renderer takes only a piece that says where it ends).
-        const bars = source.loopBars ?? (await pieceLength(source.code, analyzeCode, source.meter));
+        const score = await renderSource(source, analyzeCode);
         stopIfCancelled();
         // The Band as it played at release: `album.source` stores its state, the code is built here.
         const bundle = content.data ?? (await content.refetch()).data;
@@ -135,10 +133,7 @@ export function ExportButton({
           capstone: bundle?.capstones.find((c) => c.id === capstoneId) ?? null,
           reached: bandReached(progress.data),
         });
-        request =
-          source.meter || source.loopBars
-            ? { ...own, loopBars: bars }
-            : { ...own, code: renderableCode(source.code, bars) };
+        request = { ...own, ...score };
       }
       const piece = await renderPiece({
         ...request,

@@ -187,10 +187,12 @@ const MAKE_STARTER = song(SAME, SAME);
 const MAKE_MINIMAL = song(THIN, SAME);
 const DENSITY: RubricRule = {
   id: "thin-and-thick",
-  label: "Verse and chorus at least a quarter apart in notes heard per bar",
+  label:
+    "Pitched music in both halves of each section. On average, at least a quarter fewer notes per bar in the thinner section.",
   required: true,
   skills: ["D09"],
   rule: "contrast",
+  sectionSound: "pitched",
   a: { section: "verse" },
   b: { section: "chorus" },
   axes: ["density"],
@@ -203,7 +205,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["A1", "A2"],
   gated: ["D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10", "D11"],
   levelSetting: [],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "all",
@@ -399,11 +401,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-arrange-the-loop",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "Arrange the loop",
     prompt:
-      "Verse and chorus start identical. Make one thin and the other thick by changing their section parts: fewer or more notes per bar, not less volume. Try keeping `chords:` from C3 up (alongside `pad:`), adding grit, movement or FM, or staggering a part across the seam. Done when one section sounds clearly fuller.",
+      "The verse and chorus start alike. Keep at least one pitched sound in each half of both sections. Have one section play at least a quarter fewer notes per bar than the other. Try a change of sound or an early entrance. Can you hear the turn with your eyes closed?",
     skills: [{ skill: "D09", w: 1 }],
     hints: null,
     key: A_MINOR,
@@ -466,6 +468,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         feedback: ["rubric.unmet"],
       },
       { name: "minimal: a thin verse", response: { code: MAKE_MINIMAL }, expect: "pass" },
+      {
+        name: "every part drops out after one bar",
+        response: { code: MAKE_MINIMAL.replace(/^\w+: .+$/gm, '$&.mask("<1 0!63>")') },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
       {
         name: "beyond the brief: thin, then thick, the bass saturated",
         response: { code: song(THIN, THICK, '.s("sawtooth").lpf(400).distort(1).gain(.7)') },

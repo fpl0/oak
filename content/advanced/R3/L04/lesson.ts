@@ -192,7 +192,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L04",
-  version: 7,
+  version: 8,
   title: "Montuno & Tumbao Layering",
   objective: "I can layer a montuno and a tumbao on the clave.",
   key: { tonic: "C", mode: "major" },

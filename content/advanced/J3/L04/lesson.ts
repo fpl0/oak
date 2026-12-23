@@ -146,6 +146,15 @@ const ear = (id: string, prompt: string, bars: string, answer: string): Identify
   ],
 });
 
+/** An ear-only exchange after the Make, in G. The returning call keeps its
+ * first three notes and changes direction. The upright leads back into A1. */
+const TRADE = code(
+  RIDE,
+  'bass: note("<[a1 c2 e2 eb2] [d2 e2 f#2 a1] [b1 d2 g2 e2] [d2 b1 g1 g#1]>").s("upright")',
+  'chords: chord("<Am7 D7 G^7 G^7>").dict("guidetones").anchor("e4").voicing().struct("~ x ~ ~ x ~ ~ ~").swingBy(1/3, 4).s("rhodes").clip(.65).gain(.45)',
+  'mel: note("<[~ [c5 e5] g5 [e5 c5]] [b4 ~ a4 d5] ~ ~ [~ [c5 e5] g5 [f#5 e5]] [f#5 ~ e5 b4] ~ ~>").swingBy(1/3, 4).s("vibes").gain(.65)',
+);
+
 /** S5: the Band plays the drums and the comping; the learner's bass starts in two. */
 const MAKE_STARTER = code(bass(TWO_FEEL));
 const make = (...lines: string[]) => code(...lines);
@@ -172,7 +181,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L04",
-  version: 7,
+  version: 8,
   title: "Walking Bass",
   objective:
     "I can walk a bass line through a set of changes: the root on beat 1, a chord tone on beat 3, and beat 4 leaning into the next bar.",
@@ -409,6 +418,7 @@ export default defineLesson({
       id: "S5",
       kind: "make",
       title: "Your walking bass",
+      example: { id: "return-trade", code: TRADE, bars: 8 },
       minutes: 2.75,
       ui: {
         panels: ROLL,
@@ -418,7 +428,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-walking-bass",
-        version: 3,
+        version: 4,
         role: "practice",
         title: "Walking in G",
         prompt:
@@ -461,6 +471,12 @@ export default defineLesson({
           {
             name: "the starter as it is",
             response: { code: MAKE_STARTER },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the walking bass stops after one bar",
+            response: { code: make(`${bass(WALK)}.mask("<1 0!63>")`) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

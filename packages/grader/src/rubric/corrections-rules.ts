@@ -21,7 +21,7 @@ import {
 } from "@oak/theory";
 import type { ChordSlot } from "../analyze/chords.ts";
 import { chordsOfRomans, seventhFamily } from "../analyze/chords.ts";
-import { locAt, mod12, onsets, pitched, ratKey } from "../analyze/events.ts";
+import { locAt, mod12, onsets, pitched, ratKey, simultaneities } from "../analyze/events.ts";
 import { soundingNotes } from "../analyze/instrument-pitch.ts";
 import { syncopation } from "../analyze/meter.ts";
 import { periodOf, selectTrack, selectTracks } from "../analyze/tracks.ts";
@@ -1614,7 +1614,7 @@ const tupletsEveryBar: CorrectionRule = (n, ctx, p) => {
     firstShortCount: number;
   } | null = null;
   for (const c of candidates) {
-    const bars = passBars(c.events, ctx);
+    const bars = Math.max(passBars(c.events, ctx), Math.min(num(p, "minBars", 1), ctx.bars ?? 1));
     const on = new Set(onsets(c.events, { dedupe: true }).map(ratKey));
     let fullBars = 0;
     let firstShort = -1;
@@ -1668,8 +1668,34 @@ const swungOffbeats: CorrectionRule = (n, ctx, p) => {
   })();
   const min = num(p, "min", 1);
   const minSync = num(p, "minSyncopation", 0);
+  const minPcs = num(p, "minPitchClasses", 0);
   const units = METERS[ctx.meter].unitsPerBar;
   const bars = passBars(events, ctx);
+  // Check the groups before the feel. A swing transform can even split
+  // long events across its grid. Count sounding attacks, not typed tokens.
+  const groups = nums(p, "hitsPerBeat");
+  if (groups?.length === units) {
+    const hits = onsets(events, { dedupe: true });
+    for (let b = 0; b < bars; b++) {
+      const counts = Array<number>(units).fill(0);
+      for (const hit of hits) {
+        if (R.floor(hit) !== b) continue;
+        const beat = R.floor(R.mul(R.frac(hit), rat(units)));
+        counts[beat] = (counts[beat] ?? 0) + 1;
+      }
+      const wrong = counts.findIndex((v, i) => v !== groups[i]);
+      if (wrong !== -1) {
+        const at = rat(b * units + wrong, units);
+        return {
+          ok: false,
+          value: 0,
+          target: 1,
+          where: locAt(at, ctx, { track: ref }),
+          detail: `In bar ${b + 1}, beat ${wrong + 1} needs ${groups[wrong] === 1 ? "one hit" : plural(groups[wrong] ?? 0, "hit")}. A row of separate sounds divides the whole bar before swing. Make ${units} groups first. Use square brackets to share a beat between two hits.`,
+        };
+      }
+    }
+  }
   const offs = onsets(events, { dedupe: true })
     .filter((o) => R.floor(o) < bars)
     .map((o) => {
@@ -1688,12 +1714,24 @@ const swungOffbeats: CorrectionRule = (n, ctx, p) => {
       detail: `${placeText(bad.at, ctx)} in ${trackWord(ref)} divides its beat ${ratioText(bad.ratio)}${bad.ratio < lo ? ", straight" : ""}; a shuffle plays it later, ${ratioText(lo)} to ${ratioText(hi)}`,
       where: locAt(bad.at, ctx),
     };
-  if (offs.length < min)
+  // Count voiced attacks at the swung positions themselves. A chord on
+  // beat one cannot turn a later single note into a comping stroke.
+  const chords = new Set(
+    minPcs
+      ? simultaneities(events)
+          .filter((hit) => new Set(hit.midis.map(mod12)).size >= minPcs)
+          .map((hit) => ratKey(hit.onset))
+      : [],
+  );
+  const qualifying = minPcs ? offs.filter((x) => chords.has(ratKey(x.at))) : offs;
+  if (qualifying.length < min)
     return {
       ok: false,
       value: 0,
       target: 1,
-      detail: `${trackWord(ref)} has no note between the beats to swing`,
+      detail: minPcs
+        ? `I hear ${plural(qualifying.length, "chord")} between the beats in ${trackWord(ref)}. Play at least ${min}, each with ${minPcs} or more different notes together. Octave doubles count once`
+        : `${trackWord(ref)} has no note between the beats to swing`,
     };
   if (minSync > 0) {
     const byLine = new Map<string, NEvent[]>();
@@ -1703,9 +1741,11 @@ const swungOffbeats: CorrectionRule = (n, ctx, p) => {
       list.push(e);
       byLine.set(k, list);
     }
+    const starts = new Set(qualifying.map((hit) => ratKey(hit.at)));
     const syncAt = new Set<string>();
     for (const line of byLine.values())
-      for (const x of syncopation(line, ctx.meter).at) syncAt.add(ratKey(x));
+      for (const x of syncopation(line, ctx.meter).at)
+        if (!minPcs || starts.has(ratKey(x))) syncAt.add(ratKey(x));
     if (syncAt.size < minSync)
       return {
         ok: false,
@@ -1718,7 +1758,7 @@ const swungOffbeats: CorrectionRule = (n, ctx, p) => {
     ok: true,
     value: 1,
     target: 1,
-    detail: `${plural(offs.length, "note")} between the beats in ${trackWord(ref)}, all long–short`,
+    detail: `${plural(qualifying.length, minPcs ? "chord" : "note")} between the beats in ${trackWord(ref)}, all long–short`,
   };
 };
 

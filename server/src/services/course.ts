@@ -1097,6 +1097,7 @@ export class CourseService {
         updatedAt: now,
       });
       const def: CapstoneDef | null = this.#content.capstoneDef(id);
+      let pairId: string | null = null;
       if ((def?.versions?.length ?? 0) >= 2) {
         const versions = this.#repos.capstoneVersions.of(id);
         const uniqueMatch = versions.filter((x) => x.sketchId === body.sketchId).length === 1;
@@ -1107,16 +1108,18 @@ export class CourseService {
             ? { sketchId: body.sketchId, version: body.sketchVersion }
             : { sketchId: r.sketchId, version: r.sketchVersion };
         };
-        saveCheckedPair(
-          this.#repos.db,
-          id,
-          {
-            primary: { sketchId: body.sketchId, version: body.sketchVersion },
-            a: slot("a"),
-            b: slot("b"),
-          },
-          now,
-        );
+        const primary = { sketchId: body.sketchId, version: body.sketchVersion };
+        const a = slot("a");
+        const b = slot("b");
+        saveCheckedPair(this.#repos.db, id, { primary, a, b }, now);
+        // The contrast belongs to the pair. It can change when only the other editor saves.
+        if (
+          a &&
+          b &&
+          this.#repos.sketches.version(a.sketchId, a.version)?.tutorAssisted === false &&
+          this.#repos.sketches.version(b.sketchId, b.version)?.tutorAssisted === false
+        )
+          pairId = `${id}:${a.sketchId}@${a.version}+${b.sketchId}#v${b.version}`;
       }
       // Oak 2.0 W4 F2: one history row per accepted check (a refused one threw above and writes nothing).
       recordCapstoneCheck(this.#repos.db, {
@@ -1151,6 +1154,7 @@ export class CourseService {
               sourceId,
               body.result,
               this.#repos.mastery.capstoneMarks(id),
+              pairId,
             ),
             adjustScore(1, body.result.assist.rung, body.result.assist.extraReplays),
           ),

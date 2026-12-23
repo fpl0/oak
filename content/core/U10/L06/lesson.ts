@@ -108,7 +108,7 @@ const part = (
 ): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   key: { tonic, mode: "minor" },
   prompt: `Cadence ${n}. Pick v or V for the chord before the last.`,

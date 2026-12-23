@@ -1,6 +1,7 @@
 import type { ListeningRecall, ListeningResult, ListeningTake } from "@oak/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pulseAt } from "../../lib/meter.ts";
+import { onAudioStop } from "../../lib/oak.ts";
 import { useApiMutation } from "../../lib/queries.ts";
 import { useUnlockedSet } from "../../lib/unlocked.ts";
 import { usePreview } from "../../lib/use-preview.ts";
@@ -223,6 +224,9 @@ export function useWriting(
     cancel();
     const active = new AbortController();
     pending.current = active;
+    // Play both checks the answer before the transport has anything to stop.
+    // A panic during that check cancels only the pending playback request.
+    const unsubscribe = mode === "reply" ? onAudioStop(active, () => cancel()) : undefined;
     setChecking(true);
     try {
       const diff = await checkPhrase(
@@ -240,6 +244,7 @@ export function useWriting(
       if (!active.signal.aborted)
         setIssue(error instanceof Error ? error.message : "The comparison stopped. Try again.");
     } finally {
+      unsubscribe?.();
       if (pending.current === active) {
         pending.current = null;
         setChecking(false);

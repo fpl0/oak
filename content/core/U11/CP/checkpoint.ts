@@ -141,7 +141,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U11"],
   gated: ["S09", "S10", "S11", "C06", "H10", "F04", "R13", "M08"],
   levelSetting: [],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "all",
@@ -361,11 +361,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-twelve-bars",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "Twelve bars",
     prompt:
-      "Write a twelve-bar blues of your own over the band's kick and snare. Put a two-bar riff on `mel:` in bars 1–2 of each line, and a different answer after it on `vox:`. Use dominant sevenths, swung or straight. Done when the riff returns in bars 5–6 and 9–10.",
+      "Write a riff on `mel:` in bars 1–2. Repeat its rhythm and shape in bars 5–6 and 9–10, moving it higher or lower if you like. Give `vox:` a different answer in each two-bar gap. Take turns, resting while the other plays. Use at least two note names per turn.",
     skills: [{ skill: "M08", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "blues" },
@@ -379,11 +379,9 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         label: "The riff of bars 1–2 comes back in bars 5–6 and 9–10, while the answers change",
         required: true,
         skills: ["M08"],
-        rule: "motif-reuse",
-        track: "@melody",
-        unitBars: 2,
-        minRatio: 0.3,
-        shape: "either",
+        rule: "custom",
+        fn: "riff-replies",
+        params: { allowTransposition: true },
       },
       {
         id: "form",
@@ -454,6 +452,26 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       {
         name: "one two-bar riff looped: one idea, nothing comes back to",
         response: { code: blues(FORM, SWING, call("<[0 ~ 1 2 ~ 4 2 ~] [3 2 0 ~]>", SWING)) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "two later calls cannot supply the missing opening",
+        response: { code: blues(FORM, "", call(CALLS, '.mask("<0 0 1!10>")'), answer(ANSWERS)) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the same answer each time",
+        response: { code: blues(FORM, "", call(CALLS), answer("<~ ~ [4 5 4 2] [1 ~ 0 ~]>")) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "same notes but a different rhythm in the second call",
+        response: {
+          code: blues(FORM, "", call("<[0 1] 3 ~ ~ [0 ~ ~ 1] 3 ~ ~ [0 1] 3 ~ ~>"), answer(ANSWERS)),
+        },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },

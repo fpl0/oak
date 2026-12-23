@@ -35,7 +35,7 @@ import { tx } from "../db/index.ts";
 import type { StoredTranscription } from "../db/repos/library.ts";
 import type { LadderSessionRow } from "../db/repos/wave4.ts";
 import { ApiError, badRequest, conflict, notFound } from "../errors.ts";
-import { familyForLayer } from "./capstone-sessions.ts";
+import { familyForLayer, transcribedByEar, transcriptionCredit } from "./capstone-sessions.ts";
 import { LearnerTime, newId, type ServiceContext } from "./context.ts";
 import type { LadderGenerator, LibraryService, PatternStimulus } from "./library.ts";
 import { evidenceWeight, type MasteryService } from "./mastery.ts";
@@ -156,7 +156,10 @@ export class LadderService {
       [6, "X2"],
       [8, "CF-T"],
     ] as const) {
-      const song = this.#repos.capstones.get(id)?.status === "released" ? this.#draftSong(id) : null;
+      const song =
+        this.#repos.capstones.get(id)?.status === "released" && transcribedByEar(this.ctx, id)
+          ? this.#draftSong(id)
+          : null;
       tunes.set(level, new Set(song === null ? [] : [song]));
     }
     for (const t of this.#repos.transcriptions.list()) {
@@ -206,11 +209,13 @@ export class LadderService {
     const capstone = level === 5 ? "X1" : "X2";
     const release = this.#repos.capstones.get(capstone);
     if (release?.status === "released" && release.releasedAt !== null) {
+      const credit = transcriptionCredit(this.ctx, capstone);
       // The released draft names its tune. Only give credit for a distinct song we can identify.
       const id = this.#draftSong(capstone);
-      if (id !== null) {
+      if (id !== null && credit) {
         songs.add(id);
-        days.add(this.time.day(new Date(release.releasedAt)));
+        // Older saves recorded the release but not the time of the first independent pass.
+        days.add(this.time.day(new Date(credit.completedAt ?? release.releasedAt)));
       }
     }
     return { songs, days };
@@ -260,11 +265,11 @@ export class LadderService {
     if (level <= current || this.#levelUp(current, this.#repos.ladder.sessions())?.to === level) return;
     if (level === 8)
       throw conflict(
-        "L8 opens after you release CF-T and transcribe two different level 6 tunes on separate days. A released X2 counts for its tune.",
+        "L8 opens after you release CF-T and transcribe two different level 6 tunes on separate days. X2 counts if you passed all its checks without reveals or tutor code.",
       );
     if (level === 6)
       throw conflict(
-        `L6 opens after ${L6_NEEDS_LESSON} and two different folk songs. A released X1 counts for its tune.`,
+        `L6 opens after ${L6_NEEDS_LESSON} and two different folk songs. X1 counts if you passed all its checks without reveals or tutor code.`,
       );
     throw conflict(
       `L${level} opens after two graded passes at L${current} at realism R2 or higher, on two days.`,

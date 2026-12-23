@@ -92,7 +92,7 @@ const contour = (line: string) => code(mel(line));
 
 export default defineLesson({
   id: "U07.L01",
-  version: 10,
+  version: 11,
   title: "Shape",
   objective: "I can shape a melody: mostly steps, a leap or two, and one high point placed on purpose.",
   key: { tonic: "C", mode: "major" },

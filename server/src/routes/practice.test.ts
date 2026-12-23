@@ -385,7 +385,7 @@ describe("adversarial: review writes are atomic", () => {
 });
 
 describe("SRS adapter caches", () => {
-  test("resetCaches clears #recall and #firstMore on data.reset and data.restart; due invalidates #recall after prepareDay", async () => {
+  test("data.reset and data.restart clear recall and extra review time; due invalidates #recall after prepareDay", async () => {
     await completeLesson("U01.L01");
     await completeLesson("U01.L02");
     const srs = h.server.deps.srs();
@@ -405,13 +405,13 @@ describe("SRS adapter caches", () => {
       },
     });
     expect(srs.recall("fam.ear.pulse")).not.toBeNull();
-    // Ask for "a little more" to populate #firstMore in memory for today.
+    // Ask for "a little more" to start the daily fact counter.
     await h.json("GET", "/api/srs/due?more=1");
 
-    // data.restart wipes srs_cards and must clear #recall and #firstMore even on the exact same frozen clock.
+    // data.restart wipes srs_cards and must clear recall and extra review time even on the exact same frozen clock.
     expect((await h.destructive("POST", "/api/data/restart", "data.restart", "*")).status).toBe(200);
     expect(srs.recall("fam.ear.pulse")).toBeNull();
-    // A fact reviewed after restart without asking for more=1 must not count against pre-restart #firstMore.
+    // A fact reviewed after restart without asking for more=1 must not count against the pre-restart extra review budget.
     const freshCard = (await createSrs()).createCard("fact", "fact.after.restart", h.clock.now());
     h.server.deps.repos.srs.saveCard(freshCard, { desiredRetention: 0.85 }, h.clock.now().toISOString());
     await h.json("POST", "/api/srs/review", {
@@ -429,7 +429,7 @@ describe("SRS adapter caches", () => {
     });
     expect((srs as unknown as { moreDoneTodaySec(): number }).moreDoneTodaySec()).toBe(0);
 
-    // Re-seed and verify data.reset also clears #recall and #firstMore.
+    // Re-seed and verify data.reset also clears recall and extra review time.
     await h.json("GET", "/api/srs/due?more=1");
     await completeLesson("U01.L01");
     await completeLesson("U01.L02");

@@ -16,7 +16,8 @@ const toms = (pattern: string) => `perc: s("~ ~ ~ ${pattern}")`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 
 /** The hook: kick on 1 and 3, snare on 2, sixteen hats, and a tom run down through beat 4. */
-const HOOK = code(KICK, SNARE_TWO, hats("hh*16"), toms("[ht ht mt lt]"));
+const tumbling = (pattern: string) => code(KICK, SNARE_TWO, hats(pattern), toms("[ht ht mt lt]"));
+const HOOK = tumbling("hh*16");
 /** The groove S3 and S4 work on: a plain backbeat under sixteen hats. */
 const SIXTEENTHS = code(KICK, BACKBEAT, hats("hh*16"));
 const withHats = (pattern: string) => code(KICK, BACKBEAT, hats(pattern));
@@ -51,7 +52,7 @@ const SOUND_MATCH = {
 
 export default defineLesson({
   id: "U01.L06",
-  version: 6,
+  version: 7,
   title: "Sixteenths & 1-e-&-a",
   objective: "I can count a beat as 1-e-&-a and write four sounds to a beat.",
   key: { tonic: "C", mode: "major" },
@@ -76,11 +77,16 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Nod on the beat, not on the hats. Listen for whether the groove feels faster than your last ones, or only busier.",
+          "Nod with the kick and snare. When the hats change, do you need to change the speed of your nod to stay with the kick?",
         skills: [{ skill: "R07", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "Kick and snare, racing hats, and a tom run on beat 4.", bars: 4 }],
+        recallCue:
+          "Tap the kick and snare from memory. Say the hats over your taps, first one way, then the other.",
+        items: [
+          { code: tumbling("hh*8"), caption: "Two hats per beat, with a tom run on 4.", bars: 2 },
+          { code: HOOK, caption: "Twice as many hats over the same drums.", bars: 2 },
+        ],
       },
     },
     {

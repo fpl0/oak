@@ -12,30 +12,27 @@ import type {
   RubricRule,
 } from "@oak/content-kit";
 import { R, ruleMeasuresSkill, skillOf } from "@oak/content-kit";
-import { analyzePiece, linerNotes, type Normalized, periodOf, sectionsFromAst } from "@oak/grader";
+import { analyzePiece, audiblePeriodOf, linerNotes, type Normalized, sectionsFromAst } from "@oak/grader";
 import { progressionLabel } from "@oak/theory";
 import { distinctTheoryTags } from "../lib/theory-tags.ts";
 
 /** Capstone mode never queries more than this (contracts §6.4). */
 export const MAX_CAPSTONE_BARS = 128;
 
-/** The piece's length in bars: the `arrange()` sum from the AST, else the period of its events (≥ 1). */
+/** Common end of the arranged parts. Different section boundaries may still have
+ * the same end for playback. They never imply a common form for the rubric. */
+export function statedBars(code: string): number | null {
+  const form = sectionsFromAst(code);
+  if (!form) return null;
+  return "totalBars" in form ? form.totalBars : (form.arrangedBars ?? form.performanceBars ?? null);
+}
+
+/** Keep the complete performance, including changes in gain, note length, pitch and tone. */
 export function pieceBars(code: string, events: readonly NEvent[], windowBars?: number): number {
-  const ast = sectionsFromAst(code);
-  if (ast && "totalBars" in ast) return Math.max(1, Math.min(MAX_CAPSTONE_BARS, ast.totalBars));
-  // Parts that disagree only about their sections' names still agree about the length: every arranged part sums
-  // to the same bars. One track's loop (the period) would show a 48-bar song as 24.
-  if (ast && "inconsistent" in ast) {
-    const sums = arrangeLines(code).map((l) =>
-      l.sections.every((s) => s.bars !== null)
-        ? l.sections.reduce((n, s) => n + (s.bars as number), 0)
-        : null,
-    );
-    const total = sums[0];
-    if (total && sums.every((x) => x === total)) return Math.max(1, Math.min(MAX_CAPSTONE_BARS, total));
-  }
+  const stated = statedBars(code);
+  if (stated !== null) return Math.max(1, Math.min(MAX_CAPSTONE_BARS, stated));
   if (events.length === 0) return 1;
-  return Math.max(1, periodOf(events, MAX_CAPSTONE_BARS, windowBars));
+  return audiblePeriodOf(events, MAX_CAPSTONE_BARS, windowBars);
 }
 
 /** The events of the first `bars` bars only (the grader evaluates the first pass of a piece, §6.3 rule 7). */

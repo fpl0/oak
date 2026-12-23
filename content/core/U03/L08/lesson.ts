@@ -48,7 +48,7 @@ const MAKE_STARTER = deg("<[0 4 7 9] [7 4 2 0]>");
 
 export default defineLesson({
   id: "U03.L08",
-  version: 9,
+  version: 10,
   title: "Solfège",
   objective: "I can sing degrees on syllables, do for home in any key, and write a line I can sing.",
   key: { tonic: "C", mode: "major" },
@@ -248,10 +248,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "write-what-you-sing",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Write the target's first bar, do re mi re, in `n`, in place of the four zeros. Bar 2, do held for the whole bar, is already written. `n` counts from 0, so do is `n` 0.",
+          "Listen to the target. Replace the four zeros in bar 1 with what you hear, one note per beat. The long do in bar 2 is already written. Remember that do is `n` 0.",
         skills: [
           { skill: "V03", w: 0.5 },
           { skill: "S02", w: 0.5 },
@@ -267,9 +267,9 @@ export default defineLesson({
             "Bar {bar}, {beatLabel}: you have {got} ({gotSyl}); the line has {exp} ({expSyl}). In `n`, every degree is one less.",
         },
         hints: ladder(
-          "Bar 1 must play do re mi re. Which degree numbers do do, re and mi stand for?",
+          "Compare the first and last notes. Do they match? Now follow each step in between with your hand.",
           "Do is degree 1, re 2, mi 3. `n` counts from 0, so each one is a number less.",
-          "Do is `n` 0 and re is `n` 1. Mi follows the same rule.",
+          "The line starts do re mi. Write `0 1 2` and sing your way back to do.",
         ),
         srs: [{ family: "fam.deg.index", mode: "evidence-only" }],
         tests: [

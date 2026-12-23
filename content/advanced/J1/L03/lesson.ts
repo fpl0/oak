@@ -109,7 +109,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J1.L03",
-  version: 7,
+  version: 8,
   title: "The Major ii–V–I",
   objective: "I can hear a ii–V–I as one gesture and write one in a major key.",
   key: C_MAJOR,

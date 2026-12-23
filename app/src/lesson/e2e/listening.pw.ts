@@ -110,6 +110,7 @@ test("a prediction stays hidden until the learner commits and listens, and clear
   await page.locator('[data-option="slower"]').click();
   await page.getByTestId("check").click();
   await expect(result).toHaveCount(0);
+  await expect(page.getByTestId("predict-outcome")).toContainText("Before you continue, play the whole loop");
   await page.getByTestId("play-toggle").click();
   await expect(result).toContainText("The same groove, faster", { timeout: 10000 });
   await page.getByTestId("result-retry").click();

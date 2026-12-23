@@ -3243,7 +3243,8 @@ export const capstones: readonly CapstoneDef[] = [
     id: "X2",
     version: 2,
     title: "X2 Blues Transcription",
-    objective: "St. Louis Blues (1914) 12-bar strain or Careless Love: bass, changes, then melody.",
+    objective:
+      "Transcribe the 12-bar strain of St. Louis Blues (1914) or the first 12 bars of Careless Love. Start with the bass, then the changes and melody.",
     opensAfter: { capstones: ["C5"] },
     meter: "4/4",
     // Careless Love first: X2.S1 names it (contracts §2.4, 1.5), so a session started from Today, which opens on the
@@ -3251,8 +3252,14 @@ export const capstones: readonly CapstoneDef[] = [
     // while its reading is short of the three-readings bar (carry f8; decisions "Needs you").
     song: ["song.careless-love", "song.st-louis-blues"],
     sessions: [
-      ["Bass & changes", "Transcribe Careless Love or St. Louis Blues (1914) by ear: bass, then changes."],
-      ["Melody", "Melody, review, release."],
+      [
+        "Bass & changes",
+        "Hear the bass first, then the changes. Check bars 1–12 of Careless Love or St. Louis Blues (1914).",
+      ],
+      [
+        "Melody",
+        "Check the melody in bars 1–12. For Careless Love, try the closing four bars from memory before comparing them with the opening. Review and release.",
+      ],
     ],
     sessionExtras: X2_CHECKS.map((checks) => ({ checks: [...checks] })),
     canDo: ["cd.transcribe.blues"],
@@ -4294,7 +4301,7 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "JC2",
-    version: 3,
+    version: 4,
     title: "JC2 Jazz Blues in F",
     objective:
       "Jazz-blues changes, shell comping and walking bass from one chord() pattern; an original head.",
@@ -4887,7 +4894,7 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "RC2",
-    version: 4,
+    version: 5,
     title: "RC2 Clave & Polyrhythm",
     objective:
       "Son clave 3-2 on the 2-bar 8th grid with tresillo bass, a 3:2 layer and Euclidean percussion.",
@@ -4992,7 +4999,7 @@ export const capstones: readonly CapstoneDef[] = [
   defineCapstone({
     ...compose({
       id: "AC1",
-      version: 2,
+      version: 3,
       title: "AC1 One Tune, Two Genres",
       objective: "St. Louis Blues or Sweet Georgia Brown arranged twice, in two genres.",
       opensAfter: { checkpoints: ["A.CP", "U11.CP"] },

@@ -76,7 +76,7 @@ const RHYTHM: Matcher = {
 
 export default defineLesson({
   id: "U06.L12",
-  version: 7,
+  version: 8,
   title: "Comping Patterns",
   objective: 'I can give a chord loop a rhythm that locks with the drums, with .struct("~ x ~ x").',
   key: { tonic: "C", mode: "major" },

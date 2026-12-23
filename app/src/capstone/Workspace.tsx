@@ -1401,7 +1401,6 @@ export function Loaded({
             />
             {!importReview &&
               draftSaver.sketchId &&
-              (def.id === "C7" || def.id === "CF-A") &&
               (lastSession ||
                 allDone ||
                 released ||

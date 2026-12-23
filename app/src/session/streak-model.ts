@@ -101,7 +101,11 @@ export function restsLine(streak: StreakSummary): string | null {
  * The open tie on last week, in calm words with the window's end as a day and time (never a countdown):
  * "Last week is 1 day short. Practise before Wednesday 04:00 and it's tied over."
  */
-export function repairLine(repair: StreakSummary["repair"], timeZone?: string): string | null {
+export function repairLine(
+  repair: StreakSummary["repair"],
+  timeZone?: string,
+  todayQualified = false,
+): string | null {
   if (!repair) return null;
   const until = new Date(repair.until);
   const opts: Intl.DateTimeFormatOptions = {
@@ -117,8 +121,11 @@ export function repairLine(repair: StreakSummary["repair"], timeZone?: string): 
   } catch {
     when = new Intl.DateTimeFormat("en-GB", { ...opts, timeZone: undefined }).format(until);
   }
-  const n = repair.missingDays;
-  return `Last week is ${n} ${n === 1 ? "day" : "days"} short. Practise before ${when} and it's tied over.`;
+  if (repair.missingDays === 2)
+    return `Last week is 2 days short. Practise before ${when} and it's tied over. Play on both Monday and Tuesday.`;
+  if (todayQualified)
+    return `Today already counts. Play again on Tuesday to tie over last week. The window closes ${when}.`;
+  return `Last week is 1 day short. Practise before ${when} and it's tied over.`;
 }
 
 /** Secondary numbers, shown small (no rules, no rewards): "Day 23 of practice · 4 in a row". */

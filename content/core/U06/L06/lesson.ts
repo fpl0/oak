@@ -72,7 +72,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L06",
-  version: 6,
+  version: 7,
   title: "The Four-Chord Schema",
   objective:
     "I can hear the four-chord loop I V vi IV in a song, start it on any of its chords, and hear V swerve to vi instead of going home.",
@@ -104,6 +104,9 @@ export default defineLesson({
         skills: [{ skill: "H04", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the bass movement into the minor chord and out again. Try starting the loop on that chord.",
+        showObservationByEar: true,
         items: [{ code: HOOK, caption: "The loop on a pad, one chord a bar, a tune on top.", bars: 4 }],
       },
     },

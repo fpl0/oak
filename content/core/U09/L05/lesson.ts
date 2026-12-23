@@ -184,7 +184,7 @@ const BASS_MATCH: Matcher = {
 
 export default defineLesson({
   id: "U09.L05",
-  version: 7,
+  version: 8,
   title: "Arranging in Code",
   objective:
     "I can bring parts in and out of an arrangement by bar with .mask(): an intro that builds, a part that steps out before the chorus.",
@@ -215,6 +215,9 @@ export default defineLesson({
         skills: [{ skill: "F06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Count the first four bars of the intro in silence. Tap where the bass comes in and sing the first notes of the tune.",
+        showObservationByEar: true,
         items: [
           { code: VERSE_ONLY, caption: "Everything from bar 1.", bars: 4 },
           { code: HOOK, caption: "Four bars of opening, then the same verse.", bars: 8 },

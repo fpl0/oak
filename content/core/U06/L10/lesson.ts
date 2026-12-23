@@ -1,5 +1,5 @@
 // U06.L10 Seventh Colour (preview). Stack one more 3rd on a triad and it becomes a four-note chord:
-// `n("[0,2,4,6]")` is root, 3rd, 5th and 7th. Put that stack on every chord of a loop and pop turns into
+// `n("[0,2,4,6]")` is root, 3rd, 5th and 7th. The loop uses a colour often heard in
 // neo-soul. A preview (contracts §2.1): the kinds of seventh chord, their symbols (Cmaj7, Dm7, G7) and their
 // numerals wait for U12, so the lesson says "one more 3rd" and "the 7th", and its code is the stack.
 // What the learner has: triads stacked by hand (U05.L01) and moved with `.add(n(…))` (U06.L01), Roman
@@ -34,20 +34,11 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 const LOOP = "<0 5 1 4>";
 const TRIAD = "[0,2,4]";
 const SEVENTH = "[0,2,4,6]";
-/**
- * The tune: every note it plays belongs to the four-note chord under it (E G B | A G E | F D A | G F), so
- * the 7th of each chord sings in the tune too (B over C, G over A, C is left to the chord, F over G).
- */
-const TUNE = "<[2 ~ 4 6] [5 ~ 4 2] [3 ~ 1 5] [4 ~ 3 ~]>";
+// Keep the tune on triad notes in both versions so the Rhodes alone supplies the sevenths.
+// E G C | A E C | F D A | G B fits both C Am Dm G and Cmaj7 Am7 Dm7 G7.
+const TUNE = "<[2 ~ 4 7] [5 ~ 2 0] [3 ~ 1 5] [4 ~ 6 ~]>";
 const HOOK = code(stacks(SEVENTH), bass(), mel(TUNE));
-/**
- * The tune for the plain-triad version: only notes of each triad (E G C | A E C | F D A | G B), so no 7th
- * sounds anywhere in it (review finding theory-d 6: the hook's own tune kept B over C, G over Am and F over G,
- * and the "plain triads" still sounded sevenths).
- */
-const TRIAD_TUNE = "<[2 ~ 4 7] [5 ~ 2 0] [3 ~ 1 5] [4 ~ 6 ~]>";
-/** The same loop in plain triads: C Am Dm G, the tune on triad notes too. */
-const HOOK_TRIADS = code(stacks(TRIAD), bass(), mel(TRIAD_TUNE));
+const HOOK_TRIADS = code(stacks(TRIAD), bass(), mel(TUNE));
 const SEVENTHS_ONLY = code(stacks(SEVENTH));
 const TRIADS_ONLY = code(stacks(TRIAD));
 
@@ -73,7 +64,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U06.L10",
-  version: 6,
+  version: 7,
   title: "Seventh Colour (preview)",
   objective: 'I can stack one more 3rd on a triad, n("[0,2,4,6]"), and colour a chord loop with it.',
   key: { tonic: "C", mode: "major" },
@@ -90,7 +81,7 @@ export default defineLesson({
       kind: "listen",
       title: "A neo-soul loop",
       minutes: 0.5,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: false },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
@@ -98,15 +89,18 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The same four roots twice, on the Rhodes over an upright bass. Listen for which version's chords sound richer and which sound more settled.",
+          "Listen for a note the Rhodes holds in one version and leaves out in the other. Compare the first chord while the piano tune rises.",
         skills: [{ skill: "C10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the piano notes of bar 1, then hold the last one. Listen again for the note just beneath it in one of the two loops.",
+        showObservationByEar: true,
         items: [
           { code: HOOK, caption: "The loop on 1, 6, 2 and 5, with a tune.", bars: 4 },
           {
             code: HOOK_TRIADS,
-            caption: "The same roots in plain triads, with a tune that fits them.",
+            caption: "The same tune and bass, with one change on the Rhodes.",
             bars: 4,
           },
         ],

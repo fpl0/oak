@@ -39,6 +39,7 @@ import { Callout } from "../../ui/kit/Controls.tsx";
 import { ErrorState, LoadingState } from "../../ui/kit/QueryState.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
 import { UnitPrint } from "../../ui/prints/UnitPrint.tsx";
+import { quietChosen } from "../../voice/logic.ts";
 import { capstoneDayTitle, keepCapstone } from "../capstone-day.ts";
 import { afterCourse } from "../course-end.ts";
 import {
@@ -414,7 +415,9 @@ export function TodayPage() {
           cft,
           waiting,
           after,
-          onboarding: onboarding.data ?? null,
+          onboarding: onboarding.data
+            ? { ...onboarding.data, quiet: quietChosen(voice.data ?? null, boot.data.profile) }
+            : null,
         })
       : null;
   const extra = planData ? extraGym(planData) : null;
@@ -702,7 +705,7 @@ export function TodayPage() {
           )}
           {b?.streak.repair && (
             <Callout tone="attention" title="An open tie on last week">
-              {repairLine(b.streak.repair, b.profile.timezone)}
+              {repairLine(b.streak.repair, b.profile.timezone, b.streak.todayQualified)}
             </Callout>
           )}
           {view?.offerLoosen && b && (

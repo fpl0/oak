@@ -153,7 +153,7 @@ const feedback = {
 
 export default defineLesson({
   id: "A2.L09",
-  version: 4,
+  version: 5,
   title: "Seams and Surprises",
   objective: "Fills that anticipate or hesitate across a seam; an effect switched on once.",
   key: { tonic: "A", mode: "minor" },

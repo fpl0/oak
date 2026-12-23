@@ -80,7 +80,7 @@ const earPart = (
   kind: "identify",
   id,
   key: { tonic, mode },
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "S12", w: 1 }],

@@ -141,7 +141,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J4.L03",
-  version: 7,
+  version: 8,
   title: "Rhythm Changes",
   objective: "I can play rhythm changes: the 32-bar AABA of I Got Rhythm, with its bridge of dominants.",
   key: B_FLAT,

@@ -102,6 +102,19 @@ export function savedMakeBand(
   };
 }
 
+/** A repeating learner part can be shorter than its accompaniment. Keep
+ * at least one backing cycle within the brief, e.g. both chords of a waltz
+ * under a one-bar beat. A unit song has its own independent playback span. */
+export function makeMinimumBars(
+  [min, max]: [number, number],
+  band: { bandId: BandId; mutes?: readonly string[]; song?: unknown } | null,
+): number {
+  if (!band || band.song || min === max) return min;
+  const backing = bandById.get(band.bandId);
+  if (!backing?.roles.some((track) => !band.mutes?.includes(track))) return min;
+  return Math.min(max, Math.max(min, backing.bars));
+}
+
 /** The Band of a lesson's Make (its last step that declares one). */
 export function makeBandOf(lesson: Pick<LessonDef, "steps"> | null | undefined): BandRef | null {
   if (!lesson) return null;

@@ -174,7 +174,29 @@ export function StepFeedback({ detail }: { detail: boolean }) {
     (detail || r.status === "error") && !unheard
       ? issueLines(view, shape).filter((l) => !(l.what === summary && !l.fix))
       : [];
-  // A by-ear transcription says where to listen again: the first bar that differs (wave3.md §10).
+  // A single repeated pattern can yield dozens of diagnostics. Keep the rest accessible.
+  const visible = (shape.kind === "tapped" || shape.kind === "code") && lines.length > 5 ? 3 : lines.length;
+  const list = (items: typeof lines) => (
+    <ul className="mt-1 flex flex-col gap-1 text-sm">
+      {items.map((l) => (
+        <li key={l.key} data-testid="feedback-line">
+          {l.where && <span className="text-text-2">{l.where}</span>}
+          {l.what && (
+            <span>
+              {l.where ? ": " : ""}
+              <InlineMd text={l.what} />
+            </span>
+          )}
+          {l.fix && (
+            <span className="text-accent">
+              {l.where || l.what ? " → " : ""}
+              <InlineMd text={l.fix} />
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
   const firstBar = isByEar(h.exercise) ? firstWrongBar(r) : null;
   const pass = r.status === "pass";
   const Icon = pass ? CheckCircle2 : r.status === "error" ? CircleAlert : RotateCcw;
@@ -200,26 +222,14 @@ export function StepFeedback({ detail }: { detail: boolean }) {
           The first difference is in {firstBar === 0 ? "the pickup" : `bar ${firstBar}`}. Listen there again.
         </p>
       )}
-      {lines.length > 0 && (
-        <ul className="mt-1 flex flex-col gap-1 text-sm">
-          {lines.map((l) => (
-            <li key={l.key} data-testid="feedback-line">
-              {l.where && <span className="text-text-2">{l.where}</span>}
-              {l.what && (
-                <span>
-                  {l.where ? ": " : ""}
-                  <InlineMd text={l.what} />
-                </span>
-              )}
-              {l.fix && (
-                <span className="text-accent">
-                  {l.where || l.what ? " → " : ""}
-                  <InlineMd text={l.fix} />
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+      {lines.length > 0 && list(lines.slice(0, visible))}
+      {lines.length > visible && (
+        <details key={r.attemptNo} className="mt-2 text-sm">
+          <summary className="cursor-pointer text-link">
+            Review the other {lines.length - visible} differences
+          </summary>
+          {list(lines.slice(visible))}
+        </details>
       )}
     </section>
   );

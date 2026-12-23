@@ -57,7 +57,7 @@ const MAKE_STARTER = code(chords("<[0,2,4] ~ ~ ~>"));
 
 export default defineLesson({
   id: "U05.L01",
-  version: 8,
+  version: 9,
   title: "Stacking Thirds",
   objective: 'I can stack a triad on any degree of a key with n("[0,2,4]"): root, 3rd and 5th.',
   key: { tonic: "C", mode: "major" },
@@ -85,10 +85,11 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Under the tune, the piano plays three notes at once, one stack a bar. Listen for the one bar whose stack sounds darker than the other three.",
+          "Each bar adds a stack of three notes under the tune. Pick a bar whose colour changes for you. Play the stacks alone. Do you still hear a change in the same place?",
         skills: [{ skill: "C01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Sing the highest note of each stack. Can you follow it when the tune returns?",
         items: [
           { code: HOOK, caption: "Drums, bass, a tune, and the stacks under it.", bars: 4 },
           {

@@ -305,12 +305,18 @@ export class StreakService {
     const bank = repo.unspentRests();
     let repair: StreakSummary["repair"] = null;
     if (last?.status === "tie-open" && last.weekStart === addDays(current, -7) && inRepairWindow(today)) {
-      const p = this.time.profile();
-      repair = {
-        weekStart: last.weekStart,
-        missingDays: Math.max(1, last.goal - last.qualifyingDays - last.repairedDays - bank),
-        until: dayStartInstant(addDays(current, 2), p.timezone, p.rolloverHour).toISOString(),
-      };
+      // One repair per distinct day. Keep the tie open for late saves, but
+      // don't invite the learner to do more days than are still available.
+      const missingDays = last.goal - last.qualifyingDays - last.repairedDays - bank;
+      const available = thisWeek.days.filter((d) => d.day >= today && inRepairWindow(d.day) && !d.qualified);
+      if (missingDays > 0 && missingDays <= available.length) {
+        const p = this.time.profile();
+        repair = {
+          weekStart: last.weekStart,
+          missingDays,
+          until: dayStartInstant(addDays(current, 2), p.timezone, p.rolloverHour).toISOString(),
+        };
+      }
     }
     const qualified = repo.qualifiedDays();
     const set = new Set(qualified);

@@ -72,7 +72,7 @@ const retake = (notes: string, sound: string) => code(line("mel", notes, sound))
 
 export default defineLesson({
   id: "U02.L06",
-  version: 8,
+  version: 9,
   title: "Tones & Timbres",
   objective:
     "I can play the same line on different instruments and synth waves, and double it on a second sound.",
@@ -95,15 +95,18 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-riff-four-sounds",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the riff on four sounds, one per bar. Listen for which sound is gentlest and which one buzzes most.",
+          "Listen to the riff on four sounds, one per bar. Which one is hardest to pick out over the band? Try the second loop on its own. Can you hear the start of each note more clearly?",
         skills: [{ skill: "D01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Recall the sound of one bar. Imitate it with your voice or imagine it. Listen again for how it starts and how it fades.",
         items: [
           { code: HOOK, caption: "A new sound every bar. Which ones fade, and which hold steady?", bars: 4 },
+          { code: HOOK, caption: "The four sounds again, with the band out.", bars: 4, withoutBand: true },
         ],
       },
     },
@@ -197,37 +200,41 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "try-the-synths",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           'Replace `"piano"` with `"sine"`, then `"square"`, `"sawtooth"` and `"triangle"`, and listen after each change. Then answer the question below.',
         skills: [{ skill: "D01", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Play `sine`, `square` and `sawtooth` one after the other: which is smoothest, and which buzzes most?",
+            "Hold the first pitch in your head as you switch sounds. Check whether the roll moves or your count changes.",
         },
         hints: ladder(
-          "Listen to `sine`, `square` and `sawtooth` one after the other. Which could pass for someone whistling, and which for an angry insect?",
-          "Only the word inside `.s(…)` changes. The roll stays the same, so the notes are the same.",
-          "The square sits between the two extremes: hollow, a little like a clarinet.",
+          "Follow the first note as you change sounds. What happens to its place on the roll?",
+          "Tap four equal beats. Does a different sound change when each note starts?",
+          "Compare the smooth sine and the hollow square. Which part of the code sets the notes they play?",
         ),
         code: { starter: code(line("mel", RIFF, "piano")) },
         mustPlayLoops: 1,
         questions: [
           {
             q: "choice",
-            prompt: "Pick the order of these three, from the purest sound to the buzziest.",
+            prompt: "What stays the same when you change only the name inside `.s(…)`?",
             options: [
-              { id: "sine-first", label: "`sine`, `square`, `sawtooth`" },
-              { id: "saw-first", label: "`sawtooth`, `square`, `sine`" },
-              { id: "square-first", label: "`square`, `sine`, `sawtooth`" },
+              { id: "sine-first", label: "Both the pitches and when each note starts" },
+              { id: "saw-first", label: "Only the pitches" },
+              { id: "square-first", label: "Only when the notes start" },
             ],
             correct: ["sine-first"],
           },
         ],
         tests: [
-          { name: "sine to sawtooth", response: { answer: { choice: ["sine-first"] } }, expect: "pass" },
-          { name: "the wrong way round", response: { answer: { choice: ["saw-first"] } }, expect: "fail" },
+          {
+            name: "the notes and starts stay put",
+            response: { answer: { choice: ["sine-first"] } },
+            expect: "pass",
+          },
+          { name: "the rhythm changed", response: { answer: { choice: ["saw-first"] } }, expect: "fail" },
         ],
       },
     },
@@ -313,7 +320,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Add a second line labelled `vox` that plays the same four notes **one octave higher** on a synth wave: `sine`, `triangle`, `square` or `sawtooth`. Keep the piano line as it is. Waves are loud, so `.gain(.4)` keeps the new line under the piano.",
+          "Add a second line labelled `vox` that plays the same four notes **one octave higher** on a synth wave: `sine`, `triangle`, `square` or `sawtooth`. Keep the piano line as it is. Start with `.gain(.4)`. Turn the synth down if it covers the piano.",
         skills: [{ skill: "D01", w: 1 }],
         code: { starter: code(line("mel", RIFF, "piano"), "⟪⟫") },
         reference: {

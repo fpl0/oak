@@ -59,7 +59,7 @@ export type RubricRuleBody =
    * `over` (Wave 5, feature `ends-on-degree.over`): the last chord under that note must be this numeral, read
    * in the rule's key ("ends on 1 over i", C4). Default: any chord.
    */
-  | { rule: "ends-on-degree"; degrees: Degree[]; track: TrackRef; over?: string }
+  | { rule: "ends-on-degree"; degrees: Degree[]; track: TrackRef; over?: string; homeNoteWords?: boolean }
   /**
    * The chord the cadence lands on must still sound in the bar it is asked for (`at`). Corrections pass (feature
    * `cadence.before`): `before` names the chord that must come just before the last one, as numerals read in the
@@ -152,10 +152,16 @@ export type RubricRuleBody =
       rule: "syncopation";
       track: TrackRef;
       min: number;
+      /** R1.L03. Count the requested instrument's pushes, optionally in each bar. */
+      drum?: DrumRole;
+      perBar?: boolean;
       /** R1.L01: count the pitched part's pushes within the verse. A drum marks at least one beat per bar. */
       overDrumsBars?: number;
       /** U13.L03: count offbeat melody notes that sound beyond the next beat, in the specified window. */
       heldAcrossBeatBars?: number;
+      /** U13.L01 / CP: require two different chord tones sustained across the beat.
+       * Also accept a full beat of anticipation into a new bar. */
+      heldChordBars?: number;
     }
   /**
    * Section names ('verse chorus verse chorus') or letters by first appearance ('ABAB'); `?` matches any
@@ -311,7 +317,17 @@ export type RubricRuleBody =
    * `ratio[1]` (a bar or the span `span` bars long), both audible. Wave 7 (feature `polyrhythm.together`):
    * `minBars` (default 2) such bars; tracks that take turns bar by bar never meet and fail.
    */
-  | { rule: "polyrhythm"; a: TrackRef; b: TrackRef; ratio: [number, number]; minBars?: number; span?: number }
+  | {
+      rule: "polyrhythm";
+      a: TrackRef;
+      b: TrackRef;
+      /** Restrict either pulse to its sounding percussion roles. */
+      aDrums?: DrumRole[];
+      bDrums?: DrumRole[];
+      ratio: [number, number];
+      minBars?: number;
+      span?: number;
+    }
   | { rule: "register-separation"; low: TrackRef; high: TrackRef; minGapSemis: number }
   | { rule: "no-muddy-low"; track: TrackRef }
   /** Amended: toolbox IDs, like the `must-use` constraint (Wave 6: a sound ID too). */
@@ -364,6 +380,10 @@ export type RubricRuleBody =
       b: SectionRef;
       axes: ("pitch" | "density" | "harmony" | "register" | "energy")[];
       minAxes: number;
+      /** Hear a bass part and drums in both sections before comparing their grooves. */
+      requireRhythmSection?: boolean;
+      /** Require music in the phrase before accepting a change of density. */
+      sectionSound?: SectionSound;
       /** Compare the chord changes within each bar, counting exact repetitions of the same loop once. */
       harmonyLoops?: boolean;
       /** Require `a` to be sparser (`"a-lower"`) or busier (`"b-lower"`) than `b` on the `density` axis. */
@@ -404,11 +424,18 @@ export type RubricRuleBody =
       on?: "16th-offbeat" | "any";
       drum?: DrumRole;
       accents?: number;
+      /** Check backbeats on 2 and 4 for snare, or all beats for open and closed hats.
+       * The minimum ghost count is per pass for snare and per bar for hats. */
+      ghostPhrase?: { bars: number; part: "hats" | "snare" };
     }
   | {
       rule: "onsets";
       track: TrackRef;
       drum?: DrumRole;
+      /** Accept a family of percussion colours on this line. */
+      drums?: DrumRole[];
+      /** R2.L03. How many different pitch classes must start together to count a chord. */
+      minPitchClasses?: number;
       /** Also require this many distinct drums on separate named lines, including the selected drum. */
       minDrumLines?: number;
       contains?: Rat[];

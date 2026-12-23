@@ -49,6 +49,20 @@ test("the keyboard can step back from the bottom and top pitches", async ({ page
   }
 });
 
+test("a silent layer cannot hide three audible piano notes from the melody check", async ({ page }) => {
+  const panel = await open(page, paired());
+  const editor = panel.locator(".cm-content");
+  await editor.press("ControlOrMeta+a");
+  const code = 'stack(note("g3 a4 b4").s("piano").gain(.04), s("bd").gain(1).speed(0))';
+  await page.keyboard.insertText(code);
+  await panel.getByRole("button", { name: "Play my line" }).press("Enter");
+  const check = panel.getByRole("button", { name: "Check revision" });
+  await expect(check).toBeEnabled({ timeout: 15000 });
+  await check.press("Enter");
+  await expect(panel).toContainText("Revision kept");
+  expect((await read(page)).mix.revision).toMatchObject({ text: code, pitches: [55, 69, 71] });
+});
+
 test("later help leaves a checked revision and the first reference untouched", async ({ page }) => {
   const book = paired();
   current(book).mix.reference = 63;

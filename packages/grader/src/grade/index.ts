@@ -43,13 +43,21 @@ import { keyOf } from "../analyze/key.ts";
 import { degreeSequence, melodyLine } from "../analyze/melody.ts";
 import { analyzePiece } from "../analyze/piece.ts";
 import { arrangedTotal, sectionsFromAst } from "../analyze/sections.ts";
-import { audiblePeriodOf, normalizedFromEvents, resolveTarget, selectTrack } from "../analyze/tracks.ts";
+import {
+  audiblePeriodOf,
+  normalizedFromEvents,
+  performanceSignature,
+  resolveTarget,
+  selectTrack,
+} from "../analyze/tracks.ts";
 import { diag, messagesOf, sortDiagnostics } from "../feedback/catalog.ts";
+import { type AstNode, parseProgram, stringArgs } from "../lint/ast.ts";
 import { miniErrorDetail } from "../lint/mini.ts";
 import { keyAtOnset } from "../match/common.ts";
 import { slotsOf } from "../match/harmony.ts";
 import { runMatcher } from "../match/index.ts";
 import { melodyEvents } from "../match/melody.ts";
+import { closedLowpass } from "../normalize/nevent.ts";
 import type { PerformanceResult } from "../perf/index.ts";
 import { performancePasses } from "../perf/index.ts";
 import type { RubricContext } from "../rubric/context.ts";
@@ -130,7 +138,9 @@ function finish(ex: Exercise, ctx: GradeContext, p: Partial0): GradeResult {
   let status: GradeStatus =
     p.status ?? (threshold === null ? "ungraded" : (p.pass ?? score >= threshold - 1e-9) ? "pass" : "fail");
   if (status === "pass" && p.pass === false) status = "fail";
-  const ds = [...(p.diagnostics ?? [])];
+  // Preview permissions belong to the host. A prewritten band can generate dozens of
+  // these notices before a learner touches a note. Keep the actual lint and errors intact.
+  const ds = (p.diagnostics ?? []).filter((d) => d.id !== "code.preview-tool" || d.severity !== "info");
   if (status === "pass") {
     const polish = ds.filter((d) => d.severity === "warn" || d.severity === "error").length;
     ds.push(
@@ -334,6 +344,11 @@ async function evaluateCode(
     ...(ctx.band && !trusted ? { band: ctx.band } : {}),
   });
   if (!res.ok) return { ok: false, diagnostics: evalFailureDiagnostics(res, bars, code) };
+  if (!trusted && res.events.some(closedLowpass)) {
+    const own = res.events.filter((e) => !e.track.startsWith("band."));
+    if (own.length && own.every(closedLowpass))
+      return { ok: false, diagnostics: [diag("code.closed-lowpass")] };
+  }
   const raw = deps.normalize(res, nc);
   const n = ex.kind === "compose-brief" && ex.soundingNotes && !trusted ? soundingNotes(raw) : raw;
   // The composition workspace and the transcription ladder supply the pulse
@@ -750,7 +765,11 @@ async function gradeRubricPiece(
   const astTotal = arrangedTotal(ast);
   const cap = MODE_LIMITS[ctx.mode].maxBars;
   const want = ex.kind === "code-make" ? ex.bars[1] : 16;
-  const bars = Math.min(cap, Math.max(want, astTotal ?? Math.min(cap, ctx.mode === "capstone" ? 64 : 16)));
+  // Detecting a loop needs two complete passes. Use the same window as the
+  // capstone player, or a 40-bar loop can be credited as a 64-bar performance.
+  const queryBars = (form: number | null) =>
+    Math.min(cap, Math.max(want, form ?? (ctx.mode === "capstone" ? cap : 16)));
+  const bars = queryBars(astTotal);
   const answer = await evaluateCode(deps, code, bars, ex, ctx, false);
   if (!answer.ok) return errorResult(ex, ctx, answer.diagnostics);
   const { res, n } = answer.ev;
@@ -794,7 +813,7 @@ async function gradeRubricPiece(
   let otherVersion: RubricContext["otherVersion"];
   if (ctx.otherVersion && ctx.otherVersion.code.trim() !== "") {
     const oAst = arrangedTotal(sectionsFromAst(ctx.otherVersion.code));
-    const oBars = Math.min(cap, Math.max(want, oAst ?? Math.min(cap, ctx.mode === "capstone" ? 64 : 16)));
+    const oBars = queryBars(oAst);
     const other = await evaluateCode(deps, ctx.otherVersion.code, oBars, ex, ctx, false);
     if (other.ok) otherVersion = { id: ctx.otherVersion.id, n: other.ev.n };
   }
@@ -836,6 +855,22 @@ async function gradeRubricPiece(
   if (mismatch) ds.unshift(diag("harmony.key-mismatch", mismatch));
   if (ex.kind === "code-make" && pieceBars(n, rctx) > ex.bars[1]) ds.push(diag("make.beyond-brief"));
   if (res.truncated) ds.push(diag("eval.truncated", { bars: res.bars }));
+  if (requiredOk && ex.kind === "code-make" && ex.hearChange) {
+    const loop = ex.bars[1];
+    const start = await evaluateReference(deps, stripMarkers(ex.code.starter).code, loop, ex, ctx);
+    if (
+      res.cps === start.res.cps &&
+      performanceSignature(firstBars(n.all, loop)) === performanceSignature(firstBars(start.n.all, loop))
+    ) {
+      return finish(ex, ctx, {
+        score: 0,
+        pass: false,
+        diagnostics: [diag("make.unchanged")],
+        rubric: rows,
+        eval: evalSummary(res),
+      });
+    }
+  }
   const analysis = ex.kind === "compose-brief" ? analyzePiece(n, { ...nc, code, bars }) : undefined;
   return finish(ex, ctx, {
     score,
@@ -1279,12 +1314,8 @@ export async function gradeWith(req: GradeRequest, deps: GradeDeps): Promise<Gra
     case "code-make":
     case "compose-brief":
       if (!("code" in resp)) return wrongShape();
-      // Onboarding (a preview context, contracts §3.1 rule 5a) is exempt: Sketch 001 is the loop as heard.
-      if (
-        ex.kind === "code-make" &&
-        !ctx.lint?.allowPreview &&
-        isUnchangedStarter(ex.code.starter, resp.code)
-      ) {
+      // Preview controls tool access. It cannot turn the given backing into the learner's edit.
+      if (ex.kind === "code-make" && isUnchangedStarter(ex.code.starter, resp.code)) {
         // A Make is the learner's own piece: its starter, as it came, made nothing, even where the starter
         // already meets the brief's required rule. The rubric still shows; the result does not pass.
         const r = await gradeRubricPiece(ex, ctx, deps, resp.code);
@@ -1695,14 +1726,37 @@ export function defaultSingLabels(exerciseGlobalId: string): "numbers" | "syllab
   return unit > 3 || (unit === 3 && lesson >= 8) ? "syllables" : "numbers";
 }
 
-/** The code is the starter as it came (markers stripped; whitespace at the ends and line ends ignored). */
+/** Ignore comments, quote style and layout, keeping timing inside pattern strings and
+ * the actual JavaScript statement boundaries. A broken response still gets its syntax error. */
 export function isUnchangedStarter(starter: string | undefined, code: string): boolean {
-  if (starter === undefined || starter.trim() === "") return false;
-  const norm = (s: string) =>
-    s
-      .split("\n")
-      .map((l) => l.trimEnd())
-      .join("\n")
-      .trim();
-  return norm(stripMarkers(starter).code) === norm(code);
+  if (!starter?.trim()) return false;
+  const given = stripMarkers(starter).code;
+  if (given.trim() === code.trim()) return true;
+  const a = parseProgram(given);
+  const b = parseProgram(code);
+  if (!a.ok || !b.ok) return false;
+  const musicalCode = (ast: AstNode) => {
+    // Whitespace separates tokens in a direct pattern argument. In an
+    // expression like "c4 " + "d4" the space can change the result.
+    const patterns = new Map<AstNode, string>();
+    for (const lit of stringArgs(ast)) {
+      if (
+        lit.argIndex === 0 &&
+        lit.callee &&
+        ["s", "sound", "n", "note", "chord", "struct", "gain", "mask"].includes(lit.callee)
+      )
+        patterns.set(lit.node, lit.value.trim().replace(/\s+/gu, " "));
+    }
+    return JSON.stringify(ast, (key, value: unknown) => {
+      if (["start", "end", "loc", "raw"].includes(key)) return undefined;
+      const pattern = patterns.get(value as AstNode);
+      return pattern === undefined ? value : { pattern };
+    });
+  };
+  try {
+    return musicalCode(a.ast) === musicalCode(b.ast);
+  } catch {
+    // Unexpected syntax such as a BigInt literal belongs to lint and evaluation.
+    return false;
+  }
 }

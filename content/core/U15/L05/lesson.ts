@@ -100,7 +100,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U15.L05",
-  version: 7,
+  version: 8,
   title: "Dominant Chains",
   objective: "I can write a chain of dominant sevenths that falls by 5ths, each the V7 of the next.",
   key: C_MAJOR,
@@ -117,7 +117,7 @@ export default defineLesson({
       kind: "listen",
       title: "Tumbling home",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS_STRAIGHT },
+      ui: { panels: ROLL, rollLabels: "note", band: false },
       example: { id: "hook", code: HOOK, bars: 8 },
       exercise: {
         kind: "listen",
@@ -442,7 +442,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "In `changes`, keep every root and change chord kinds so that at least three dominant sevenths in a row, each the V7 of the next, lead through G7 into C. Try adding horn stabs too: copy the chords line, label it `horns`, sound it with `horns`, and give it a `.struct()` of your own. Your loop plays your song's ending.",
+          "Keep the roots in `changes` and build a chain of at least three dominant sevenths in a row. Each leads to the next until G7 leads home to C. For horn stabs, copy the chords line to `horns:`, use the `horns` sound and give it a rhythm with `.struct()`.",
         skills: [{ skill: "H12", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],

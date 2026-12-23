@@ -200,7 +200,7 @@ const C_MAJOR = { tonic: "C", mode: "major" } as const;
 
 export default defineLesson({
   id: "U17.L02",
-  version: 9,
+  version: 10,
   title: "Truck-Driver & Direct Modulation",
   objective:
     'I can lift a last chorus into a new key: a key plan in .scale("<…>") on every line written in degrees, after arrange(), and new names for the chords.',

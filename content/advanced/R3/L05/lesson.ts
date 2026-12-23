@@ -11,8 +11,7 @@
 // The corrections-pass standard (AUTHORING §20.2), on every graded step:
 // - every required rule checks what is HEARD: the bass dictation by the onsets of the bass (a silent line has
 //   none); the bell dictation by `onsets` `equals` `perBar` (the five places in EVERY bar, nothing else); the Make by
-//   `displaced-copy`, which finds the bell's figure again with every hit moved by the same amount, a 16th or more and
-//   less than a bar;
+//   `displaced-copy`, which finds the bell's figure again with every hit moved later by a sixteenth or an eighth;
 // - each graded step pins a WRONG answer that uses the right function (the right bass rhythm at `.gain(0)`;
 //   `cb(5,8,2)`, the right call a step too far; in the Make `.late()` by a whole bar, where nothing moves inside the
 //   bar, and by a 32nd, a feel rather than a new place), and at least three OTHER right answers.
@@ -186,13 +185,20 @@ const makeTape = (
 const MAKE_STARTER = makeTape();
 const DISPLACED: RubricRule = {
   id: "bell-displaced",
-  label: "The cowbell's figure from one bar comes back in another, moved by a sixteenth or more",
+  label: "The rhythm on `perc2` returns a sixteenth or an eighth later in another bar",
   required: true,
   // The lab's skill (E14: the figure the learner took down comes back) and displacement (R15, R1.L05).
   skills: ["E14", "R15"],
   rule: "custom",
   fn: "displaced-copy",
-  params: { track: "perc2", min: 1 },
+  params: {
+    track: "perc2",
+    min: 1,
+    by: [
+      [1, 16],
+      [1, 8],
+    ],
+  },
 };
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -200,7 +206,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L05",
-  version: 5,
+  version: 6,
   title: "Rhythm Master Lab",
   objective: "I can take down syncopated, swung and odd-meter rhythms by ear.",
   key: { tonic: "C", mode: "major" },
@@ -511,11 +517,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "call-and-displaced-answer",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Displaced son",
         prompt:
-          "Displace the tape's cowbell, `perc2`: bars 1 and 2 play its figure as it is, bars 3 and 4 the same figure moved later by an eighth or a sixteenth. Keep the clave, the bass and the piano. Also on the checklist: the clave 3-2 through all four bars, and a `hats` line with ghost notes.",
+          "Make the cowbell rhythm on `perc2` return a sixteenth or an eighth later in another bar. Try a two-bar call and a two-bar answer. Keep the other players steady while you listen. Try ghost notes on `hats` against the 3-2 son clave.",
         skills: [
           { skill: "R15", w: 0.6 },
           { skill: "E14", w: 0.4 },
@@ -551,7 +557,7 @@ export default defineLesson({
         hints: ladder(
           "Leave bars 1 and 2 as they are, and move the cowbell's whole figure later in bars 3 and 4.",
           "One line can play its figure as written in some bars and moved in others: give it an amount per bar inside `< >`, or write its bars out one by one.",
-          "An eighth note is an eighth of a bar, a sixteenth half that; nothing moves in bars 1 and 2. Keep the amount under a whole bar.",
+          "Count sixteen slots in this bar. Move every hit of the answer one or two slots later. Leave the call in place.",
         ),
         tests: [
           {
@@ -599,6 +605,12 @@ export default defineLesson({
           {
             name: "a feel, not a new place: a 32nd later",
             response: { code: makeTape({ perc2: bell("cb(5,8)", '.late("<0 0 .03125 .03125>")') }) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the answer moves by a full beat",
+            response: { code: makeTape({ perc2: bell("cb(3,8)", '.late("<0 0 .25 .25>")') }) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

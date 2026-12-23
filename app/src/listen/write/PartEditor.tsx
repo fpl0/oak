@@ -1,7 +1,7 @@
 import type { LintContext } from "@oak/content-kit";
 import type { EditorHandle } from "@oak/strudel";
 import { useEffect, useRef, useState } from "react";
-import { getOak } from "../../lib/oak.ts";
+import { getOak, stopAllAudio } from "../../lib/oak.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { type DraftSpot, focusDraftSpot, selectionLabel } from "../../workbench/draft-spot.ts";
 import type { WritingBand } from "./phrase.ts";
@@ -76,12 +76,19 @@ export function PartEditor(props: {
     <div
       className="min-w-0 rounded-control border border-control-border bg-control focus-within:ring-2 focus-within:ring-accent"
       onKeyDownCapture={(e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "."))
-          return;
+        if (e.nativeEvent.isComposing) return;
+        const run = (e.ctrlKey || e.metaKey) && e.key === "Enter";
+        // The editor can consume Option+period before the global handler.
+        // On macOS that chord can also change the text of the key.
+        const panic = (e.ctrlKey || e.metaKey || e.altKey) && (e.key === "." || e.code === "Period");
+        if (!run && !panic) return;
         e.stopPropagation();
         e.preventDefault();
-        if (e.key === "Enter") props.run();
-        else props.stop();
+        if (run) props.run();
+        else {
+          props.stop();
+          stopAllAudio();
+        }
       }}
     >
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-1 border-b border-border px-3 text-xs text-text-2">

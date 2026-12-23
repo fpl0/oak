@@ -68,14 +68,14 @@ const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 const pushAnswer = (line: string) => code(KICK_1, SNARE, HATS, line, CHORDS);
 const PUSH_SOLUTION = pushAnswer(bass(PUSH_INTO_THREE));
 
-/** Beat 1 sounds, the sixteenth before beat 3 sounds, and beat 3 itself is silent, in every bar. */
+/** The push can ring through beat 3. There is no new attack there. */
 const PUSH_RULE: RubricRule = {
   id: "push-into-three",
-  label: "In every bar the bass plays beat 1 and the sixteenth just before beat 3, and nothing on beat 3",
+  label: "In every bar the bass plays beat 1 and the sixteenth just before beat 3, with no new attack on 3",
   required: true,
   skills: ["R10"],
   rule: "onsets",
-  track: "bass",
+  track: "@bass",
   contains: [
     [0, 1],
     [7, 16],
@@ -145,7 +145,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L01",
-  version: 7,
+  version: 8,
   title: "Metric Weight",
   objective:
     "I can hear which places in a bar are strong, and make a line pull against them by leaving a strong place empty.",
@@ -327,10 +327,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "pull-against-three",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Change the bass's `.struct()` string. Keep the `x` on beat 1. Move the second `x` from beat 3 to the sixteenth just before beat 3, and leave beat 3 empty. Done when every bar plays beat 1 and the sixteenth before beat 3, and nothing on beat 3.",
+          "Change the bass’s `.struct()` string. Keep the `x` on beat 1. Move the second `x` from beat 3 to the sixteenth just before beat 3 in every bar. The note can ring over beat 3. Leave the slot on 3 empty.",
         skills: [{ skill: "R10", w: 1 }],
         code: { starter: PUSH_STARTER },
         reference: { solutions: [PUSH_SOLUTION], bars: 4 },
@@ -340,7 +340,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "rubric.unmet":
-            "{label}: not yet. Listen to the middle of the bar in the target: one bass note just before it, then nothing where beat 3 falls. Beat 1 stays where it was.",
+            "Follow the bass into beat 3. It strikes just before the beat and can ring over it. {detail}",
         },
         hints: ladder(
           "Find beat 3 in the bass's `.struct()` string, then the step just before it.",
@@ -349,6 +349,12 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: PUSH_SOLUTION }, expect: "pass" },
+          {
+            name: "the snare plays the push instead of the bass",
+            response: { code: pushAnswer('bass: s("sd@7 sd@9")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "written with weights: x@7 x@9",
             response: { code: pushAnswer(bass("x@7 x@9")) },

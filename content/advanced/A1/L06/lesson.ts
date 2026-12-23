@@ -137,7 +137,7 @@ const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straigh
 
 export default defineLesson({
   id: "A1.L06",
-  version: 10,
+  version: 11,
   title: "Movement",
   objective:
     "I can make a sound move while it plays, with vibrato, a phaser, tremolo or a slow filter sweep.",
@@ -603,7 +603,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the loop and listen to the chords for four bars: each one is a little shorter or longer, brighter or darker, than the one before. Then change the numbers in the two `.range()` calls, wider or narrower, and run it again.",
+          "Listen for changes in length or brightness over four bars. Widen just one `.range()` and play again. Which difference comes forward? Try the other range.",
         skills: [{ skill: "D07", w: 1 }],
         hints: ladder(
           "Listen to one chord after another. Are any two exactly the same?",

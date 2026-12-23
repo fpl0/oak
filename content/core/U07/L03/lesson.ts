@@ -95,7 +95,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L03",
-  version: 8,
+  version: 9,
   title: "Landing on Chord Tones",
   objective:
     "I can write a tune that lands on a note of the chord on beats 1 and 3, and moves freely between.",

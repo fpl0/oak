@@ -149,6 +149,81 @@ test("rebuild needs both full listens and marks a solution as help without recor
   await expect(check).toBeDisabled();
 });
 
+async function openReply(page: Page) {
+  const { room, button } = await open(page, "Write by ear", "fresh");
+  await button("Hear the part").click();
+  await expect(button("Hear the part")).toBeVisible({ timeout: 25_000 });
+  const edit = async (text: string) => {
+    const editor = room.locator(".cm-content");
+    await editor.focus();
+    await editor.press("ControlOrMeta+a");
+    await page.keyboard.insertText(text);
+  };
+  await edit('note("f4 ~ a4 ~").s("sine")');
+  await button("Play mine").click();
+  await expect(button("Check my part")).toBeEnabled({ timeout: 10_000 });
+  await button("Check my part").click();
+  await expect(room).toContainText("You matched the part by ear.");
+  return { room, edit, button };
+}
+
+test("automatic reply length follows the audible part even under a silent sampler", async ({ page }) => {
+  const { room, edit } = await openReply(page);
+  const length = room.getByLabel("Reply length").locator("option:checked");
+  await edit('stack(note("<g3 a4 b4>").s("piano").gain(.04), s("bd").gain(1).speed(0))');
+  await expect(length).toHaveText("Auto · 3 bars");
+  await edit('stack(note("g3").s("piano").gain(.04), s("<bd sd hh>").gain(1).speed(0))');
+  await expect(length).toHaveText("Auto · 1 bar");
+});
+
+test("Stop cancels Play both and a queued editor run during reply analysis", async ({ page }) => {
+  const { room, button, edit } = await openReply(page);
+  await edit('note("c4 ~ d4 ~").s("sine")');
+  const both = button("Play both");
+  await expect(both).toBeEnabled();
+  // Hold the first analysis. The audio request has not reached the
+  // transport yet when the learner uses Stop.
+  type Gate = typeof globalThis & { resumeReply?: () => void };
+  const block = () =>
+    page.evaluate(async () => {
+      delete (globalThis as Gate).resumeReply;
+      const load = async (path: string) =>
+        import(path) as Promise<typeof import("../../lib/grader-client.ts")>;
+      const grader = await (await load("/src/lib/grader-client.ts")).graderHost();
+      const analyze = grader.analyze.bind(grader);
+      grader.analyze = async (...args) => {
+        grader.analyze = analyze;
+        await new Promise<void>((resume) => {
+          (globalThis as Gate).resumeReply = resume;
+        });
+        return analyze(...args);
+      };
+    });
+  await block();
+  await both.click();
+  await page.waitForFunction(() => !!(globalThis as Gate).resumeReply);
+  await page.keyboard.press("Control+.");
+  await expect(both).toBeEnabled({ timeout: 2000 });
+  await page.evaluate(() => (globalThis as Gate).resumeReply?.());
+  await expect(both).toBeEnabled({ timeout: 2000 });
+  await expect(room).not.toContainText("Listen for the handoff");
+  await both.click();
+  await expect(room).toContainText("Listen for the handoff");
+  await button("Stop").click();
+
+  await block();
+  await edit('note("a4 g4 ~ ~").s("sine")');
+  await page.waitForFunction(() => !!(globalThis as Gate).resumeReply);
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.press("Alt+.");
+  await page.evaluate(() => (globalThis as Gate).resumeReply?.());
+  await expect(both).toBeEnabled();
+  await expect(button("My reply")).toBeVisible({ timeout: 1000 });
+  await page.keyboard.press("Control+Enter");
+  await expect(button("Stop")).toBeVisible();
+  await button("Stop").click();
+});
+
 test("a prior reveal on an unfinished writing line survives a visit without the old tab", async ({
   page,
 }) => {

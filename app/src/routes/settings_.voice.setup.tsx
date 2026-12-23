@@ -8,11 +8,13 @@ import { useProfile } from "../lib/queries.ts";
 import { buttonClass } from "../ui/kit/Button.tsx";
 import { Page, type RailStep } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
-import { QueryView } from "../ui/kit/QueryState.tsx";
+import { ErrorState, LoadingState, QueryView } from "../ui/kit/QueryState.tsx";
 import { useFocusHeaderContent } from "../ui/shell/focus-header.ts";
 import { renderPart } from "../voice/index.tsx";
 import { clearRecheck } from "../voice/recheck.ts";
-import { SETUP_ROUTE_PARTS, WIZARD, type WizardPart, wizardNext } from "../voice/wizard.ts";
+import { isNotBuilt, quietViewOf } from "../voice/state.ts";
+import { useVoiceSync } from "../voice/sync.ts";
+import { quietBlocksCheck, SETUP_ROUTE_PARTS, WIZARD, type WizardPart, wizardNext } from "../voice/wizard.ts";
 
 const searchSchema = z.object({
   part: z.enum(SETUP_ROUTE_PARTS).optional().catch(undefined),
@@ -42,6 +44,7 @@ function VoiceSetup() {
   const { part, at } = Route.useSearch();
   const navigate = useNavigate();
   const profile = useProfile();
+  const voice = useVoiceSync();
   const parts: readonly WizardPart[] = part ? [part] : WIZARD;
   const current: WizardPart | "done" = at ?? parts[0] ?? "done";
   usePageTitle(part ? `Re-run · ${LABEL[part]}` : "Set up mic and voice");
@@ -80,7 +83,27 @@ function VoiceSetup() {
                 </div>
               </section>
             );
-          const next = wizardNext(parts, current, p.quiet);
+          if (current !== "headphones") {
+            if (voice.isPending) return <LoadingState label="Checking Quiet mode" />;
+            if (voice.isError && !isNotBuilt(voice.error))
+              return <ErrorState error={voice.error} onRetry={() => void voice.refetch()} />;
+          }
+          const quiet = quietViewOf(voice.data ?? null, p);
+          // A direct link and an in-progress check must follow today's choice,
+          // including a change from another tab. Unmounting stops the take.
+          if (quiet.quiet && quietBlocksCheck(current))
+            return (
+              <section className="flex flex-col items-start gap-4 py-6">
+                <h1 className="text-h1">{LABEL[current]}</h1>
+                <Callout tone="info" title="Quiet mode is on">
+                  This check needs a microphone. {quiet.line}
+                </Callout>
+                <Link to="/settings/voice" className={buttonClass("primary")} autoFocus>
+                  Back to Settings › Voice
+                </Link>
+              </section>
+            );
+          const next = wizardNext(parts, current, quiet.quiet);
           const at = parts.indexOf(current);
           const prev = at > 0 ? (parts[at - 1] as WizardPart) : null;
           return renderPart(p, {

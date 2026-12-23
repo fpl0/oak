@@ -121,7 +121,7 @@ const ending = (
 ): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 2,
+  version: 3,
   role: "check",
   key,
   prompt,

@@ -72,6 +72,7 @@ import { keyEstimate as keyEstimateImpl } from "./analyze/key.ts";
 import { analyzePiece as analyzePieceImpl, linerNotes as linerNotesImpl } from "./analyze/piece.ts";
 
 export { patternedSwing } from "./analyze/swing.ts";
+export { audiblePeriodOf } from "./analyze/tracks.ts";
 
 import { straighten as straightenImpl } from "./analyze/swing.ts";
 import {

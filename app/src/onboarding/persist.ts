@@ -71,8 +71,13 @@ export interface StoreDeps {
 
 export function createOnboardingStore(deps: StoreDeps): OnboardingStore {
   let fallback = false;
+  // Patches replace the whole route, including the learner's latest choice to
+  // defer or resume setup. Persist in order even when navigation is faster than a PUT.
+  let pending = Promise.resolve();
+  let revision = 0;
   return {
     async load() {
+      await pending;
       try {
         const state = await deps.get();
         fallback = false;
@@ -96,20 +101,31 @@ export function createOnboardingStore(deps: StoreDeps): OnboardingStore {
         return { state: readLocal(deps.kv) ?? freshState(), source: "local" };
       }
     },
-    async save(patch) {
+    save(patch) {
       const local = mergePatch(readLocal(deps.kv) ?? freshState(), patch, deps.now());
-      writeLocal(local, deps.kv);
-      // The server answered "not built" or was away at load: keep to the mirror until the next load.
-      if (fallback) return local;
-      try {
-        const st = await deps.put(patch);
-        writeLocal(st, deps.kv);
-        return st;
-      } catch (e) {
-        if (!isFallbackError(e)) throw e;
-        fallback = true;
-        return local;
-      }
+      // Only a successful final PUT completes the lesson and stamps the profile.
+      // Keep the local coda retryable until Oak's local server confirms it.
+      if (!patch.finished) writeLocal(local, deps.kv);
+      const current = ++revision;
+      const write = pending.then(async () => {
+        if (fallback && !patch.finished) return local;
+        try {
+          const st = await deps.put(patch);
+          fallback = false;
+          if (current === revision) writeLocal(st, deps.kv);
+          return st;
+        } catch (e) {
+          if (patch.finished || !isFallbackError(e)) throw e;
+          fallback = true;
+          return local;
+        }
+      });
+      // The caller handles a rejected save. A later corrected snapshot can still be written.
+      pending = write.then(
+        () => undefined,
+        () => undefined,
+      );
+      return write;
     },
   };
 }

@@ -25,7 +25,7 @@ export function sweepPrompt(t: number): string {
   return "…and settle on a comfortable middle note.";
 }
 
-type Phase = "ready" | "sweeping" | "result" | "unclear";
+type Phase = "ready" | "sweeping" | "saving" | "result" | "unclear";
 
 function savedRange(p: PartProps["profile"]): RangeLike | null {
   return p.vocalLowMidi !== null &&
@@ -45,6 +45,7 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
   // Onboarding opens on a range saved earlier (a reload, Back); Settings' re-run starts a new sweep.
   const resume = context === "onboarding";
   const [range, setRange] = useState<RangeLike | null>(() => (resume ? savedRange(profile) : null));
+  const [unsaved, setUnsaved] = useState<RangeLike | null>(null);
   const [phase, setPhase] = useState<Phase>(() => (resume && savedRange(profile) ? "result" : "ready"));
   const [takes, setTakes] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -68,6 +69,25 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
     };
   }, []);
 
+  const save = async (r: RangeLike) => {
+    setPhase("saving");
+    const saved = await run.save({
+      kind: "range",
+      result: { ...r, frames: frames.current.length },
+      patch: {
+        vocalLowMidi: r.lowMidi,
+        vocalHighMidi: r.highMidi,
+        comfortLowMidi: r.comfortLowMidi,
+        comfortHighMidi: r.comfortHighMidi,
+      },
+    });
+    if (!alive.current) return;
+    if (saved) setRange(r);
+    setUnsaved(saved ? null : r);
+    setTakes((n) => n + 1);
+    setPhase("result");
+  };
+
   const sweep = async () => {
     if (stop.current) return;
     setError(null);
@@ -81,9 +101,9 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
       setElapsed((performance.now() - t0) / 1000);
       setNote(liveMidi(frames.current, 5, sweepGate));
     }, 100);
-    const end = (p: Phase) => {
+    const unclear = () => {
       setTakes((n) => n + 1);
-      setPhase(p);
+      setPhase("unclear");
     };
     try {
       const { calibration } = await voiceAudio();
@@ -104,36 +124,16 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
         setPhase(range ? "result" : "ready");
         return;
       }
-      if (!rangeOk(r)) {
-        end("unclear");
-        return;
-      }
-      const saved = await run.save({
-        kind: "range",
-        result: { ...r, frames: frames.current.length },
-        patch: {
-          vocalLowMidi: r.lowMidi,
-          vocalHighMidi: r.highMidi,
-          comfortLowMidi: r.comfortLowMidi,
-          comfortHighMidi: r.comfortHighMidi,
-        },
-      });
-      if (!alive.current) return;
-      if (ctl.signal.aborted) {
-        setPhase(range ? "result" : "ready");
-        return;
-      }
-      if (saved) {
-        setRange(r);
-        end("result");
-      } else end(range ? "result" : "ready");
+      if (!rangeOk(r)) return unclear();
+      clearInterval(iv);
+      await save(r);
     } catch (e) {
       if (!alive.current) return;
       if (ctl.signal.aborted) {
         setPhase(range ? "result" : "ready");
         return;
       }
-      if (e instanceof RangeError) end("unclear");
+      if (e instanceof RangeError) unclear();
       else {
         setPhase(range ? "result" : "ready");
         setError(micErrorNotice(e, "Try the range check again"));
@@ -147,7 +147,7 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
   const shown = phase === "result" || phase === "unclear";
   const words = range ? rangeWords(range) : null;
   const marks =
-    range && phase === "result"
+    range && phase === "result" && !unsaved
       ? [
           { midi: range.comfortLowMidi, label: `comfortable from ${formatNoteMidi(range.comfortLowMidi)}` },
           { midi: range.comfortHighMidi, label: `to ${formatNoteMidi(range.comfortHighMidi)}` },
@@ -185,7 +185,12 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
         </div>
       )}
       <StatusSlot>
-        {phase === "result" && words && (
+        {phase === "result" && unsaved && (
+          <Callout tone="issue" title="Oak couldn’t save your range.">
+            Choose Try again to save this sweep. You don’t need to sing again.
+          </Callout>
+        )}
+        {phase === "result" && words && !unsaved && (
           <Callout tone="success" title={words.title}>
             <span data-testid="range-result">Oak will choose keys that sit there.</span>
             <span className="mt-1 block text-text-3" data-testid="range-detail">
@@ -212,13 +217,23 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
         context={context}
         back={back}
         onSkip={range ? null : onSkip}
-        running={phase === "sweeping" ? { label: "Listening…", onStop: () => stop.current?.abort() } : null}
+        running={
+          phase === "sweeping"
+            ? { label: "Listening…", onStop: () => stop.current?.abort() }
+            : phase === "saving"
+              ? { label: "Saving…" }
+              : null
+        }
         resultKey={shown ? `${phase}-${takes}` : null}
-        onRetry={shown ? () => void sweep() : null}
-        onContinue={shown || range ? onDone : null}
-        continueDisabled={range === null || phase === "sweeping"}
-        continueNote="Sing a sweep Oak can measure to go on, or set it up later."
-        line={shown && range ? MEASURE_LINE : null}
+        onRetry={shown ? () => void (unsaved ? save(unsaved) : sweep()) : null}
+        onContinue={shown ? onDone : null}
+        continueDisabled={range === null || unsaved !== null}
+        continueNote={
+          unsaved
+            ? "Save your sweep to continue."
+            : "Sing a sweep Oak can measure to go on, or set it up later."
+        }
+        line={shown && range && !unsaved ? MEASURE_LINE : null}
         action={
           phase === "ready" ? (
             <Button

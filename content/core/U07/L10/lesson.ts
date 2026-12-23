@@ -41,12 +41,6 @@ const REPEAT = code(mel("<[7 ~ 7 5] [4 ~ 1 ~] [7 ~ 7 5] [5 ~ 5 3]>"));
 const RESPONSE = code(mel("<[7 ~ 7 5] [4 ~ 1 ~] [5 ~ 7 9] [5 ~ 5 3]>"));
 
 /**
- * Four bars that never repeat: E C G D | B D5 G A | A E C5 E5 | F A C A. Every note on beats 1 and 3 is a
- * chord note (E G, B G, A C, F C). This is the Make starter.
- */
-const NOODLE = "<[2 0 4 1] [6 8 4 5] [5 2 7 9] [3 5 0 5]>";
-
-/**
  * S4: bar 1 is the hook's first bar. The reference brings it back in every bar, moved to fit each chord:
  * C C A over C, G G E over G, C C A over Am, A A F over F.
  */
@@ -110,10 +104,10 @@ const HEARD_STARTER = code('mel: n("<⟪[~ ~ ~ ~] [0 ~ ~ ~] [0 ~ ~ ~]⟫>").scal
 const HEARD_STARTER_PLAIN = code(mel("<[~ ~ ~ ~] [0 ~ ~ ~] [0 ~ ~ ~]>"));
 
 /**
- * The Make starts from the noodle. The minimal sketch brings bar 1 back in bars 2 and 4, moved to fit the
+ * The Make gives only a starting pitch. The minimal sketch brings bar 1 back in bars 2 and 4, moved to fit the
  * chord: B G D5 A over G (four degrees up), F D A E over F (one up).
  */
-const MAKE_STARTER = code(mel(NOODLE));
+const MAKE_STARTER = code(mel("<[~ ~ 4 ~] ~ ~ ~>"));
 const MAKE_MINIMAL = code(mel("<[2 0 4 1] [6 4 8 5] [5 2 7 9] [3 1 5 2]>"));
 /** Beyond the brief: the hook, a third up on some notes, the last note left out on some repeats, room. */
 const MAKE_BEYOND = code(
@@ -127,7 +121,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L10",
-  version: 10,
+  version: 11,
   title: "Hook Lab",
   objective:
     "I can write a short hook that comes back and is easy to sing, and let chance change a few of its repeats.",
@@ -157,6 +151,9 @@ export default defineLesson({
         skills: [{ skill: "M09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep tapping through the missing note. Can you sing the first bar in time when the hook starts again?",
+        showObservationByEar: true,
         items: [
           {
             code: HOOK,
@@ -576,7 +573,7 @@ export default defineLesson({
         version: 3,
         role: "practice",
         prompt:
-          "Bring back the rhythm and shape of at least two notes in a bar, unchanged or moved to fit another chord. Leave at least one different bar. Once the hook sticks, try `?` on a passing note. Can you still hear the hook when that note drops out?",
+          "Write a bar of at least two notes on `mel:`. Keep or replace the one G. Bring back your rhythm and shape in another bar, unchanged or moved to fit its chord. Leave at least one different bar. Try `?` on a passing note. Does the hook survive?",
         skills: [{ skill: "M09", w: 1 }],
         feedbackText: { "rubric.unmet": "{label} · {detail}" },
         code: { starter: MAKE_STARTER },
@@ -618,9 +615,9 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "A hook is a bar that comes back. Which bar of the starter would you most like to hear again?",
+          "The G is on beat 3 of bar 1. Try placing one note before or after it, then tap those two starts again.",
           "Pick one bar and bring it back in another bar, the same or moved by a few degrees to fit the chord.",
-          "Bar 1 over C fits again over the vi chord in bar 3. Copy it there and listen.",
+          "Both C and Am contain E. Try E with your G in bar 1 and repeat that rhythm over Am in bar 3.",
         ),
         tests: [
           {

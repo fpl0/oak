@@ -229,6 +229,20 @@ describe("store and coordinator", () => {
 });
 
 describe("lint bridge", () => {
+  test("an authorised preview leaves a real error on the same line visible", () => {
+    const tip = {
+      id: "code.preview-tool",
+      severity: "info",
+      range: { from: 0, to: 3 },
+      line: 1,
+      params: {},
+      message: "in a later lesson",
+    } as const;
+    const error = { ...tip, id: "eval.syntax", severity: "error", message: "missing quote" } as const;
+    expect(toCmDiagnostics([tip, tip, error], 10)).toEqual([
+      { from: 0, to: 3, severity: "error", message: "missing quote" },
+    ]);
+  });
   test("clamps stale ranges and maps severities", () => {
     const d = toCmDiagnostics(
       [

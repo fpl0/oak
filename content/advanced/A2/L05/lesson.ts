@@ -132,7 +132,7 @@ const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" }
 
 export default defineLesson({
   id: "A2.L05",
-  version: 10,
+  version: 12,
   title: "Mix & Dynamics",
   objective: "I can balance a mix: the tune on top, every part with its own level, side and room.",
   key: { tonic: "A", mode: "minor" },
@@ -577,10 +577,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "mix-it",
-        version: 2,
+        version: 4,
         role: "practice",
         prompt:
-          "Mix the last chorus with `.gain()`. Set the piano chords 3–18 dB below the tune and the strings 1–18 dB below the chords. Aim for that balance on more than half the entries where all three play. At low volume, can you still pick out the strings? Try `.pan()` for space.",
+          "Mix the last chorus with `.gain()`. Overlap a moving tune, chords and a pitched pad in at least two bars. On most shared entries put the chords 3–18 dB below the tune and the pad 1–18 dB below the chords. Keep the combined drop within 24 dB of your loudest note.",
         skills: [{ skill: "D10", w: 1 }],
         code: { starter: LEVEL },
         bars: [4, 8],
@@ -588,7 +588,8 @@ export default defineLesson({
         rubric: [
           {
             ...TUNE_ON_TOP,
-            label: "Three audible levels with the tune in front, chords in the middle and pad behind",
+            label:
+              "Three parts overlapping in at least two bars, with the tune in front, chords in the middle and pad behind",
             params: {
               louder: "mel",
               quieter: "chords",
@@ -597,6 +598,7 @@ export default defineLesson({
               maxDb: 18,
               backgroundMinDb: 1,
               backgroundMaxDb: 18,
+              pitchedParts: true,
             },
           },
           {
@@ -612,7 +614,7 @@ export default defineLesson({
         feedbackText: { "rubric.unmet": "{label}. {detail}." },
         hints: ladder(
           "Focus on the short piano sounds and the long string notes. Which one competes with the tune?",
-          "Work in pairs. Set the piano against the tune, then bring the strings just below the piano. Raising one part changes the balance too.",
+          "Add the drops. If the piano is 12 dB below the tune and the strings another 15 dB down, that’s 27 dB. Bring the pad closer.",
           "Halving gain drops a part about 6 dB. Try halving the piano from .5 to .25. Now find a level for the pad where you can still hear its long notes.",
         ),
         tests: [
@@ -628,8 +630,64 @@ export default defineLesson({
             expect: "pass",
           },
           {
+            name: "a different tune, a dyad and one held string note",
+            response: {
+              code: code(
+                'mel: note("e5 d5 ~ c5").s("piano").gain(.6)',
+                'chords: note("[a3,c4]").s("rhodes").gain(.3)',
+                'pad: note("e4").s("strings").slow(2).gain(.15)',
+              ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "the pad just inside the combined 24 dB limit",
+            response: { code: mixed(".gain(.25)", ".gain(.032)") },
+            expect: "pass",
+          },
+          {
+            name: "both pairs in range but a 30 dB fall from tune to pad",
+            response: { code: mixed(".gain(.25)", ".gain(.032)", ".gain(1)") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the same kick on all three lines",
+            response: {
+              code: code('chords: s("bd").gain(.25)', 'mel: s("bd").gain(.5)', 'pad: s("bd").gain(.14)'),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "three copies of middle C",
+            response: {
+              code: code(
+                'chords: note("c4").gain(.25)',
+                'mel: note("c4").gain(.5)',
+                'pad: note("c4").gain(.14)',
+              ),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a tune with one piano key beneath it",
+            response: { code: code(tune(".gain(.5)"), 'chords: note("c4").gain(.25)', pad(".gain(.14)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "the piano sits under the tune but the pad still covers it",
             response: { code: mixed(".gain(.25)") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "all three balanced for one bar then silent",
+            response: {
+              code: mixed(".gain(.25)", ".gain(.14)").replace(/^\w+: .+$/gm, '$&.mask("<1 0!63>")'),
+            },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

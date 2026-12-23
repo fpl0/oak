@@ -101,7 +101,7 @@ export async function checkPiece(
   if (ev.ok) {
     const raw = normalize(atEditorTempo(ev, def.meter, bpm), { meter: def.meter });
     const full = brief.soundingNotes ? soundingNotes(raw) : raw;
-    bars = pieceBars(code, full.all);
+    bars = pieceBars(code, full.all, ev.bars);
     n = truncate(full, bars);
     // A brief without a key (C6: the learner's own mode and home note) is read in the key the code states
     // (`.scale("G4:mixolydian")`), else in the estimate: never a mode read as its parallel major.
@@ -206,7 +206,7 @@ export async function analyzeDraft(
   }
   const ctx = { meter: o.meter, ...(o.pickup ? { pickup: o.pickup } : {}) };
   const full = normalize(ev, ctx);
-  const bars = pieceBars(code, full.all);
+  const bars = pieceBars(code, full.all, ev.bars);
   const n = truncate(full, bars);
   const key = o.key ?? (hasPitches(n) ? (keyEstimate(n.all)[0]?.key ?? null) : null);
   return { code, n, bars, analysis: pieceAnalysis(n, { code, ...ctx, key, bars }), key, error: null };

@@ -13,6 +13,14 @@ const groove = (hats: string, kick = KICK) => `${TEMPO}${kick}\n${SNARE}\nhats: 
 const QUARTER_GROOVE = groove("hh hh hh hh");
 const HOOK = groove(EIGHTHS);
 
+// A fresh kit and kick pattern for the second listen. Keep the two cards identical except for hats.
+const secondListen = (hats: string) =>
+  `${TEMPO}kick: s("bd ~ bd bd").bank("RolandTR909").gain(.5)
+snare: s("~ sd ~ sd").bank("RolandTR909").gain(.38)
+hats: s("${hats}").bank("RolandTR909").gain(.9)`;
+const PAIRS = secondListen("hh*8");
+const SINGLES = secondListen("hh*4");
+
 const ladder = (nudge: string, pointer: string, partial: string): HintLadder => [
   { text: nudge },
   { text: pointer },
@@ -41,7 +49,7 @@ const ON_ONE = HOOK.indexOf("[hh hh]") + 1;
 
 export default defineLesson({
   id: "U01.L04",
-  version: 9,
+  version: 10,
   title: "Two per Beat",
   objective: "I can split a beat in two with [ ] and write hats that play twice on every beat.",
   key: { tonic: "C", mode: "major" },
@@ -88,7 +96,7 @@ export default defineLesson({
         kind: "identify",
         id: "which-one-moves",
         reviewPart: { track: "hats", label: "The hats alone" },
-        version: 1,
+        version: 2,
         role: "practice",
         prompt: "Count 1, 2, 3, 4 along with each version. Pick the one where two hats fit into every beat.",
         skills: [{ skill: "R05", w: 1 }],
@@ -98,22 +106,26 @@ export default defineLesson({
           "In one version every hat lands together with a kick or a snare. That is the one-per-beat version.",
         ),
         // The stimulus is card A; the learner can audition both cards.
-        stimulus: { src: "code", code: QUARTER_GROOVE, bars: 2, loop: true, showCode: false },
+        stimulus: { src: "code", code: PAIRS, bars: 2, loop: true, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "A", label: "Version A", audio: QUARTER_GROOVE, audioBars: 2 },
-            { id: "B", label: "Version B", audio: HOOK, audioBars: 2 },
+            { id: "A", label: "Version A", audio: PAIRS, audioBars: 2 },
+            { id: "B", label: "Version B", audio: SINGLES, audioBars: 2 },
           ],
         },
-        correct: { choice: ["B"] },
+        correct: { choice: ["A"] },
+        feedbackText: {
+          "id.wrong":
+            "Listen to the hats alone. Tap four steady beats. Do you hear a hat between each pair of taps?",
+        },
         tests: [
-          { name: "version B", response: { answer: { choice: ["B"] } }, expect: "pass" },
+          { name: "version A, pairs", response: { answer: { choice: ["A"] } }, expect: "pass" },
           {
-            name: "version A",
-            response: { answer: { choice: ["A"] } },
+            name: "version B, singles",
+            response: { answer: { choice: ["B"] } },
             expect: "fail",
             feedback: ["id.wrong"],
           },

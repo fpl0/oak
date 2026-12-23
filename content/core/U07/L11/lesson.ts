@@ -101,7 +101,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L11",
-  version: 4,
+  version: 5,
   title: "Turn It Around",
   objective:
     "I can transform a motif: turn it upside down, start it from a later note with its rhythm kept, and move it later in time.",
@@ -122,7 +122,7 @@ export default defineLesson({
       kind: "listen",
       title: "Four copies",
       minutes: 0.5,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: false },
       example: { id: "hook", code: HOOK, bars: 8 },
       exercise: {
         kind: "listen",
@@ -134,6 +134,9 @@ export default defineLesson({
         skills: [{ skill: "M02", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the first bar. Hum it backwards, then try it upside down. Which parts of the rhythm can you keep?",
+        showObservationByEar: true,
         items: [{ code: HOOK, caption: "The motif in bars 1, 3, 5 and 7; a copy after each.", bars: 8 }],
       },
     },

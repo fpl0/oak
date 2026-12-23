@@ -1,8 +1,8 @@
 // J3.L05 Fourths (Oak 2.0 W2; spec: content/specs/J3.md). A chord stacked in 4ths, five half steps between
 // neighbours, has no name of its own: the bass under it decides what it is called. D G C F over a D in the bass is
 // Dm11 (root, 11th, 7th, minor 3rd); the same four notes over G are G7sus (root, 4th, 5th, 7th). Over the stack's own
-// lowest note a stack of 4ths is always a minor 11th chord, which is why pianists comp a minor chord this way: open,
-// hollow, and named by the bass.
+// lowest note these four-note stacks can imply a minor 11th chord. A major third
+// at the top is a common variation.
 //
 // Written for the learner at the gate (AUTHORING §20.1): J3 opens after U13.CP, J.CP1 and JC1 and may come before
 // U14, so no mode names and no modal `.scale()`; the chords are note names, hand-voiced, never `.voicing()`. The
@@ -109,7 +109,7 @@ const NONE = { roll: false, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L05",
-  version: 5,
+  version: 6,
   title: "Fourths",
   objective: "I can voice a chord in 4ths and name it from the note the bass plays under it.",
   key: { tonic: "C", mode: "major" },
@@ -462,7 +462,7 @@ export default defineLesson({
         role: "practice",
         title: "Fourths",
         prompt:
-          "Start with a stack of fourths on the Rhodes. Try a new rhythm or stack. Move the bass until you hear a minor 11th chord under most of the loop. Check the gaps between neighbouring Rhodes notes as you play.",
+          "Start with a stack of fourths on the Rhodes. Try a new rhythm or stack. Move the bass and listen for minor 11th chords through most of the loop. Try a major third on top.",
         skills: [{ skill: "J09", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -470,7 +470,7 @@ export default defineLesson({
         saveAs: "sketch",
         rubric: [
           minorEleven(
-            "Stacks of fourths with gaps of 4 or 5 half steps sound as minor 11th chords over the bass for most of the loop",
+            "Stacks of fourths with gaps of 4 or 5 half steps (4 makes a major third), mostly forming minor 11th chords over the bass",
             0.75, // Oak's call: the share of sounding time that must match.
             [5, 4],
           ),

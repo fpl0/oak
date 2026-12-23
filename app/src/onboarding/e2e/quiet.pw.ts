@@ -127,6 +127,11 @@ test("one Quiet mode choice saves my preferences and takes me straight to listen
   await page.reload();
   await expectStep(page, "first-sing");
   await expect(position(page)).toHaveText("Step 6 of 8 · Your first note");
+  await page.goto("/");
+  await expect(page.getByText("Step 6 of 8: Your first note.")).toBeVisible();
+  await page.getByRole("link", { name: "Continue", exact: true }).click();
+  await expectStep(page, "first-sing");
+  await expect(position(page)).toHaveText("Step 6 of 8 · Your first note");
   await expect(page.getByTestId("onb-back")).toHaveText("Back: Your sound and your week");
   await page.getByTestId("onb-back").click();
   await expectStep(page, "prefs");

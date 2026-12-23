@@ -72,7 +72,7 @@ const whichPhrase = (
 ): Identify => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "checkpoint",
   key,
   prompt: `${name}: phrase 1 plays, then phrase 2. Pick the phrase in which a pair that pulls lets go into a pair at rest.`,
@@ -142,7 +142,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       version: 1,
       role: "checkpoint",
       prompt:
-        "The staff shows three pairs of notes, one pair to a bar. Name the interval in each bar, in order, by its quality and number, written like `m3`, `M6` or `P4`. Write the tritone as `TT`.",
+        "The staff shows three pairs of notes, one pair to a bar. Name them in order. Use the same names as in `.transpose()`, like `3m`, `6M` or `4P`. You can also write `m3`, `M6` or `P4`. Write the tritone as `TT`.",
       skills: [
         { skill: "I02", w: 0.6 },
         { skill: "I03", w: 0.4 },
@@ -422,18 +422,18 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-duet",
-    version: 2,
+    version: 3,
     role: "checkpoint",
     title: "Two voices",
     prompt:
-      "Bring the two voices from `mel` and `vox` into one pattern. Put a comma between two notes in brackets or between two whole phrases. At least once, two different pitches must start together. Try a 3rd or 6th for a blend, or a 2nd for tension.",
+      "Play this line and imagine a second voice. Add yours in the same pattern. Use a comma to start two different pitches together at least once. Try letting a 2nd open into a 3rd. Keep the change only if it suits your line.",
     // Two voices at a distance, written by the learner: I01. Its one required rule is that notes play together
     // with `,`, which says nothing of consonance, so it no longer counts for I05 (review finding F-01).
     skills: [{ skill: "I01", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
     bpm: BPM,
-    code: { starter: TWO_LINES },
+    code: { starter: deg(MAKE_MEL) },
     bars: [2, 4],
     saveAs: "sketch",
     feedbackText: { "rubric.unmet": "{detail}" },
@@ -467,7 +467,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     ],
     tests: [
       {
-        name: "the starter: two lines, nothing played together with `,`",
+        name: "two lines, nothing played together with `,`",
         response: { code: TWO_LINES },
         expect: "fail",
         feedback: ["rubric.unmet"],
@@ -485,7 +485,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         expect: "pass",
       },
       {
-        name: "one voice only",
+        name: "starter, one voice only",
         response: { code: deg(MAKE_MEL) },
         expect: "fail",
         feedback: ["rubric.unmet"],

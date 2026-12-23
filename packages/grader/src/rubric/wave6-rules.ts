@@ -1299,12 +1299,79 @@ function onePass(events: readonly NEvent[], bars: number): NEvent[] {
   const period = audiblePeriodOf(events, window, window);
   return events.filter((e) => R.floor(e.onset) < period);
 }
+
+/** R1.L03 and R.CP. A loud strike masks a ghost at the same onset. Hear each
+ * instrument separately, with either open or closed hats on the hat line. */
+function ghostPhrase(
+  line: NEvent[],
+  phrase: NonNullable<RuleOf<"velocity-ghosts">["ghostPhrase"]>,
+  r: RuleOf<"velocity-ghosts">,
+  ctx: RubricContext,
+): RuleEval {
+  const { bars, part } = phrase;
+  const beats = METERS[ctx.meter].unitsPerBar;
+  const name = part === "snare" ? "snare" : "hi-hat";
+  const hits = new Map<string, NEvent>();
+  for (const e of line) {
+    if (R.floor(e.onset) >= bars) continue;
+    if (part === "snare" ? e.drum !== "snare" : e.drum !== "hatClosed" && e.drum !== "hatOpen") continue;
+    const key = ratKey(e.onset);
+    if (e.gain > (hits.get(key)?.gain ?? SILENT_GAIN)) hits.set(key, e);
+  }
+  const events = [...hits.values()];
+  const loop = new Set(part === "snare" ? onePass(events, bars) : []);
+  let snareGhosts = 0;
+  for (let bar = 0; bar < bars; bar++) {
+    const inBar = events.filter((e) => R.floor(e.onset) === bar);
+    const loudest = Math.max(0, ...inBar.map((e) => e.gain));
+    const fail = (detail: string, from = rat(bar)) => ({
+      ok: false,
+      detail: `Bar ${bar + 1}. ${detail}`,
+      where: locAt(from, ctx, { track: r.track }),
+    });
+    for (let beat = 0; beat < beats; beat++) {
+      if (part === "snare" && beat !== 1 && beat !== 3) continue;
+      const at = rat(bar * beats + beat, beats);
+      const hit = hits.get(ratKey(at));
+      if (!hit || hit.gain < loudest * 0.8 - 1e-9)
+        return fail(`Give beat ${beat + 1} a clear ${name} accent. Count the beats against the kick.`, at);
+    }
+    // Compare each quiet hit to this bar's backbeat. A quieter second bar
+    // with uniform strokes cannot supply the first bar's ghost notes.
+    const ghosts = velocityGhosts(inBar, {
+      meter: ctx.meter,
+      maxGain: Math.min(r.maxGain ?? 0.4, loudest * 0.5),
+      on: "16th-offbeat",
+    });
+    if (part === "snare") {
+      snareGhosts += ghosts.filter((e) => loop.has(e)).length;
+      continue;
+    }
+    if (ghosts.length < r.min)
+      return fail(
+        `I hear ${ghosts.length} quiet hi-hat hits between the eighths. Aim for at least ${r.min} on the “e”s and “a”s in this bar.`,
+      );
+  }
+  // The snare may leave space in one bar and answer in the next. Count
+  // once through its pattern so repeating a single ghost does not earn four.
+  if (part === "snare" && snareGhosts < r.min)
+    return {
+      ok: false,
+      detail: `I hear ${snareGhosts} ghost notes before the snare pattern repeats. Aim for at least ${r.min} quiet hits on the “e”s and “a”s.`,
+    };
+  return {
+    ok: true,
+    detail: `Clear ${name} accents in all ${bars} bars with quiet ghost notes between them`,
+  };
+}
+
 export function velocityGhostsRule(
   r: RuleOf<"velocity-ghosts">,
   n: Normalized,
   ctx: RubricContext,
 ): RuleEval {
   let line: NEvent[] = selectTrack(n, r.track);
+  if (r.ghostPhrase) return ghostPhrase(line, r.ghostPhrase, r, ctx);
   if (r.drum) line = line.filter((e) => e.drum === r.drum);
   else if (r.track === "@bass" && line.length) {
     line = pitched(line).filter((e) => !e.drum);

@@ -223,7 +223,7 @@ const MAKE_STARTER = code(
 const make = (...lines: string[]) => code(...lines);
 const FIVE_OVER_SIXTEEN: RubricRule = {
   id: "bell-five-sixteen",
-  label: "The bell line plays five hits spread over sixteen steps, started on any step",
+  label: "Five bell hits in every bar, spread over sixteen steps and starting on any step",
   required: true,
   skills: ["R18"],
   rule: "euclid",
@@ -242,7 +242,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L03",
-  version: 6,
+  version: 7,
   title: "Euclidean Rhythms & Rotation",
   objective:
     "I can write a rhythm from two numbers, start it from another step, and hear which numbers made it.",
@@ -633,7 +633,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-bell-section",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Bell section",
         prompt:
@@ -670,6 +670,12 @@ export default defineLesson({
           {
             name: "the starter as it is",
             response: { code: MAKE_STARTER },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one bar of five then the bell disappears",
+            response: { code: make('perc: s("cb(5,16)").mask("<1 0>")', 'kick: s("bd*4")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

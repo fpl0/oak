@@ -104,7 +104,7 @@ const TOL = {
 const earPart = (n: number): IdentifyEx => ({
   kind: "identify",
   id: `seventh-${n}`,
-  version: 2,
+  version: 3,
   role: "check",
   prompt: `Chord ${n}. Which seventh do you hear?`,
   skills: [{ skill: "E11", w: 1 }],
@@ -174,7 +174,7 @@ export default defineLesson({
       title: "A note inside the chord",
       minutes: 0.75,
       // Note names on the roll: S2 asks which inner voice moved.
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "note", band: false },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
@@ -452,7 +452,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Write your song's second verse: in `changes`, make at least one triad a major seventh (`^7`), where the music rests, and at least one a dominant seventh (`7` straight after the letter), where it leans on. C7 in bar 2 tips into F; G7 in bar 4 leans home. Then let the tune hold a 7th over a leaning chord.",
+          "In `changes`, make at least one triad a major seventh chord (`^7`) and another a dominant seventh (`7` straight after the letter). Choose where you want the music to rest and where to lean on. Try holding the 7th in the tune over your dominant chord.",
         skills: [
           { skill: "C07", w: 0.6 },
           { skill: "E11", w: 0.4 },

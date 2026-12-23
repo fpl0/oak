@@ -1,23 +1,21 @@
-// Export's length (carry f2): the offline renderer takes only a piece whose arrangement says where it ends, so a
-// loop is handed to it with each labelled track wrapped in `arrange([bars, …])` for the piece's own length. Checked
-// with the real headless Strudel: every note of those bars is the same, a multi-line track stays whole, and a piece
-// that already has an arrangement is left as it is. The Band a version played at release is built from the state
-// `album.source` returns, with only the roles the capstone left to it.
+// Release, cover and export need to agree on the whole audible phrase. Exercise
+// the real headless Strudel and the offline renderer’s source and length checks.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import * as grader from "@oak/grader";
 import { capstones } from "../../../content/capstones.ts";
 import { registries } from "../../../content/index.ts";
+import { checkSource } from "../../../packages/strudel/src/offline/bounds.ts";
 import { AC2_BALLAD, JC1_BALLAD, JC3_AABA, RC2_CLAVE } from "./e2e/w7-pieces.ts";
 import {
   exportBandOf,
   muteMapOf,
   pieceLength,
-  renderableCode,
   renderRequestOf,
+  renderSource,
   statedBars,
   versionBandOf,
 } from "./export.ts";
-import { ensureRealm } from "./test-support.ts";
+import { analysePiece, ensureRealm } from "./test-support.ts";
 
 setDefaultTimeout(60_000);
 const analyze = async (code: string, opts: grader.EvalOptions) => {
@@ -35,33 +33,66 @@ async function notes(code: string, bars: number): Promise<string[]> {
     .sort();
 }
 
-describe("renderableCode", () => {
+describe("one complete performance", () => {
+  test.each([
+    ['note("a4").gain("<.5 .3 .2 .8>")', 4],
+    ['note("a4").clip("<0.25 1>")', 2],
+    ['note("a4").lpf("<200 800>")', 2],
+    ['note("<60 60.4>")', 2],
+    ['note("a4").gain(.6)', 1],
+  ] as const)("the check and export keep a change in %s", async (pattern, bars) => {
+    const code = `setcpm(120/4)\nlead: ${pattern}`;
+    const ev = await analyze(code, { mode: "capstone", bars: 128, lint: null, meter: "4/4" });
+    if (!ev.ok) throw new Error(ev.error.message);
+    expect(ev.totalBars).toBe(bars);
+    expect(await pieceLength(code, analyze)).toBe(bars);
+    const { analysis } = await analysePiece("AC2", code);
+    expect(analysis.bars).toBe(bars);
+    expect(analysis.durationSec).toBe(2 * bars);
+  });
   test.each([
     ["JC1_BALLAD", 16],
     ["RC2_CLAVE", 8],
     ["AC2_BALLAD", 8],
   ] as const)(
-    "%s: the loop's length, every note the same, an arrangement the renderer reads",
+    "%s: the loop's length, every note the same, a length the renderer reads",
     async (name, bars) => {
       const code = { AC2_BALLAD, JC1_BALLAD, RC2_CLAVE }[name];
       expect(statedBars(code)).toBeNull();
       expect(await pieceLength(code, analyze)).toBe(bars);
-      const out = renderableCode(code, bars);
-      expect(statedBars(out)).toBe(bars);
-      expect(await notes(out, bars)).toEqual(await notes(code, bars));
+      const out = await renderSource({ code }, analyze);
+      expect(checkSource(out.code, false, true, out.loopBars)).toBe(bars);
+      expect(await notes(out.code, out.loopBars)).toEqual(await notes(code, bars));
     },
   );
-  test("a track written over several lines is wrapped whole", async () => {
+  test("the player’s multiline expression, semicolon and trailing comment survive rendering", async () => {
     const code =
-      'setcpm(90/4)\n\nchords: chord("<C F>")\n  .voicing()\n  .s("piano")\nbass: note("<c2 f2>").s("ebass")';
-    const out = renderableCode(code, 2);
-    expect(out).toContain('chords: arrange([2, chord("<C F>")\n  .voicing()\n  .s("piano")])');
-    expect(await notes(out, 2)).toEqual(await notes(code, 2));
+      'setcpm(90/4)\n\nchords: chord("<C F>")\n  .voicing()\n  .s("piano");\nbass: note("<c2 f2>").s("ebass") // hold the pulse';
+    const out = await renderSource({ code }, analyze);
+    expect(out.code).toBe(code);
+    expect(checkSource(out.code, false, true, out.loopBars)).toBe(2);
+    expect(await notes(out.code, out.loopBars)).toEqual(await notes(code, 2));
   });
   test("a piece with its own arrangement is left as it is", async () => {
     expect(statedBars(JC3_AABA)).toBe(32);
-    expect(renderableCode(JC3_AABA, 8)).toBe(JC3_AABA);
+    const out = await renderSource({ code: JC3_AABA, loopBars: 8 }, analyze);
+    expect(out.code).toBe(JC3_AABA);
+    expect(checkSource(out.code, false, true, out.loopBars)).toBe(32);
     expect(await pieceLength(JC3_AABA, analyze)).toBe(32);
+  });
+  test("separate section boundaries can share a playback length", async () => {
+    const code = 'lead: arrange([2,note("a4")], [2,note("a4")])\nbass: arrange([4,note("c3")])';
+    expect(statedBars(code)).toBe(4);
+    expect(await pieceLength(code, analyze)).toBe(4);
+    expect(checkSource(code)).toBe(4);
+  });
+  test("an explicit span keeps repeated bars and never covers up a broken arrangement", async () => {
+    const score = await renderSource({ code: 's("bd*4")', loopBars: 8 }, analyze);
+    expect(checkSource(score.code, false, true, score.loopBars)).toBe(8);
+    const broken = 'lead: arrange([2,note("a4 b4")]).slow(2)';
+    const out = await renderSource({ code: broken }, analyze);
+    expect(statedBars(broken)).toBeNull();
+    expect(() => checkSource(out.code, false, true, out.loopBars)).toThrow(/after arrange/);
   });
 });
 

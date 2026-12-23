@@ -27,7 +27,7 @@ The fault from the predict step, now yours to fix.
 
 <Editor exercise="put-the-tune-on-top" />
 
-<OnPass>The tune leads and the chords sit under it, still there. A few dB is enough. Far less and the parts fight; far more and the chords drop out of hearing. `.postgain()` sets a part's level after its effects, the same way. <CodeRef fn="postgain" /></OnPass>
+<OnPass>The chord notes have lower gain now. Listen quietly. Can you hum the tune and still pick out a piano note? Try bringing the piano up until it distracts you, then back it off a little. `.postgain()` sets a part’s level after its effects. <CodeRef fn="postgain" /></OnPass>
 </Step>
 
 <Step id="S5">
@@ -55,11 +55,13 @@ Level is one way to put a part in front. Change is another: the ear follows what
 </Step>
 
 <Step id="S7">
-First listen in the centre. Can you follow the tune when the strings come in? Oak checks the gain of each note, including velocity and postgain. The sound and register of each instrument also affect how loud it seems. Trust your ears for the final balance.
+Start in the centre. Hum the moving tune, pick two notes out of a piano chord, then follow a long string note through the next beat. Can you still hear all three at low volume?
+
+**Add the gaps.** If the piano sits 6 dB below the tune and the strings 9 dB below the piano, the strings are 15 dB down overall. Aim for 12–18 dB overall to leave room for accents. Oak drops notes more than about 24 dB below your loudest note, even if that peak is in the bass. It counts velocity and postgain too.
 
 <Make exercise="mix-it" />
 
-Try putting the pad on `.orbit(2)` and using `.duckorbit(2)` on the tune. Does the dip make the tune clearer? <CodeRef fn="duckorbit" />
+Try `.pan()` on the strings, then check in the centre again. Did the tune stay clear? Try putting the pad on `.orbit(2)` and using `.duckorbit(2)` on the tune. Does the dip help? <CodeRef fn="duckorbit" />
 
 <CanDo id="cd.code.mix" />
 

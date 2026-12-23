@@ -18,6 +18,7 @@ import { CaptureButton, CaptureHost } from "../../capture/CaptureButton.tsx";
 import { FeltOffButton } from "../../feedback/FeltOffButton.tsx";
 import { FeltOffDialog } from "../../feedback/FeltOffDialog.tsx";
 import { useContent } from "../../lib/content.ts";
+import { leaveCourse } from "../../lib/leave-course.ts";
 import { NAV_ITEMS, type NavId, noteReturnTarget, returnTarget } from "../../lib/nav.ts";
 import { useCourseProgress, useDue } from "../../lib/queries.ts";
 import { usePreferenceSync } from "../../lib/settings.ts";
@@ -254,7 +255,7 @@ function FocusBar() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  usePreferenceSync();
+  usePreferenceSync(leaveCourse);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const href = useRouterState({ select: (s) => s.location.href });
   const notFound = useRouterState({

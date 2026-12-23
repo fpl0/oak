@@ -3,6 +3,7 @@ import { labelledLines, roleOfLabel, scrapCode } from "@oak/content-kit";
 import { fromJson, int, toJsonOrNull } from "../db/index.ts";
 import { type ScrapRow, ScrapsRepo } from "../db/repos/scraps.ts";
 import { badRequest, conflict, notFound } from "../errors.ts";
+import { idempotent } from "../idempotency.ts";
 import { LearnerTime, newId, type ServiceContext } from "./context.ts";
 
 const SKETCH_REF = /^(sk_[A-Za-z0-9]+)@([1-9]\d*)$/;
@@ -82,7 +83,11 @@ export class ScrapsService {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
   }
 
-  create(body: ScrapCreate): Scrap {
+  create({ idempotencyKey, ...body }: ScrapCreate): Promise<Scrap> {
+    return idempotent(this.ctx, "scraps.create", idempotencyKey, body, () => this.#insert(body));
+  }
+
+  #insert(body: ScrapCreate): Scrap {
     let reviewBeforeRun = false;
     if (body.sourceKind === "sketch") {
       const ref = SKETCH_REF.exec(body.sourceRef ?? "");

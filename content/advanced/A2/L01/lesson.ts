@@ -81,7 +81,7 @@ const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" }
 
 export default defineLesson({
   id: "A2.L01",
-  version: 7,
+  version: 8,
   title: "Roles & Registers",
   objective: "I can give each part its own height, so the low end stays clear, and see it on the spectrum.",
   key: { tonic: "A", mode: "minor" },

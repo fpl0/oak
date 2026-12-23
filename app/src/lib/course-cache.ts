@@ -15,17 +15,19 @@ const WRITTEN_LINE_PREFIX = "oak.listening.write.";
 const PATTERN_DRAFT_PREFIX = "oak.transcribe.draft.";
 const READINGS_PREFIX = "oak.transcribe.readings.";
 
-function clearPrefixed(storage: Storage | null | undefined, prefix: string): void {
-  if (!storage) return;
+type StorageHost = Pick<Window, "localStorage" | "sessionStorage">;
+
+function clearMatching(host: StorageHost, area: keyof StorageHost, matches: (key: string) => boolean) {
   try {
+    const store = host[area];
     const keys: string[] = [];
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (k?.startsWith(prefix)) keys.push(k);
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key !== null && matches(key)) keys.push(key);
     }
-    for (const k of keys) storage.removeItem(k);
+    for (const key of keys) store.removeItem(key);
   } catch {
-    // Storage unavailable.
+    // When one store is blocked the other may still be available.
   }
 }
 
@@ -39,6 +41,8 @@ const ALBUM_TITLE_KEY = "oak.album.title.v1";
 export function isCourseCacheKey(key: string, keepMusic = false): boolean {
   if (
     key === LOCAL_KEY ||
+    key === "oak.voice.recheck" ||
+    key === "oak.outside.dismissedAt" ||
     key === ACTIVE_KEY ||
     key === ENDED_KEY ||
     key === "oak.studio.tools" ||
@@ -61,6 +65,8 @@ export function isCourseCacheKey(key: string, keepMusic = false): boolean {
     key.startsWith("oak.studio.draft.") ||
     key.startsWith("oak.studio.length.") ||
     key === FOLLOW_KEY ||
+    key === "oak.capture.last" ||
+    key === "oak.drills.dictation-mode" ||
     key.startsWith(READINGS_PREFIX) ||
     key.startsWith("oak.capstone.listen.") ||
     key.startsWith("oak.transcribe.swing.") ||
@@ -74,35 +80,30 @@ export function isCourseCacheKey(key: string, keepMusic = false): boolean {
 /** An older draft or a half-finished onboarding run must not take precedence over a fresh server. */
 export function forgetCourseCache(
   keepMusic = false,
-  host?: Pick<Window, "localStorage" | "sessionStorage">,
+  host: StorageHost = globalThis,
+  scope: "all" | "tab" = "all",
 ): void {
-  if (host) forgetReviewCache(host);
-  else if (typeof window !== "undefined") forgetReviewCache(window);
-  if (!host) {
-    const ss = typeof sessionStorage === "undefined" ? null : sessionStorage;
-    clearPrefixed(ss, MAKE_PAIR_PREFIX);
-    clearPrefixed(ss, WRITTEN_LINE_PREFIX);
-    clearPrefixed(ss, PATTERN_DRAFT_PREFIX);
-    if (!keepMusic) {
-      clearPrefixed(ss, "oak.cover.v1:");
-      const ls = typeof localStorage === "undefined" ? null : localStorage;
-      clearPrefixed(ls, READINGS_PREFIX);
-    }
-  }
-  const ls = host?.localStorage ?? (typeof localStorage === "undefined" ? null : localStorage);
-  if (!ls) return;
-  try {
-    const keys: string[] = [];
-    for (let i = 0; i < ls.length; i++) {
-      const k = ls.key(i);
-      if (k !== null) keys.push(k);
-    }
-    for (const key of keys) {
-      if (isCourseCacheKey(key, keepMusic)) ls.removeItem(key);
-    }
-  } catch {
-    // When storage is unavailable, the server remains the source of truth.
-  }
+  forgetReviewCache(host, scope);
+  clearMatching(
+    host,
+    "sessionStorage",
+    (key) =>
+      key === "oak.capstone-resume.v1" ||
+      key.startsWith("oak.nudge.") ||
+      key.startsWith(MAKE_PAIR_PREFIX) ||
+      key.startsWith(WRITTEN_LINE_PREFIX) ||
+      (!keepMusic &&
+        (key.startsWith(PATTERN_DRAFT_PREFIX) ||
+          key.startsWith("oak.cover.v1:") ||
+          key.startsWith("oak.studio.draft.") ||
+          key === "oak.listening.mode" ||
+          key === "oak.capture.pending")),
+  );
+  // A delayed message in a sibling tab must leave fresh shared data alone.
+  if (scope === "tab") return;
+  // A successful restart changes the profile's start date. Adopt that new
+  // date on the next bootstrap instead of treating it as a different learner.
+  clearMatching(host, "localStorage", (key) => key === PROFILE_EPOCH_KEY || isCourseCacheKey(key, keepMusic));
 }
 
 /**
@@ -110,14 +111,10 @@ export function forgetCourseCache(
  * When a previously recorded fingerprint changes (dev re-seed, DB reset, backup import in another tab),
  * clears stale browser course caches before returning `true`.
  */
-export function syncProfileEpoch(
-  epoch: string | null | undefined,
-  host?: Pick<Window, "localStorage" | "sessionStorage">,
-): boolean {
+export function syncProfileEpoch(epoch: string | null | undefined, host: StorageHost = globalThis): boolean {
   if (!epoch) return false;
-  const ls = host?.localStorage ?? (typeof localStorage === "undefined" ? null : localStorage);
-  if (!ls) return false;
   try {
+    const ls = host.localStorage;
     const prev = ls.getItem(PROFILE_EPOCH_KEY);
     if (prev === epoch) return false;
     if (prev !== null) forgetCourseCache(false, host);

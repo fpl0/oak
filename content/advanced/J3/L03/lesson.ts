@@ -97,7 +97,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L03",
-  version: 5,
+  version: 7,
   title: "Comping Rhythms",
   objective: "I can comp a ii–V–I with the Charleston rhythm and with pushes into the next bar.",
   key: { tonic: "Bb", mode: "major" },
@@ -529,11 +529,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-comping",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Comping in B♭",
         prompt:
-          "Give the held Rhodes chords a rhythm that talks with the ride, in the four bars in B♭ of your song, each time through: the Charleston, pushes into the next bar, or hits that change from bar to bar with `< >`. Done when at least three chords start off the beat, with no chord on the beat after them.",
+          "Give the four bars of chords in B♭ a rhythm that answers the ride. Try the Charleston, pushes or changing hits with `< >`. Swing at least three chord attacks off the beat. Sound two or more different chord tones together each time and leave the following beat open.",
         skills: [
           { skill: "H06", w: 0.6 },
           { skill: "R10", w: 0.4 },
@@ -551,7 +551,7 @@ export default defineLesson({
             skills: ["R10"],
             rule: "custom",
             fn: "swung-offbeats",
-            params: { track: "chords", min: 3, minSyncopation: 3 },
+            params: { track: "chords", min: 3, minSyncopation: 3, minPitchClasses: 2 },
           },
           {
             id: "tune-on-top",
@@ -585,6 +585,37 @@ export default defineLesson({
           },
           { name: "minimal: the Charleston", response: { code: make(comp(CHARLESTON)) }, expect: "pass" },
           { name: "minimal: the push", response: { code: make(comp(PUSH)) }, expect: "pass" },
+          {
+            name: "guide tones on guitar, written as pairs",
+            response: {
+              code: make(
+                `chords: note("<[eb3,bb3] [eb3,a3] [d3,a3] [d3,a3]>")${CHARLESTON}${SWING}.s("jazzgtr")`,
+              ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "Charleston on one piano key at a time",
+            response: { code: make(`chords: note("<c4 f4 bb3 d4>")${CHARLESTON}${SWING}.s("rhodes")`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "Charleston on a kick",
+            response: { code: make(`chords: s("bd")${CHARLESTON}${SWING}`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "octave doubles leave out the rest of the chord",
+            response: {
+              code: make(
+                `chords: note("<[c3,c4] [f3,f4] [bb2,bb3] [d3,d4]>")${CHARLESTON}${SWING}.s("piano")`,
+              ),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "a push on the and of 4, held over the bar line",
             response: { code: make(comp('.struct("~ ~ ~ ~ ~ ~ ~ x")', "jazzgtr")) },

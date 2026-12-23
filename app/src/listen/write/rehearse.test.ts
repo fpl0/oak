@@ -8,7 +8,7 @@ import { puzzles } from "../rebuild/puzzles.ts";
 import { previousJ4 } from "./advanced.ts";
 import { freshLine, readLine, saveLine, takeLine, withSupports } from "./draft.ts";
 import { landmarks } from "./landmarks.ts";
-import { writingSong } from "./phrase.ts";
+import { barSong, rehearseBar, writingSong } from "./phrase.ts";
 import { writingStudies } from "./pieces.ts";
 import { bandPractice, barStages, listeningSupports, singleVoice, withBand } from "./rehearse.ts";
 
@@ -34,6 +34,25 @@ const beat = (e: NEvent) => (time(e) % 1).toFixed(6);
 const inBar = (events: NEvent[], index: number) => events.filter((e) => Math.floor(time(e)) === index);
 const music = (events: NEvent[]) =>
   events.map((e) => [e.track, beat(e), e.dur, e.midi, e.s, e.bank, e.gain, e.controls]);
+
+test("a learner's commented phrase keeps the second bar when isolated, echoed or played against the band", async () => {
+  const p = puzzles.get("U02"),
+    s = writingStudies.get("U02");
+  if (!p || !s) throw Error("Missing U02");
+  const clean = 'mel: note("<[d4 ~] [b4 ~]>").s("vibes")';
+  for (const draft of [`${clean}; // second bar rises`, `// my answer\n${clean} /* listen */;`]) {
+    const solo = await listen(barSong(p, s, draft, 1));
+    expect(solo.map((e) => e.midi)).toEqual([71]);
+    const both = await listen(rehearseBar(p, s, clean, 1, false, draft));
+    expect(both.map((e) => e.midi)).toEqual([71, 71]);
+    const mix = await listen(withBand(p, s, clean, draft, 1, false));
+    expect(
+      inBar(mix, 2)
+        .filter((e) => e.track === "mel")
+        .map((e) => e.midi),
+    ).toEqual([71]);
+  }
+});
 
 test("one bar of count keeps every band and every writing part, including parts already called perc", async () => {
   let total = 0;

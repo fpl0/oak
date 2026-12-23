@@ -78,7 +78,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U12.L05",
-  version: 8,
+  version: 9,
   title: "Sevenths in Minor & Guide-Tone Preview",
   objective:
     "I can number the seventh chords of a minor key and follow the 3rds and 7ths as a thread through a chain of sevenths.",
@@ -96,7 +96,7 @@ export default defineLesson({
       kind: "listen",
       title: "Falling fifths",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, guideTonesOnRequest: true },
+      ui: { panels: ROLL, rollLabels: "degree", band: false, guideTonesOnRequest: true },
       example: { id: "hook", code: HOOK, bars: 8 },
       exercise: {
         kind: "listen",

@@ -135,6 +135,14 @@ describe("polyrhythm (feature polyrhythm.together, w7plan A6)", () => {
   test("parts that take turns bar by bar never meet (the pre-flight's counterexample)", async () => {
     await fails(r, 'a: s("<rim*3 ~>")\nb: s("<~ bd*2>")', /never in the same bars/, { bars: 4, key: null });
   });
+  test("R2.L04 counts the requested sounds on both pulses in the same bars", async () => {
+    const drums = { ...r, aDrums: ["perc", "rim"], bDrums: ["kick"] };
+    const options = { bars: 4, key: null };
+    await passes(drums, ['a: s("<rim*3 [rim rim rim]>")\nb: s("bd*2")'], options);
+    await fails(drums, 'a: s("bd*3")\nb: s("bd*2")', /cowbell/, options);
+    await fails(drums, 'a: s("rim*3")\nb: note("c3*2")', /kick drum/, options);
+    await fails(drums, 'a: s("<rim*3 bd*3>")\nb: s("<rim*2 bd*2>")', /never in the same bars/, options);
+  });
   test("the right pulses, unevenly spaced, or 2 against 2, fail", async () => {
     await fails(r, 'a: s("[rim rim ~ rim]")\nb: s("bd*2")', /does not play 3 evenly spaced attacks/, {
       bars: 2,
@@ -166,6 +174,7 @@ describe("euclid, register-separation, no-muddy-low (PLANNED since Wave 0)", () 
       bars: 2,
       key: null,
     });
+    await fails(r, 'perc: s("rim(3,8)").mask("<1 0>")', /bar 2: 0 hits/, { bars: 2, key: null });
     // The right function, rotated, when the brief asks for E(3,8) from its first hit.
     await fails(r, 'perc: s("rim(3,8,2)")', /turned to start elsewhere/, { bars: 2, key: null });
     await fails(r, 'perc: s("rim(4,8)")', /not spread as evenly/, { bars: 2, key: null });

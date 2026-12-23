@@ -4,7 +4,14 @@ import { lintStrict } from "@oak/grader";
 import { bandById } from "../../../content/bands/index.ts";
 import u10l09 from "../../../content/core/U10/L09/lesson.ts";
 import { songBandOf } from "../song/model.ts";
-import { bandMutesOf, bandSetupOf, checkpointMakeBand, savedMakeBand, songBandSetupOf } from "./band.ts";
+import {
+  bandMutesOf,
+  bandSetupOf,
+  checkpointMakeBand,
+  makeMinimumBars,
+  savedMakeBand,
+  songBandSetupOf,
+} from "./band.ts";
 import { songMakeOf } from "./song-make.ts";
 
 const C = { tonic: "C", mode: "major" } as const;
@@ -53,6 +60,16 @@ describe("the Band a lesson plays (contracts §5.10 stages)", () => {
 });
 
 describe("the Band a Make's sketch keeps", () => {
+  test("a short learner loop keeps one complete pass through the audible backing within the brief", () => {
+    const waltz = { bandId: "band.waltz-vamp", mutes: ["drums"] } as const;
+    expect(makeMinimumBars([1, 4], waltz)).toBe(2);
+    expect(makeMinimumBars([1, 4], { ...waltz, mutes: ["drums", "bass", "chords"] })).toBe(1);
+    expect(makeMinimumBars([1, 4], null)).toBe(1);
+    expect(makeMinimumBars([1, 4], { ...waltz, song: {} })).toBe(1);
+    expect(makeMinimumBars([4, 8], { bandId: "band.two-five-one" })).toBe(4);
+    expect(makeMinimumBars([4, 8], { bandId: "band.blues-12bar" })).toBe(8);
+  });
+
   test("a U13 song keeps its own style and ordered takes even with no standalone Band", () => {
     const make = songMakeOf("U13.L01");
     if (!make) throw new Error("Missing take step");

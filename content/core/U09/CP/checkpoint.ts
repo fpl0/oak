@@ -201,7 +201,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U08", "U09"],
   gated: ["B01", "B02", "B03", "B04", "F02", "F03", "F05", "F06"],
   levelSetting: [],
-  version: 3,
+  version: 4,
   authored: [
     {
       kind: "code-modify",
@@ -403,11 +403,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-verse-chorus",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "Verse and chorus",
     prompt:
-      "The chorus copies the verse's groove. Change `drumsChorus` or `bassChorus` so the chorus differs from the verse in energy, number of notes, or how high or low it sits. Keep the sections four bars each, arranged verse, chorus, verse, chorus; the band's keys follow them. For more, put the bass on the kick.",
+      "Change `drumsChorus` or `bassChorus` to contrast with the verse in energy, note count or register. Let drums and bass each sound in at least two bars of the first verse and first chorus. Keep the four-bar sections in order so the band’s keys fit. Try leaving a gap before a return.",
     skills: [{ skill: "F05", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
@@ -418,10 +418,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     rubric: [
       {
         id: "lift",
-        label: "The chorus differs from the verse in energy, number of notes, or how high or low it sits",
+        label:
+          "Bass and drums each play in two or more bars of both sections. Energy, note count or register changes.",
         required: true,
         skills: ["F05"],
         rule: "contrast",
+        requireRhythmSection: true,
         a: { section: "chorus" },
         b: { section: "verse" },
         axes: ["energy", "density", "register"],
@@ -476,6 +478,35 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       {
         name: "the chorus only changes its snare sound",
         response: { code: make(VERSE_GROOVE, "bd ~ cp ~, hh*8", VERSE_ROOTS, CHORUS_ROOTS) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a break leaves two bars of drums and bass in the chorus",
+        response: {
+          code: make(VERSE_GROOVE, "<[bd sd] [bd sd] ~ ~>", VERSE_ROOTS, 'n("<3 4 ~ ~>").scale("C2:major")'),
+        },
+        expect: "pass",
+      },
+      {
+        name: "playing only the opening bar gives no chorus to compare",
+        response: {
+          code: make(VERSE_GROOVE, "bd ~ sd ~, hh*16", VERSE_ROOTS, CHORUS_ROOTS).replace(
+            /^(drums|bass):.+$/gm,
+            '$&.mask("<1 0!15>")',
+          ),
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "drums with a second kick under the bass label",
+        response: {
+          code: make(VERSE_GROOVE, "bd ~ sd ~, hh*16", VERSE_ROOTS, CHORUS_ROOTS).replace(
+            /^bass:.+$/m,
+            'bass: s("bd*4")',
+          ),
+        },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },

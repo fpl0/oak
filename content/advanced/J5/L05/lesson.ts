@@ -102,7 +102,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L05",
-  version: 6,
+  version: 7,
   title: "Coltrane Changes",
   objective: "I can take a ii–V–I through three keys a major 3rd apart and play a line through them.",
   key: C,

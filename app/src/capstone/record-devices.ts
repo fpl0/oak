@@ -32,7 +32,7 @@ export async function devicesOfCode(
   });
   if (!ev.ok) return null;
   const full = normalize(ev, { meter: o.meter });
-  const bars = pieceBars(code, full.all);
+  const bars = pieceBars(code, full.all, ev.bars);
   const n = truncate(full, bars);
   const key = o.key ?? (hasPitches(n) ? (keyEstimate(n.all)[0]?.key ?? null) : null);
   const analysis = pieceAnalysis(n, { code, meter: o.meter, key, bars });

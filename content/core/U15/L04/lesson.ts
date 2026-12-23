@@ -98,7 +98,7 @@ const earHints = (): HintLadder => [
 const earPart = (id: string, prompt: string, form: string, right: string): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   key: C_MAJOR,
   prompt,

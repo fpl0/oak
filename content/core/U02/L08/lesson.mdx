@@ -1,11 +1,11 @@
 {/* U02.L08 Playing from the Page: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-You can read single notes off the staff. Now a whole tune: Beethoven wrote this one in 1824 for the last movement of his Ninth Symphony. Here are its first four bars, in a plain rhythm, on the staff and the roll at once.
+Here are the first two phrases of Beethoven’s Ode to Joy from his Ninth Symphony. We’ve put the tune in C and evened out the rhythm. Follow each line to its last long note.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>Bar 4 stops on `d4`, and the tune sounds unfinished, as if it needs one more note. Beethoven's next four bars end on `c4` instead, and that ending sounds finished.</OnPass>
+<OnPass>The first three bars return exactly. Then `e4 d4 d4` becomes `d4 c4 c4`. Try humming the two endings one after the other, or imagine them. Which one would you stop on?</OnPass>
 </Step>
 
 <Step id="S2">
@@ -39,11 +39,11 @@ In the traditional tune When the Saints Go Marching In, “oh when the” leads 
 <Step id="S5">
 The page says how long a note lasts on paper. How long it rings is your choice. <CodeRef fn="clip" />
 
-<OnPass>`.clip(.5)` cuts each note to half its length, so the tune sounds detached and bouncy; `.clip(1)` joins the notes into a smooth line. Same notes, same staff, a different character.</OnPass>
+<OnPass>`.clip(.5)` gives each note half its written time before release. At `.clip(1)` it gets the entire time. Listen for the gaps between notes and the piano still ringing across them.</OnPass>
 </Step>
 
 <Step id="S6">
-At the start of this unit every sound you wrote was a drum. Now you can read a tune off the page and decide how it sounds. Your tune ends your song: it plays the eight bars of the ending, where the drums drop to half-time, and then the band lands on one last chord. In Oak's version the riff from the opening comes back there, in a bigger room. A doubling line from Tones & Timbres, or a copy moved with `.transpose()`, is welcome too.
+Choose an opening from one of the two tunes and try an ending of your own. Bring back the call you imagined in Sing It Back, if it fits. Compare the last notes with and without the room. Can you still hear where the tune ends?
 
 <Make exercise="your-arrangement" />
 

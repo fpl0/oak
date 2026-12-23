@@ -78,7 +78,7 @@ const AUTHENTIC_OR_HALF = CADENCE_OPTIONS.filter((o) => ["PAC", "IAC", "HC"].inc
 
 export default defineLesson({
   id: "U06.L04",
-  version: 9,
+  version: 10,
   title: "Endings",
   objective:
     "I can hear whether a phrase ends closed, V to I, or open on V, and write an eight-bar phrase that waits halfway and comes home at the end.",

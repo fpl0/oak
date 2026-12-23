@@ -82,7 +82,7 @@ const keyOptions = (ids: string[]) =>
 
 export default defineLesson({
   id: "U10.L02",
-  version: 8,
+  version: 9,
   title: "Relative & Parallel",
   objective:
     "I can find a major key's relative minor (the same notes, home on degree 6) and its parallel minor (the same home, 3, 6 and 7 lowered).",

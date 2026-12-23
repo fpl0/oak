@@ -17,8 +17,8 @@
 // No Band (contracts §6.6 for R2.L05): the line that keeps the bar and the line that drifts are both the learner's.
 //
 // The corrections-pass standard (AUTHORING §20.2):
-// - every required rule checks what is HEARD: the kick's onsets across three bars (`onsets` with `perBar: false`,
-//   `contains` and `excludes`); the Make's `polymeter-cycle` reads the cycle the kick really plays (its period on
+// - every required rule checks what is HEARD: the kick's exact onsets across four bars,
+//   and the Make's `polymeter-cycle` reads the cycle the kick really plays (its period on
 //   the bar grid) and the snare keeping the bar; a silent line or one 30 dB under the rest is dropped;
 // - each graded step pins a WRONG answer that uses the right function: `{bd ~ ~ ~}%4` (a four-step cycle at four a
 //   bar is the bar), `{bd ~ ~}%3`, `{bd ~ ~}` without `%`, the drift at `.gain(0)`; in the Make also a five-step
@@ -89,6 +89,7 @@ const KICK_DRIFTS: RubricRule = {
   skills: ["R17"],
   rule: "onsets",
   track: "kick",
+  drum: "kick",
   equals: DRIFT_ONSETS,
   perBar: false,
 };
@@ -115,10 +116,8 @@ const KICK_CYCLE: RubricRule = {
   skills: ["R17"],
   rule: "custom",
   fn: "polymeter-cycle",
-  // `alsoUses`: the drift heard and written with `{ }%n`, the lesson's one new tool. A kick written bar by bar as a
-  // two-bar figure (`<bd ~>`) comes round every two bars without ever crossing the bar line, and the rule alone
-  // passes it (apiNotes of build:author:R2c); the tool keeps it out.
-  params: { a: "kick", b: "snare", alsoUses: ["tb.mini.polymeter"] },
+  // The kick must audibly drift across the bar. `alsoUses` asks for the new tool, `{ }%n`, too.
+  params: { a: "kick", b: "snare", kickAndSnare: true, alsoUses: ["tb.mini.polymeter"] },
 };
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -126,7 +125,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L05",
-  version: 6,
+  version: 7,
   title: "Polymeter & Implied Metric Modulation",
   objective:
     "I can write a part whose cycle is not a bar long, so it drifts and meets the bar again, and hear a beat seem to change speed while the bar stays the same.",
@@ -275,7 +274,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "let-the-kick-drift",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Rewrite the kick's string so it drifts with the bass: a cycle of three steps in curly brackets, played at four steps a bar, like the bass's. Keep the other lines. Done when the kick comes every three beats and meets beat 1 again after three bars.",
@@ -289,8 +288,7 @@ export default defineLesson({
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
-          "rubric.unmet":
-            "{label}: not yet. Listen to the target for three bars and count the beats from one kick to the next.",
+          "rubric.unmet": "Count between kicks until you meet the downbeat again. {detail}",
         },
         hints: ladder(
           "Count the beats between two kicks in the target.",
@@ -299,6 +297,12 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: S4_SOLUTION }, expect: "pass" },
+          {
+            name: "a drifting snare instead of a kick",
+            response: { code: s4(kick("{sd ~ ~}%4")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "the kick in brackets: {[bd] ~ ~}%4",
             response: { code: s4(kick("{[bd] ~ ~}%4")) },
@@ -407,11 +411,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-drift",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Drift",
         prompt:
-          "Rewrite the kick's string as a cycle in curly brackets of three or five steps at four a bar (`%4`), so it crosses the bar line and meets beat 1 again a few bars later. Keep the snare and hi-hat as they are: they keep the bar. Your loop then plays the bridge and the ending of your song.",
+          "Write a kick cycle in curly brackets that crosses the bar line and meets beat 1 again a few bars later. Try three or five steps at four a bar (`%4`). Let the snare keep the bar. Your loop then plays the bridge and the ending of your song.",
         skills: [{ skill: "R17", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -450,6 +454,12 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           { name: "minimal: three steps at four", response: { code: make(kick(DRIFT)) }, expect: "pass" },
+          {
+            name: "a second snare plays the cycle while the kick sits out",
+            response: { code: make(kick("{sd ~ ~}%4")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           { name: "five steps at four", response: { code: make(kick("{bd ~ ~ ~ ~}%4")) }, expect: "pass" },
           {
             name: "six eighths at eight a bar",

@@ -42,10 +42,12 @@ export function capstoneSource(
   versionId: string,
   result: GradeResult,
   prior: readonly PriorMark[],
+  pairId: string | null = versionId,
 ): RuleSource {
   // Old rows used only the version ID. They stay counted exactly once.
-  if (prior.some((e) => e.sourceId === versionId || e.sourceId.startsWith(`${versionId}/`)))
-    return () => null;
+  const counted = (id: string) => prior.some((e) => e.sourceId === id || e.sourceId.startsWith(`${id}/`));
+  const checked = counted(versionId);
+  const pairChecked = !pairId || counted(pairId);
   const sessions = def.sessionDefs;
   const next = sessions.findIndex((s) => !completed.includes(s.id));
   const requested = sessions.findIndex((s) => s.id === sessionItem);
@@ -76,6 +78,8 @@ export function capstoneSource(
     best.set(key, Math.max(best.get(key) ?? 0, mark.score));
   }
   return (rule, row, skill, score) => {
+    const comparison = def.id === "AC1" && rule.id === "differ";
+    if (comparison ? pairChecked : checked) return null;
     if (focus?.length && !focus.includes(rule.id)) return null;
     if (NEEDS[def.id]?.[rule.id]?.some((id) => !met.has(id))) return null;
     if (def.id === "AC1" && !arranged) return null;
@@ -98,7 +102,7 @@ export function capstoneSource(
       !(previous < MASTERY.dayScore && score >= MASTERY.dayScore)
     )
       return null;
-    return `${versionId}/${stageId}/${rule.id}`;
+    return `${comparison ? pairId : versionId}/${stageId}/${rule.id}`;
   };
 }
 

@@ -82,7 +82,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U11.L08",
-  version: 9,
+  version: 10,
   title: "Riffs & Response",
   objective: "I can write a blues riff that comes back in every line and answer it on another part.",
   key: { tonic: "C", mode: "blues" },

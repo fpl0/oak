@@ -85,7 +85,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L05",
-  version: 8,
+  version: 9,
   title: "Phrygian Edge",
   objective: "I can turn minor into Phrygian by lowering its 2nd, and give a riff its edge over i and ♭II.",
   key: { tonic: "E", mode: "minor" },

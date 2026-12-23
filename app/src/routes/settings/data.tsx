@@ -6,8 +6,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { AudioWaveform, Disc3, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "../../lib/api.ts";
-import { forgetCourseCache } from "../../lib/course-cache.ts";
 import { formatBytes, formatDate } from "../../lib/format.ts";
+import { leaveCourse } from "../../lib/leave-course.ts";
 import { usePageTitle } from "../../lib/nav.ts";
 import {
   downloadBackup,
@@ -19,10 +19,8 @@ import {
   useTranscriptionDelete,
   useTranscriptions,
 } from "../../lib/queries.ts";
-import { useUpdateSetting } from "../../lib/settings.ts";
-import { INITIAL_SESSION, useSession } from "../../session/store.ts";
+import { announceCourseChange, type CourseChange, useUpdateSetting } from "../../lib/settings.ts";
 import { clearReadings } from "../../transcribe/readings.ts";
-import { clearTurns } from "../../tutor/turns.ts";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { Chip } from "../../ui/kit/basics.tsx";
 import { Dialog } from "../../ui/kit/Dialog.tsx";
@@ -105,18 +103,21 @@ function DataSettings() {
   const album = useAlbumRecordings();
   const albumTotal = albumAudioTotal(album.rows, info.data?.albumAudioBytes);
 
+  function onCourseReplaced(kind: CourseChange) {
+    announceCourseChange(kind);
+    leaveCourse();
+    qc.removeQueries({ queryKey: ["settings"] });
+  }
+
   const onImport = async (file: File) => {
     try {
       const r = await imp.mutateAsync({
+        onCourseReplaced,
         target: "*",
         question: `Replace everything in Oak with the backup “${file.name}”? A safety copy of the current state is made first.`,
         input: { body: file, contentType: "application/zip" },
       });
       if (r) {
-        forgetCourseCache();
-        useSession.setState(INITIAL_SESSION);
-        clearTurns();
-        qc.removeQueries({ queryKey: ["settings"] });
         toast.success(
           "Backup restored",
           `${r.rows} rows and ${r.audioFiles} audio files. Safety copy: ${r.safetyCopy}` +
@@ -217,15 +218,13 @@ function DataSettings() {
               onClick={async () => {
                 try {
                   const r = await (course ? restart : reset).mutateAsync({
+                    onCourseReplaced,
                     target: "*",
                     question: course
                       ? "Restart at Welcome and keep your music?"
                       : "Erase all progress and recordings in Oak?",
                   });
-                  if (r) {
-                    forgetCourseCache(course);
-                    window.location.replace("/");
-                  }
+                  if (r) window.location.replace("/");
                 } catch (e) {
                   toast.error("Nothing was reset", e instanceof Error ? e.message : undefined);
                 }

@@ -119,7 +119,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L03",
-  version: 8,
+  version: 9,
   title: "Extensions",
   objective: "I can add 9ths, 11ths and 13ths to a chord and know which held notes clash.",
   key: { tonic: "Eb", mode: "major" },

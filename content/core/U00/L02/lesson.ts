@@ -34,7 +34,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U00.L02",
-  version: 7,
+  version: 9,
   title: "Find the Home Note",
   objective: "I can hear a note in my head while the piano rests and bring my tune back to that note.",
   key: { tonic: "C", mode: "major" },
@@ -219,12 +219,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "sketch-002",
-        version: 2,
+        version: 3,
         // The default title of the saved sketch, as the step heading promises (the lesson title otherwise).
         title: "Sketch 002",
         role: "practice",
         prompt:
-          "Change the highlighted number in the `mel` line so the tune's last note is the home note you just heard. The band already ends on its home chord. Save the loop when it ends on home.",
+          "Change the highlighted number in the `mel` line so the tune's last note is C, the home note. The band already ends on its home chord. Save the loop when it ends on home.",
         skills: [
           { skill: "V01", w: 0.5 },
           { skill: "D01", w: 0.5 },
@@ -241,12 +241,21 @@ export default defineLesson({
             rule: "ends-on-degree",
             degrees: ["1"],
             track: "mel",
+            over: "I",
+            homeNoteWords: true,
+            section: { bars: [4, 4] },
           },
         ],
+        feedbackText: {
+          "rubric.unmet":
+            "Keep the band playing. Find the last group in `mel` and bring the piano back to C there.",
+          "harmony.ends-over": "Bring back the soft keys. Listen for them under the last piano note.",
+          "melody.ends-on": "Hum the C you heard. Does your last note match it or a higher C?",
+        },
         hints: ladder(
-          "The tune's last note should be the note you heard in the last step. Does your tune sound finished, or does it want to go on?",
-          "The highlighted number is the last note of the tune. Other numbers in the same line already play the home note.",
-          "Home is where the second stretch of the tune starts: look at the first number after the second `[`.",
+          "Remember the first piano note you held in mind, C. Does your last note match it, or do you still want to move?",
+          "In this scale the numbers start at zero. A 1 plays D, one step above home. Listen for a C earlier in the tune and try its number.",
+          "The second group starts on C. Find the first number after its `[`. Try that note or the C above it.",
         ),
         tests: [
           {
@@ -254,6 +263,12 @@ export default defineLesson({
             response: { code: withLast("4") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          { name: "a lone C without the band", response: { code: piano("0") }, expect: "fail" },
+          {
+            name: "C comes early and the last group falls silent",
+            response: { code: homeLoop(mel("4", "[4 ~ 2 4] [5 ~ 4 2] [2 1 0 ~] [~ ~ ~ ~]")) },
+            expect: "fail",
           },
           { name: "minimal: home", response: { code: withLast("0") }, expect: "pass" },
           { name: "home, one higher up", response: { code: withLast("7") }, expect: "pass" },

@@ -146,7 +146,7 @@ export function resolveTarget(n: Normalized, selector: TargetSelector, ctx: Norm
 export interface PeriodOptions {
   /** Include effective gain (rounded to 3 decimals) and `clipDur`. */
   includeGain?: boolean;
-  /** Include sorted sound controls (numeric values rounded to 3 decimals). */
+  /** Include microtonal pitch and sorted sound controls (numeric values rounded to 3 decimals). */
   includeControls?: boolean;
 }
 
@@ -165,6 +165,28 @@ const controlsSig = (controls?: Record<string, number | string>): string => {
     .join(",");
 };
 
+/** Compare the sounds in two complete loops. Track labels, chord
+ * spellings and source locations are not heard. Keep absolute time. */
+export function performanceSignature(events: readonly NEvent[]): string {
+  return events
+    .map((e) =>
+      JSON.stringify([
+        e.onset,
+        e.dur,
+        e.midi,
+        e.cents,
+        e.s,
+        e.sampleN,
+        e.bank,
+        round3(e.gain),
+        e.clipDur,
+        controlsSig(e.controls),
+      ]),
+    )
+    .sort()
+    .join(";");
+}
+
 /** What makes two bars "the same" for `periodOf`: every event's track, place in the bar, length and sound. */
 function barSignature(events: readonly NEvent[], opts?: PeriodOptions): string {
   return events
@@ -173,7 +195,7 @@ function barSignature(events: readonly NEvent[], opts?: PeriodOptions): string {
       let s = `${e.track}|${f[0]}/${f[1]}|${e.dur[0]}/${e.dur[1]}|${e.midi ?? ""}|${e.s ?? ""}|${e.sampleN ?? ""}|${e.chordSymbol ?? ""}|${e.bank ?? ""}`;
       if (opts?.includeGain)
         s += `|g:${round3(e.gain)}|c:${e.clipDur ? `${e.clipDur[0]}/${e.clipDur[1]}` : ""}`;
-      if (opts?.includeControls) s += `|k:${controlsSig(e.controls)}`;
+      if (opts?.includeControls) s += `|cents:${e.cents ?? 0}|k:${controlsSig(e.controls)}`;
       return s;
     })
     .sort()

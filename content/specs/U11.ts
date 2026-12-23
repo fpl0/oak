@@ -1162,7 +1162,7 @@ export const U11: UnitSpec = {
             '`PhraseCheck` `melody-1` … `melody-3` (`melody-4` for Careless Love), each `after: ["changes"]`, one 4-bar line each: `melody`, `pitch: "key-relative"`, `durations: true`, `lineRegister: true`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]`, combined with a rhythm check including holds, pass ≥ 0.85, with the song\'s `pickup` and `swing` in the context (contracts §6.6 X2: melody ≥ 0.85; `TRANSCRIBE_PASS.X2`).',
             "Release needs the bass, the changes and every melody line recorded (passed or revealed); the arrangement is not graded.",
           ],
-          ends: 'Tutor transcription review offered (`review: true`, contracts §10.6: sections, plausibility flags, next focus; never pass or fail; two revisions), then release (`release: true`): album track X2 v1, recording, cover, liner notes. ms.14 "You can now transcribe a blues" shows. The ladder counts the release as an L6 pass.',
+          ends: "Tutor transcription review offered (`review: true`, contracts §10.6: sections, plausibility flags, next focus; never pass or fail; two revisions), then release (`release: true`): album track X2 v1, recording, cover, liner notes. ms.14 marks the finished transcription. The ladder counts it at L6 only with a full set of passes without reveals or tutor code.",
         },
       ],
       linerNotes: [
@@ -1243,9 +1243,9 @@ export const U11: UnitSpec = {
       "Grading tolerances never change with realism; answers stay on the grid (the swung grid is straightened first).",
     ],
     levelUp: [
-      "L4 → L5: offered (`ladder.get` `levelUp`) after two graded L4 passes at R2 or higher on two different learner days (wave5.md §5.3); the released X1 counts as an L5 pass, so a learner whose X1 is out already has one. The learner takes it on the gym screen (`ladder.setLevel`) or stays.",
+      "L4 → L5: offered (`ladder.get` `levelUp`) after two graded L4 passes at R2 or higher on two different learner days (wave5.md §5.3); a released X1 counts at L5 if every check passed without reveals or tutor code. The learner takes it on the gym screen (`ladder.setLevel`) or stays.",
       "A graded L5 pass is a song whose every phrase passed at ≥ 0.85 unrevealed; a graded L6 pass is a strain whose three stages passed unrevealed (`songLadderPassed`). A hum-to-draft that was not corrected and checked never counts.",
-      'L5 → L6: offered after two graded L5 songs once U11.L05 (the 12-bar form) is completed, since L6 material is blues (wave5.md §5.3; this replaces U07.md\'s "only once X2 is released"). The released X2 counts as an L6 pass.',
+      'L5 → L6: offered after two graded L5 songs once U11.L05 (the 12-bar form) is completed, since L6 material is blues (wave5.md §5.3; this replaces U07.md\'s "only once X2 is released"). A released X2 counts at L6 if every check passed without reveals or tutor code.',
       "Down a level at any time; L7 is never a ladder level a learner sets (it is the even slots), and L8 is CF-T's.",
       "Dev seeds: `ladder L5` (through `after U10.L02`, L5, R0, one song with phrase 1 passed) and `ladder L6` (through `C5 released`, L6, R1, one song with the bass stage passed); `ladder level-up due` offers L5 (wave5.md §6).",
     ],

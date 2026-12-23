@@ -113,7 +113,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U12", "U13"],
   gated: ["C07", "C08", "I04", "R09", "R10", "R11", "R12", "N08", "N09"],
   levelSetting: ["E11", "E14"],
-  version: 3,
+  version: 4,
   authored: [
     {
       kind: "fact",
@@ -162,7 +162,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       meter: "6/8",
       prompt:
-        "No sound this time. Read the two bars of 6/8 on the staff, C major from middle C. The starter has the notes in even lengths, with the tied C written twice. Give each note and the rest the length the page shows, using `@`, combining both bars into `<[…]@2>` for the tie across the bar line. Done when every note starts and ends where the page has it.",
+        "Read two silent bars of 6/8 in C major from middle C. Keep the pitches. Give every note and rest its written length using `@`. The starter plays the tied C twice. Combine both bars in `<[…]@2>` so the C continues across the bar line.",
       skills: [
         { skill: "R09", w: 0.3 },
         { skill: "N08", w: 0.3 },
@@ -301,11 +301,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-groove",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "A groove that leans",
     prompt:
-      "Every hit of this groove is on the beat. Push the chords ahead of the beat, so at least two of them start between beats and ring through the next one. Then, if you like, push the bass with them, add ghost notes on the snare, a triplet, or chords of your own. Keep it four or eight bars.",
+      "Push two or more chords ahead of the beat. Start between beats or a full beat before the bar line. Let at least two different chord tones ring past the next beat. Keep it four or eight bars. Try adding a bass push, ghost notes or a triplet.",
     skills: [{ skill: "R10", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
@@ -316,11 +316,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     rubric: [
       {
         id: "pushed",
-        label: "At least two chords start between beats and ring through the next beat",
+        label: "At least two chords arrive early and ring through the next beat",
         required: true,
         skills: ["R10"],
         rule: "syncopation",
         track: "@chords",
+        heldChordBars: 8,
         min: 2,
       },
       {
@@ -330,6 +331,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         skills: ["R10"],
         rule: "syncopation",
         track: "@bass",
+        heldAcrossBeatBars: 8,
         min: 2,
       },
       {
@@ -363,7 +365,29 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         min: 1,
       },
     ],
+    feedbackText: { "rubric.unmet": "{label}. {detail}." },
     tests: [
+      {
+        name: "a kick under a chord label",
+        response: { code: groove({ chords: 'chords: s("bd").early(1/8)' }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "single notes, even in octaves, cannot supply a chord",
+        response: { code: groove({ chords: 'chords: note("[c3,c4]").early(1/8).s("rhodes")' }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the third and seventh alone carry the push",
+        response: {
+          code: groove({
+            chords: 'chords: note("<[e3,b3] [c3,g3] [f3,c4] [f3,b3]>").early(1/16).s("rhodes")',
+          }),
+        },
+        expect: "pass",
+      },
       {
         name: "the starter: everything on the beat",
         response: { code: MAKE_STARTER },
@@ -383,8 +407,8 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
             snare:
               'snare: s("~ ~ ~ ~ sd ~ ~ sd ~ sd ~ ~ sd ~ ~ sd").velocity("1 1 1 1 1 1 1 .3 1 .3 1 1 1 1 1 .3")',
             hats: 'hats: s("hh*4").ply("<2 2 2 [2 2 2 3]>").gain(.5)',
-            bass: 'bass: chord(changes).rootNotes(2).struct("x ~ ~ ~ x ~ x ~").early(1/8).s("fingerbass").lpf(800)',
-            chords: 'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").early(1/8).s("rhodes")',
+            bass: 'bass: chord(changes).rootNotes(2).struct("x@2 ~ ~ x@2 x@2").early(1/8).s("fingerbass").lpf(800)',
+            chords: 'chords: chord(changes).voicing().struct("x@2 ~ x@2 ~ x@2").early(1/8).s("rhodes")',
           }),
         },
         expect: "pass",

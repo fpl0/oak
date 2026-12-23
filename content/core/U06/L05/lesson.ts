@@ -85,7 +85,7 @@ const PAD: AnswerUi = {
 
 export default defineLesson({
   id: "U06.L05",
-  version: 7,
+  version: 8,
   title: "Hear the Bass First",
   objective:
     "I can pick the bass out of a chord loop, sing its roots and write them down in degrees: a root bass of 1 5 6 4 spells I V vi IV.",
@@ -115,6 +115,9 @@ export default defineLesson({
         skills: [{ skill: "E09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep the first bass note in mind. Can you follow the next three roots without the electric bass playing?",
+        showObservationByEar: true,
         items: [
           {
             code: HOOK,

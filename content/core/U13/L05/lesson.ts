@@ -90,7 +90,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U13.L05",
-  version: 8,
+  version: 10,
   title: "Triplets",
   objective:
     "I can play three even notes in the time of two with .ply(3) or a bracket of three, write a roll, and read a triplet on the staff.",
@@ -435,7 +435,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-slow-dance",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Put the piano or the hats in triplets: three even notes on every beat, through every bar, with `.ply(3)` or brackets of three. This loop then plays the bridge of your song. Then, if you like, roll the snare into the repeat with three hits in beat 4 of bar 4, and float a tune over the threes.",
@@ -452,7 +452,7 @@ export default defineLesson({
             rule: "custom",
             fn: "tuplets-every-bar",
             // Corrections gate (AS-25): the piano or the hats, as the brief says; a new rimshot line does not count.
-            params: { track: ["chords", "hats"], drums: ["hatClosed", "hatOpen", "ride"] },
+            params: { track: ["chords", "hats"], drums: ["hatClosed", "hatOpen", "ride"], minBars: 4 },
           },
           {
             id: "snare-roll",
@@ -503,6 +503,12 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           { name: "minimal: the piano in triplets", response: { code: MAKE_MINIMAL }, expect: "pass" },
+          {
+            name: "the whole band stops after one bar",
+            response: { code: MAKE_MINIMAL.replace(/^\w+: .+$/gm, (line) => `${line}.mask("<1 0!63>")`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "beyond the brief: triplet hats and piano, a roll, and a tune over the threes",
             response: {

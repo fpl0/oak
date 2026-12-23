@@ -573,7 +573,7 @@ describe("the ladder refuses a level it has not offered, and says what opens it"
       [
         "ladder L5",
         6,
-        "L6 opens after U11.L05 and two different folk songs. A released X1 counts for its tune.",
+        "L6 opens after U11.L05 and two different folk songs. X1 counts if you passed all its checks without reveals or tutor code.",
       ],
     ] as const) {
       const h = await harness({ dev: true, content: course, now: new Date(START).toISOString() });

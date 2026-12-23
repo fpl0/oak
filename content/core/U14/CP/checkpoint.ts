@@ -157,7 +157,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U14"],
   gated: ["S12", "S13", "H11"],
   levelSetting: ["E10"],
-  version: 3,
+  version: 4,
   authored: [
     {
       kind: "code-modify",
@@ -342,7 +342,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "D Mixolydian",
     prompt:
-      "Write a rock loop of four to eight bars in D Mixolydian over the band's drums. Use D (home), C (♭VII) and G (IV) in your order, with no C♯ pulling it back to D major. Let the riff play te, C, to keep the modal colour. Done when the loop sounds in D Mixolydian.",
+      "Write four to eight bars of D Mixolydian rock over the drums. Establish D as home and bring out C on strong beats in the chords or riff. Leave out C♯. For another take, try G major (IV) and let the riff play C. Where do you hear the colour most clearly?",
     skills: [{ skill: "H11", w: 1 }],
     hints: null,
     key: D_MIX,

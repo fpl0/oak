@@ -20,16 +20,20 @@ const SEVERITY: Record<LintDiagnostic["severity"], CmDiagnostic["severity"]> = {
 
 /** Lint diagnostics to CodeMirror's, clamped to the document (a stale range must not throw in the view). */
 export function toCmDiagnostics(diagnostics: readonly LintDiagnostic[], docLength: number): CmDiagnostic[] {
-  return diagnostics.map((d) => {
-    const from = Math.max(0, Math.min(d.range.from, docLength));
-    const to = Math.max(from, Math.min(d.range.to, docLength));
-    const cm: CmDiagnostic = { from, to, severity: SEVERITY[d.severity], message: d.message };
-    // Unknown sounds can share this ID but have no lesson. Keep their usual diagnostic mark.
-    if (d.severity === "info" && d.id.startsWith("code.locked-") && d.params.at) {
-      cm.markClass = "oak-course-tip";
-    }
-    return cm;
-  });
+  // The host explicitly allowed these tools in a preview. Underlining every part of
+  // the backing obscures the one place the learner can edit.
+  return diagnostics
+    .filter((d) => d.id !== "code.preview-tool" || d.severity !== "info")
+    .map((d) => {
+      const from = Math.max(0, Math.min(d.range.from, docLength));
+      const to = Math.max(from, Math.min(d.range.to, docLength));
+      const cm: CmDiagnostic = { from, to, severity: SEVERITY[d.severity], message: d.message };
+      // Unknown sounds can share this ID but have no lesson. Keep their usual diagnostic mark.
+      if (d.severity === "info" && d.id.startsWith("code.locked-") && d.params.at) {
+        cm.markClass = "oak-course-tip";
+      }
+      return cm;
+    });
 }
 
 /** The diagnostic IDs the adapter itself produces (everything else comes from the lint or the grader). */

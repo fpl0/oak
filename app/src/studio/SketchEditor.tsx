@@ -90,6 +90,8 @@ import { BandOptions } from "./BandOptions.tsx";
 import { BsideDialog } from "./BsideDialog.tsx";
 import { performanceBars, readPerformance } from "./b-side.ts";
 import { bassStarts, melodyAnchors } from "./chord-choices.ts";
+import { CompositionGuide } from "./composition/Composition.tsx";
+import { compositionFor } from "./composition/model.ts";
 import {
   assistedDraft,
   BSIDE_NOTE,
@@ -249,6 +251,7 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
   const bandDef = band ? bands.find((b) => b.id === band.bandId) : undefined;
   // A fresh Studio copy can start with the analysis of a full phrase, including its pickup.
   // Never recover a later edit's shortened musical period as the original exercise length.
+  const composition = compositionFor(sketch);
   const firstTake = sketch.versions.find((v) => v.version === 1);
   const declared = !band?.song && firstTake?.meter === meter ? firstTake.analysis?.pickup : undefined;
   const pad = pickupStart(meter, declared);
@@ -393,6 +396,7 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
     firstTake && (startedWithNotes || (opening && pianoEnding(firstTake.code))) ? firstTake.code : seed.code;
   const phrase = starterPhrase(liveCode, meter);
   const beatEdit =
+    !composition &&
     !writingPair &&
     stage === "layers" &&
     !focus &&
@@ -405,6 +409,7 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
   const priorExample = useRef<string | null>(null);
   const [endingTrial, setEndingTrial] = useState<Ending | null>(null);
   const guide =
+    !composition &&
     (!writingPair || emptyScore(liveCode)) &&
     stage === "notes" &&
     !review &&
@@ -580,8 +585,9 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
   ): Promise<SketchVersion | null> => {
     const assisted = assistedDraft(d.code, beforeTutor.current, saved.current);
     const job = queue.current.then(async () => {
-      if (extra.unlessSaved && !differsFrom(saved.current as Parameters<typeof differsFrom>[0], d))
-        return null;
+      // Check only here. Playing A again while the save for B is pending
+      // should keep both performances, even if the last saved version is A.
+      if (extra.unlessSaved && !differsFrom(saved.current, d)) return null;
       setStatus({ kind: "saving" });
       try {
         // Oak 2.0 W3: the worker's analysis rides with every Studio save (the habits mirror reads it); never throws,
@@ -658,7 +664,6 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
     const m = METERS[meter];
     if (outcome.cps !== null) bpmRef.current = Math.round(cpsToBpm(outcome.cps, m) * 10) / 10;
     const now = { code: outcome.code, key: keySpec, meter, band: bandNow() };
-    if (!differsFrom(saved.current as Parameters<typeof differsFrom>[0], now)) return;
     void save(
       {
         ...now,
@@ -1403,6 +1408,15 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
       </header>
       <div className={composing ? "hidden" : "contents"}>
         <SketchGoal sketchId={id} />
+        {composition && !review && !focus && !jam && (
+          <CompositionGuide
+            key={id}
+            piece={composition}
+            sketch={sketch}
+            playing={playing}
+            name={latest.version > 1 && latest.code === liveCode ? () => setNaming(true) : null}
+          />
+        )}
 
         {jam && review === null ? (
           <JamBar sketchId={id} lastRunCode={lastRunCode} onSwitchToEditing={() => toggleJam(false)} />

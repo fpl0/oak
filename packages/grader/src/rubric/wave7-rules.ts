@@ -81,7 +81,9 @@ export function euclidRule(r: RuleOf<"euclid">, n: Normalized, ctx: RubricContex
   const events = selectTrack(n, r.track);
   if (events.length === 0)
     return { ok: false, value: 0, target: 1, detail: `nothing plays in ${word(r.track)}${UNHEARD}` };
-  const pass = periodOf(events, 16, barsOf(events, ctx));
+  // A repeating figure can be masked after the first bar. Check the requested
+  // window even when the last audible hit came much earlier.
+  const pass = ctx.bars ?? barsOf(events, ctx);
   const v = euclidView(n, { meter: ctx.meter, bars: pass, track: r.track, steps: r.n });
   const bad = v.find(
     (b) =>
@@ -182,7 +184,7 @@ export function polyrhythmRule(r: RuleOf<"polyrhythm">, n: Normalized, ctx: Rubr
   const minBars = Math.max(span, r.minBars ?? 2);
   const heard = barsOf([...A, ...B], ctx);
   const bars = Math.max(ctx.totalBars ?? Math.max(ctx.bars ?? 0, heard), Math.min(minBars, heard));
-  const v = polyrhythmView(n, { meter: ctx.meter, bars, a: r.a, b: r.b, ratio: r.ratio, span });
+  const v = polyrhythmView(n, { ...r, meter: ctx.meter, bars, span });
   if (!Array.isArray(v)) return { ok: false, detail: v.notBuilt };
   const together = v.filter((x) => x.together).length * span;
   const ratio = r.ratio.join(" against ");
@@ -190,6 +192,23 @@ export function polyrhythmRule(r: RuleOf<"polyrhythm">, n: Normalized, ctx: Rubr
     return { ok: true, value: together, target: minBars, detail: `${ratio} together in ${together} bars` };
   const aOnly = v.some((x) => x.a === r.ratio[0]);
   const bOnly = v.some((x) => x.b === r.ratio[1]);
+  for (const [ref, drums, line] of [
+    [r.a, r.aDrums, A],
+    [r.b, r.bDrums, B],
+  ] as const) {
+    if (!drums || line.some((e) => e.drum && drums.includes(e.drum))) continue;
+    const sound = drums.includes("perc")
+      ? "a cowbell or rimshot"
+      : drums.includes("kick")
+        ? "a kick drum"
+        : drums.includes("hatClosed")
+          ? "a hi-hat"
+          : "the requested drum";
+    return {
+      ok: false,
+      detail: `Give ${word(ref)} its own sound. Try ${sound} so you can follow that pulse by ear`,
+    };
+  }
   return {
     ok: false,
     value: together,

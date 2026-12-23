@@ -3,7 +3,7 @@ import type { ProfilePatch, SettingKey, Settings } from "@oak/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { toast } from "../ui/kit/Toast.tsx";
-import { syncProfileEpoch } from "./course-cache.ts";
+import { forgetCourseCache, syncProfileEpoch } from "./course-cache.ts";
 import { useBootstrap, useProfileUpdate, useSettingsPut } from "./queries.ts";
 
 let updates: BroadcastChannel | null = null;
@@ -28,8 +28,14 @@ export function setClickVolume(v: number): void {
   clickVolume = clampVolume(v);
 }
 
+export type CourseChange = "data.restart" | "data.reset" | "backup.import";
+
+export function announceCourseChange(kind: CourseChange) {
+  updates?.postMessage(kind);
+}
+
 /** Re-read persisted choices in other open windows. No profile details travel over the channel. */
-export function usePreferenceSync() {
+export function usePreferenceSync(leaveCourse: () => void) {
   const qc = useQueryClient();
   const boot = useBootstrap();
   const size = boot.data?.settings.editorFontSize;
@@ -62,6 +68,13 @@ export function usePreferenceSync() {
     const channel = new BroadcastChannel("oak-preferences");
     updates = channel;
     channel.onmessage = ({ data }) => {
+      if (data === "data.restart" || data === "data.reset" || data === "backup.import") {
+        leaveCourse();
+        forgetCourseCache(data === "data.restart", globalThis, "tab");
+        qc.removeQueries({ queryKey: ["settings"] });
+        void qc.resetQueries({ queryKey: ["api"] });
+        return;
+      }
       if (data !== "profile" && data !== "settings") return;
       void qc.invalidateQueries({ queryKey: ["api", "bootstrap"] });
       if (data === "profile") {
@@ -73,7 +86,7 @@ export function usePreferenceSync() {
       channel.close();
       updates = null;
     };
-  }, [qc]);
+  }, [qc, leaveCourse]);
 }
 
 // A controlled slider must advance in the key event itself. Waiting even for the mutation observer's

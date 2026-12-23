@@ -112,7 +112,10 @@ export function applyEdited(c: OnboardingContext, value: number): OnboardingCont
 
 /** The learner skipped `step` ("Set up later"). Only skippable steps can be skipped. */
 export function applySkip(c: OnboardingContext, step: OnboardingStep): OnboardingContext {
-  if (!STEP_META[step].skippable || c.completed.includes(step)) return c;
+  if (step !== c.step || !STEP_META[step].skippable) return c;
+  // On a retry, "Set up later" cancels the new take. Keep the saved result and
+  // resume at the same place as Continue instead of stranding the learner.
+  if (c.completed.includes(step)) return applyDone(c, { type: "DONE", step });
   const { next, autoSkipped } = nextAfter(step, c.quiet);
   const skipped = add(c.skipped, step, ...autoSkipped.filter((s) => !c.completed.includes(s)));
   return { ...c, skipped, step: next ?? "coda" };

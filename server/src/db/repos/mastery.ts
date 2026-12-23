@@ -118,6 +118,19 @@ export class MasteryRepo {
       hi,
     );
   }
+  /** Passing a whole assignment and playing it without tutor code must refer to the same draft.
+   * Revision and shelving do not erase a previously checked performance. */
+  hasIndependentCapstonePass(id: string): boolean {
+    return (
+      get(
+        this.db,
+        `SELECT 1 FROM capstone_check_history c
+       JOIN sketch_versions v ON v.sketch_id = c.sketch_id AND v.version = c.sketch_version
+       WHERE c.capstone_id = ? AND c.passed = 1 AND v.tutor_assisted = 0 LIMIT 1`,
+        id,
+      ) !== null
+    );
+  }
   /** docs/design/retry.md §3.6: a source or one of its rule marks gave evidence, on any day. */
   hasEvidenceFrom(sourceId: string): boolean {
     return (

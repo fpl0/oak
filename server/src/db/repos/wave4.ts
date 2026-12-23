@@ -45,6 +45,8 @@ export interface CapstoneCheckRow {
   stage: CheckStage | null;
   capstoneSessionId: string;
   bestScore: number | null;
+  /** Version of the first qualifying performance, separate from the most recent attempt. */
+  byEar?: { sketchId: string; sketchVersion: number; passedAt?: string } | null;
   passed: boolean;
   revealed: boolean;
   attempts: number;
@@ -67,20 +69,30 @@ interface CheckRowDb {
   last_result_json: string | null;
   last_at: string | null;
 }
-const toCheck = (r: CheckRowDb): CapstoneCheckRow => ({
-  capstoneId: r.capstone_id,
-  checkId: r.check_id,
-  stage: r.stage === "" ? null : (r.stage as CheckStage),
-  capstoneSessionId: r.capstone_session_id,
-  bestScore: r.best_score,
-  passed: r.passed === 1,
-  revealed: r.revealed === 1,
-  attempts: r.attempts,
-  sketchId: r.sketch_id,
-  sketchVersion: r.sketch_version,
-  lastResult: fromJson<GradeResult | null>(r.last_result_json, null),
-  lastAt: r.last_at,
-});
+// Keep the proof in the existing result JSON for backup compatibility.
+// Strip the server field when reading the grade back into the API.
+const toCheck = (r: CheckRowDb): CapstoneCheckRow => {
+  const stored = fromJson<(GradeResult & { byEar?: CapstoneCheckRow["byEar"] }) | null>(
+    r.last_result_json,
+    null,
+  );
+  const { byEar, ...grade } = stored ?? {};
+  return {
+    capstoneId: r.capstone_id,
+    checkId: r.check_id,
+    stage: r.stage === "" ? null : (r.stage as CheckStage),
+    capstoneSessionId: r.capstone_session_id,
+    bestScore: r.best_score,
+    passed: r.passed === 1,
+    revealed: r.revealed === 1,
+    attempts: r.attempts,
+    sketchId: r.sketch_id,
+    sketchVersion: r.sketch_version,
+    lastResult: stored ? (grade as GradeResult) : null,
+    ...(byEar !== undefined ? { byEar } : {}),
+    lastAt: r.last_at,
+  };
+};
 
 export class CapstoneSessionsRepo {
   constructor(private readonly db: Db) {}
@@ -159,7 +171,7 @@ export class CapstoneSessionsRepo {
       c.attempts,
       c.sketchId,
       c.sketchVersion,
-      toJsonOrNull(c.lastResult),
+      toJsonOrNull(c.lastResult ? { ...c.lastResult, byEar: c.byEar } : null),
       c.lastAt,
     );
     return c;

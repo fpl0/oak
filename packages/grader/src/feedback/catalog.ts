@@ -25,6 +25,11 @@ const entries: [string, Sev, string][] = [
   ["eval.runtime", E, "{fn}: {detail}"],
   ["eval.query", E, "{fn}: {detail}"],
   ["eval.not-a-pattern", E, "The code doesn't end in a pattern, so nothing would play."],
+  [
+    "code.closed-lowpass",
+    E,
+    "The low-pass filter is almost closed on every part. Its cutoff is in hertz. Try .lpf(800), listen, then lower it until the sound softens.",
+  ],
   ["eval.silent", E, "Nothing plays in bars 1–{bars}."],
   ["eval.crashed", E, "The checker stopped unexpectedly. Run it again."],
   ["eval.truncated", I, "This piece is longer than {bars} bars; only the first {bars} were checked."],

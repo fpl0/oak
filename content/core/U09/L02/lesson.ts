@@ -103,7 +103,7 @@ const PERC_MATCH: Matcher = {
 
 export default defineLesson({
   id: "U09.L02",
-  version: 8,
+  version: 9,
   title: "Verse & Chorus",
   objective:
     "I can build a song from two contrasting sections, verse and chorus, with one arrange() per track.",

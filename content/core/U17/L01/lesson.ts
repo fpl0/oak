@@ -120,7 +120,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U17.L01",
-  version: 7,
+  version: 8,
   title: "Pivot Chords",
   objective:
     "I can change key through a chord that both keys share: Am is vi in C and ii in G, then D7 brings G home.",
@@ -146,7 +146,7 @@ export default defineLesson({
       kind: "listen",
       title: "Same chord, new home",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "note", band: false },
       example: { id: "hook", code: CONFIRM_G, bars: 10 },
       exercise: {
         kind: "listen",
@@ -474,11 +474,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-verse-that-leaves-home",
-        version: 1,
+        version: 2,
         role: "practice",
         key: C_MAJOR,
         prompt:
-          "End the verse in G major the second time round. Bar 6: a shared chord. Bar 7: G's V7. Bar 8: G. Give `.scale()` six bars of C major and two of `G3:major`, and update bars 7–8 of `mel` to outline D7 (with F♯, `6`) and resolve to G (`7`).",
+          "Lead into G major through a shared chord in bar 6 and the new key’s dominant seventh in bar 7. Land on G in bar 8. Give `mel` six bars of C and two of G in `.scale()`. Try leading F♯ in bar 7 up to G in bar 8.",
         skills: [{ skill: "H14", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [8, 16],
@@ -494,6 +494,16 @@ export default defineLesson({
             via: "pivot",
             atBar: 7,
             cadence: true,
+          },
+          {
+            id: "leading-note-in-the-tune",
+            label: "The tune plays F♯ over D7 in bar 7",
+            required: false,
+            skills: ["H14"],
+            rule: "degree-set",
+            track: "mel",
+            section: { bars: [7, 7] },
+            contains: ["#4"],
           },
           {
             id: "bass-on-roots",

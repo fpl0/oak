@@ -174,7 +174,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L02",
-  version: 7,
+  version: 8,
   title: "Clave Direction",
   objective: "I can hear which way a clave runs and write a tune that faces it.",
   key: { tonic: "C", mode: "major" },
@@ -204,7 +204,7 @@ export default defineLesson({
         hints: null,
         tests: [],
         recallCue:
-          "Sing the five tune notes from memory and tap the rim with them. Hear how every note aligns in the first loop and pulls apart when the two rimshot bars trade places.",
+          "Sing or imagine the tune and tap the rimshot from memory. Which pass makes it easier to do both together? Where do your taps fall between piano notes?",
         items: [
           {
             code: HOOK,

@@ -37,7 +37,7 @@ const STAFF_ONLY = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U04.L03",
-  version: 13,
+  version: 14,
   title: "Together Now",
   objective:
     "I can play two notes together with `,` and hear whether a pair is at rest or clashes, the tritone included.",
@@ -68,10 +68,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Each bar plays one pair of notes, both at once. Listen for the one pair of the four you would not want the music to stop on, the one that sounds as if it must move on.",
+          "Each bar plays two notes together. Which pair makes you want to hear another bar? Choose an ending for a scene where someone is waiting for news.",
         skills: [{ skill: "I05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep the last pair in mind. Listen again. Does it sound the same when you hear it at the very beginning?",
         items: [{ code: HOOK, caption: "Piano alone, no band: nothing but the four pairs.", bars: 4 }],
       },
     },
@@ -147,7 +149,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Listen to both pairs. Which one sounds more at rest, with its notes a major third apart? The other pair sits a half step apart and clashes.",
+          "Play both pairs. Pick the major third. The other pair sits a half step apart. Which would you hold for a tense moment? Make that choice for yourself after you answer.",
         skills: [{ skill: "I05", w: 1 }],
         hints: ladder(
           "Hum the lower note. It’s the same C in both cards.",

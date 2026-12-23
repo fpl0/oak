@@ -21,6 +21,22 @@ describe("AdaptiveService", () => {
     await h.close();
   });
 
+  test.each([
+    ["2026-03-28T03:30:00Z", "2026-03-28"],
+    ["2026-10-24T03:30:00Z", "2026-10-25"],
+  ])("stepping down at %s schedules the next Dublin practice day", async (at, tomorrow) => {
+    const { repos, services } = h.server.deps;
+    repos.profile.patch({ timezone: "Europe/Dublin", rolloverHour: 4 });
+    h.clock.set(at);
+    const fam = "fam.ear.pulse";
+    const scheduler = await createSrs({ timeZone: "Europe/Dublin" });
+    const card = scheduler.createCard("family", fam, h.clock.now(), "active");
+    repos.srs.saveCard(card, { desiredRetention: 0.9 }, at);
+    await services.adaptive.applyAction(fam, "step-down-level", h.clock.now(), h.server.deps.srs());
+    const due = must(repos.srs.card(fam), "pulse").card.dueAt;
+    expect(services.streak.time.day(new Date(due))).toBe(tomorrow);
+  });
+
   test("records leech on trigger, enforces cooldown, runs rehab drill, and resolves cleanly", async () => {
     const { repos, services, content } = h.server.deps;
     const srs = must(h.server.deps.srs(), "srs port");

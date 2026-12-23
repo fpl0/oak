@@ -111,7 +111,7 @@ const PICKUP = { units: [1, 1] } as const;
 
 export default defineLesson({
   id: "U07.L09",
-  version: 9,
+  version: 10,
   title: "Reading Lead Sheets",
   objective:
     "I can play a song from a lead sheet: the tune from the staff, the chords from the symbols above it, pickup and all.",
@@ -535,7 +535,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Add a `chords:` line under this waltz tune, one chord a bar, so the page shows chord names. For each bar, pick a chord that holds the tune's note on beat 1. Then rework or extend the tune, to four to eight bars. Done when the page shows both notes and chord names.",
+          "Add a `chords:` line under this waltz tune, one chord a bar, so the page shows chord names. Try chords that contain the tune’s note on beat 1. You can revise the tune or extend it to eight bars. Done when the page shows both notes and chord names.",
         skills: [{ skill: "N07", w: 1 }],
         feedbackText: { "rubric.unmet": "{label} · {detail}" },
         code: { starter: MAKE_STARTER },

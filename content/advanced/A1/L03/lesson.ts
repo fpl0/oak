@@ -129,7 +129,7 @@ const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straigh
 
 export default defineLesson({
   id: "A1.L03",
-  version: 7,
+  version: 8,
   title: "Envelopes",
   objective:
     "I can shape how each note starts, falls, holds and ends with `.attack() .decay() .sustain() .release()`.",

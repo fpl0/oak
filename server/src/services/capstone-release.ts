@@ -88,7 +88,7 @@ export class CapstoneReleaseService {
       const [a, b] = this.d.capstoneSessions?.versions(id)?.map((v) => v.draft) ?? [];
       // The first release must be of the code that passed: a draft checked, then edited, is checked again. (A
       // revision of a released track is the album's Revise flow; "completed stays completed", contracts §11.7.)
-      if (cleared === null && row.status !== "released" && row.checked) {
+      if ((cleared === null || sessionRubric) && row.status !== "released" && row.checked) {
         const sameCode = (
           x: { sketchId: string; version: number } | null,
           y: { sketchId: string; version: number } | null,

@@ -730,6 +730,8 @@ export interface ErrorHuntEx extends ExBase<"error-hunt"> {
 }
 export interface CodeMakeEx extends ExBase<"code-make"> {
   code: CodeSpec;
+  /** A playable starter already meets the rubric. Compare its sound across the requested bars. */
+  hearChange?: boolean;
   bars: [min: number, max: number];
   /** Exactly one rule with `required: true` (contracts §6.5). */
   rubric: RubricRule[];

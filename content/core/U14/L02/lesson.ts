@@ -115,7 +115,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L02",
-  version: 9,
+  version: 10,
   title: "Mixolydian Rock",
   objective:
     "I can find the major chord on Mixolydian's ♭7, write it as ♭VII, and use it in the loop I–♭VII–IV.",

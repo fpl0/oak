@@ -196,3 +196,18 @@ describe("bound 3: notes are read a slice at a time against a note and a time bu
     expect(r?.message).toContain("longer than 0.05 seconds");
   });
 });
+
+test("the C6 vamp can stagger the change of section without losing its agreed ending", () => {
+  const pulse = 'setcpm(112/4)\nkick: arrange([8,s("bd*2")],[4,s("bd*4")],[4,s("bd*2")])';
+  const tune = 'mel: arrange([4,note("g4")],[8,note("f4")],[4,note("g4")])';
+  const end = (line: string) => checkSource(`${pulse}\n${line}`, false, true, 2);
+  expect(end(tune)).toBe(16);
+  expect(end('mel: arrange([16,note("c4")])')).toBe(16);
+  for (const bad of [
+    tune.replace("[8,", "[6,"),
+    `${tune}.fast(2)`,
+    `${tune}\nbass: arrange([4,note("c2")])`,
+  ]) {
+    expect(refusal(() => end(bad))?.code).toBe("length");
+  }
+});

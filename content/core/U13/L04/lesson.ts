@@ -114,7 +114,7 @@ const eighths = (bars: number, every: number) =>
 
 export default defineLesson({
   id: "U13.L04",
-  version: 5,
+  version: 6,
   title: "Compound Meter",
   objective:
     "I can write a groove in 6/8 or 12/8, two or four beats a bar with each beat split in three, and set its tempo by the dotted quarter.",

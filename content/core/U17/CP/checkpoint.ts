@@ -104,7 +104,7 @@ const PIVOT = code(
 /** Distinct song in F major (lifting to G): verse F B♭ Gm C, chorus F Dm B♭ C (I vi IV V). */
 const MAKE_VERSE_TUNE = "<[0 ~ 2 4] [3 ~ 5 ~] [3 ~ 1 3] [4 ~ 1 ~]>";
 const MAKE_CHORUS_TUNE = "<[7 ~ 5 4] [5 ~ 7 ~] [5 ~ 3 5] [6 ~ 4 ~]>";
-const makeSong = (lifted: string, bassScale: string, melScale: string) =>
+const makeSong = (lifted: string, bassScale: string, melScale: string, tune = MAKE_CHORUS_TUNE) =>
   `${TEMPO}${[
     'const chordsVerse = chord("<F Bb Gm C>").anchor("g4").voicing().struct("x ~ x ~")',
     'const chordsChorus = chord("<F Dm Bb C>").anchor("g4").voicing().struct("x*4")',
@@ -112,14 +112,15 @@ const makeSong = (lifted: string, bassScale: string, melScale: string) =>
     'const bassVerse = n("<0 3 1 4>").struct("x ~ ~ x")',
     'const bassChorus = n("<0 5 3 4>").struct("x ~ x x")',
     `const melVerse = n("${MAKE_VERSE_TUNE}")`,
-    `const melChorus = n("${MAKE_CHORUS_TUNE}")`,
+    `const melChorus = n("${tune}")`,
   ].join("\n")}\n\n${[
     `chords: ${vcc("chords", "chordsChorus2")}.s("piano")`,
     `bass: ${vcc("bass")}.scale("${bassScale}").s("ebass").lpf(700)`,
     `mel: ${vcc("mel")}.scale("${melScale}").s("piano")`,
   ].join("\n")}`;
-/** Everything in F major; bars 9–12 wait to lift to G. */
-const MAKE_STARTER = makeSong("F Dm Bb C", "F1:major", "F4:major");
+/** Give just the first F. Both choruses need a tune from the player, even after the key plan changes. */
+const SEED = "<7 ~ ~ ~>";
+const MAKE_STARTER = makeSong("F Dm Bb C", "F1:major", "F4:major", SEED);
 const MAKE_LIFTED = makeSong("G Em C D", "<F1:major!8 G1:major!4>", "<F4:major!8 G4:major!4>");
 /**
  * Beyond the brief: D7 (V7/ii) leads the verse into Gm; B♭ turns to B♭m (iv, borrowed from F minor) in bar 3
@@ -147,7 +148,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U15", "U16", "U17"],
   gated: ["H12", "H13", "H14"],
   levelSetting: ["E12a", "E12b", "E13"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "fact",
@@ -319,11 +320,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-last-chorus",
-    version: 3,
+    version: 4,
     role: "checkpoint",
     title: "The last chorus lifts",
     prompt:
-      "Lift the last chorus from F to G. After each `arrange()`, give the moving tune and bass 8 bars of F major and 4 of G major. Move each chord in `chordsChorus2` up a whole step. For extra colour, try an applied or borrowed chord in the verse or chorus.",
+      "Sing a four-bar hook in F. Write it in `melChorus`, keeping or replacing the first note. Let the tune move through both halves of each chorus. Lift the last chorus to G in bars 9–12. Listen for the change in tune, bass and chords. Try an applied or borrowed chord in the verse.",
     skills: [{ skill: "H14", w: 1 }],
     hints: null,
     key: F_MAJOR,
@@ -385,6 +386,19 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         response: { code: MAKE_STARTER },
         expect: "fail",
         feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a key plan alone leaves the chorus with only one note",
+        response: { code: makeSong("G Em C D", "<F1:major!8 G1:major!4>", "<F4:major!8 G4:major!4>", SEED) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a spare chorus in long notes",
+        response: {
+          code: makeSong("G Em C D", "<F1:major!8 G1:major!4>", "<F4:major!8 G4:major!4>", "<7 5 3 6>"),
+        },
+        expect: "pass",
       },
       {
         name: "minimal: the last chorus lifted on every line",

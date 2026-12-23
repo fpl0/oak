@@ -131,7 +131,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L01",
-  version: 9,
+  version: 10,
   title: "Tritone Substitution",
   objective: "I can swap a V7 for the dominant a tritone away and hear the bass slide home.",
   key: C,

@@ -34,7 +34,7 @@ export const ladder: readonly LadderLevelDef[] = [
     grading: "auto",
     layers: ["bass", "chords"],
     generator: "ladder.loop",
-    pass: 0.8,
+    pass: 0.85,
   },
   {
     level: 4,

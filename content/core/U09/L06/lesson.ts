@@ -251,7 +251,7 @@ const ENDS = (modes: string[] | undefined, label: string, required: boolean): Ru
 
 export default defineLesson({
   id: "U09.L06",
-  version: 5,
+  version: 6,
   title: "Endings",
   objective:
     "I can end a song on purpose: parts that leave in turn, a loop that shrinks, a fade, or a last chord or hit.",

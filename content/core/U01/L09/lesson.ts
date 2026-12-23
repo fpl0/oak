@@ -22,7 +22,7 @@ const HALF = hook(".slow(2)");
 const DOUBLE = hook(".fast(2)");
 /** Identical short hats keep even the late offbeat inside the two-bar comparison. */
 const compareHats = (swing = "") =>
-  code(linn("kick", KICK_HOOK, swing), linn("snare", BACKBEAT), linn("hats", "[hh ~]*8", swing, ".gain(.5)"));
+  code(linn("kick", "bd ~ bd ~"), linn("snare", BACKBEAT), linn("hats", "[hh ~]*8", swing, ".gain(.5)"));
 const EVEN = compareHats();
 const ROLLING = compareHats(".swingBy(1/3, 4)");
 
@@ -52,7 +52,7 @@ const DRUM_MATCH = {
 
 export default defineLesson({
   id: "U01.L09",
-  version: 7,
+  version: 8,
   title: "Copy That Groove",
   objective: "I can copy a drum groove by ear and play the same groove at half or double time.",
   key: { tonic: "C", mode: "major" },
@@ -84,6 +84,8 @@ export default defineLesson({
         skills: [{ skill: "R05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Mark the beat with your foot or your hand. Clap the snare in each version. Which one leaves the longest gap between claps?",
         items: [
           {
             code: HOOK,
@@ -316,14 +318,14 @@ export default defineLesson({
         kind: "identify",
         id: "leans-back",
         reviewPart: { track: "hats", label: "The hats alone" },
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Tap your foot on the beat and listen to the hats between the taps. Which card has hats that lean back and roll instead of ticking evenly?",
         skills: [{ skill: "R05", w: 1 }],
         hints: ladder(
           "Compare the hats in A and B. Are the gaps between them all the same?",
-          "In one version every hat sits exactly halfway between two beats. In the other, the hat between two beats arrives late.",
+          "In one version the second hat of each pair sits halfway between two beats. In the other it arrives later.",
           "Tap your foot on the beat and listen to what happens between two taps.",
         ),
         stimulus: { src: "code", code: EVEN, bars: 2, showCode: false },

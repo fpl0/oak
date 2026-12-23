@@ -588,7 +588,10 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
   regrouped: {
     doc: "R2.L03 (hemiola): the same six pulses of a bar grouped both ways in the piece: some bars accent 3+3, others 2+2+2.",
     usedBy: ["R2.L03"],
-    params: { track: track("Default: any learner line.") },
+    params: {
+      track: track("Default: any learner line."),
+      minPitchClasses: num("Minimum distinct simultaneous pitches by note name, for chord attacks."),
+    },
   },
   "polymeter-cycle": {
     doc: "R2.L05: track `a` repeats a cycle whose length is not a bar (it crosses the bar line) and lines up with the bar again after `periodBars` (`polymeterPeriodBars`), while `b` keeps the bar.",
@@ -597,6 +600,7 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       a: track("The polymetric line.", true),
       b: track("The line that keeps the bar.", true),
       periodBars: num("Default: whatever the cycle gives, at least 2."),
+      kickAndSnare: { kind: "boolean", doc: "Hear the cycle on the kick and the steady bar on the snare." },
     },
   },
   "clave-aligned": {
@@ -663,7 +667,11 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
   "slices-reordered": {
     doc: "A2.L04: a sample is cut into at least `minSlices` slices (begin/end or `slice` events) and they play in an order other than the sample's own.",
     usedBy: ["A2.L04"],
-    params: { track: track("Default: the line playing the sample."), minSlices: num("Default 4.") },
+    params: {
+      track: track("Default: the line playing the sample."),
+      minSlices: num("Default 4."),
+      samples: { kind: "strings", doc: "Count only cuts made from these recorded sources." },
+    },
   },
   interlock: {
     doc: "R1.L04 (the R1 spec's request, Wave 7 Build): parts that interlock like gears, read on the 16th grid of each bar: at most `maxShared` of the places played (beat 1 left out) are played by two parts or more, each part has at least `minOwn` places of its own a bar, and together they cover at least `minCover` of the 16 places. A part more than 24 dB under the loudest does not count.",
@@ -692,6 +700,10 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       ),
       backgroundMinDb: num("Minimum drop from the middle part to the background in dB. Default 1."),
       backgroundMaxDb: num("Maximum drop from the middle part to the background in dB. Default 18."),
+      pitchedParts: {
+        kind: "boolean",
+        doc: "Compare a moving melody, two or more chord tones sounding together and a pitched background.",
+      },
     },
   },
 };

@@ -11,7 +11,7 @@ import { bpmToCps } from "@oak/theory";
 import { clsx } from "clsx";
 import { Headphones, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { exportErrorText, pieceLength, renderableCode } from "../capstone/export.ts";
+import { exportErrorText, renderSource } from "../capstone/export.ts";
 import { matchedText, samePlaceIn } from "../capstone/tracks.ts";
 import { analyzeCode } from "../lib/grader-client.ts";
 import { stopAllAudio } from "../lib/oak.ts";
@@ -148,6 +148,8 @@ export function MatchedCompare({
   };
   const stop = () => {
     abort.current?.abort();
+    abort.current = null;
+    setPhase((phase) => (phase === "rendering" ? "idle" : phase));
     release();
     stopNode();
   };
@@ -166,15 +168,13 @@ export function MatchedCompare({
     setError(null);
     setProgress(0);
     try {
-      // A loop is rendered for its own length (the renderer takes only a piece that says where it ends).
-      const code = async (src: string) => renderableCode(src, await pieceLength(src, analyzeCode));
       const pieces: Record<string, ComparisonAudio> = {};
       for (const [i, s] of sides.entries()) {
+        const source = await renderSource(s, (code, options) => analyzeCode(code, options, ctrl.signal));
+        if (ctrl.signal.aborted) return false;
         const piece = await renderPiece({
           ...(s.meter && s.defaultBpm ? { defaultCps: bpmToCps(s.defaultBpm, s.meter) } : {}),
-          ...(s.meter
-            ? { code: s.code, loopBars: s.loopBars ?? (await pieceLength(s.code, analyzeCode, s.meter)) }
-            : { code: await code(s.code) }),
+          ...source,
           ...(s.pickupStart && { pickupStart: s.pickupStart }),
           band: s.band,
           key: s.key,
@@ -249,6 +249,9 @@ export function MatchedCompare({
       setPhase("error");
       return;
     }
+    // A failed unlock leaves a valid render in the cache for the next click.
+    setPhase("ready");
+    setError(null);
     const ctx = oak.ctx as AudioContext;
     const was = node.current;
     const piece = r.pieces[side] as ComparisonAudio;

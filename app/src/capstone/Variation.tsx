@@ -197,7 +197,7 @@ function Compare(
         if (ev.ok) {
           const n = normalize(ev, { meter: p.meter });
           error =
-            pieceBars(next, n.all) === p.bars
+            pieceBars(next, n.all, ev.bars) === p.bars
               ? checkVariation(spot, notes, truncate(n, p.bars).all)
               : "This edit changes the length of the piece. Try a different note.";
         }

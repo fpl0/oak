@@ -8,11 +8,15 @@ export const DONE_KEY = "oak.drills.done.v1";
 export const SUMMARY_KEY = "oak.drills.warmup-summary.v1";
 
 /** Call only after a successful course restart, data reset or backup import. */
-export function forgetReviewCache(host: Pick<Window, "localStorage" | "sessionStorage"> = window) {
+export function forgetReviewCache(
+  host: Pick<Window, "localStorage" | "sessionStorage"> = window,
+  scope: "all" | "tab" = "all",
+) {
   for (const [area, keys] of [
     ["localStorage", [FACT_SITTINGS_KEY, INFLIGHT_KEY, DONE_KEY, SUMMARY_KEY]],
     ["sessionStorage", [FACT_SITTINGS_KEY, FACT_ROUND_KEY, FACT_REVIEW_KEY]],
   ] as const) {
+    if (scope === "tab" && area === "localStorage") continue;
     try {
       for (const key of keys) host[area].removeItem(key);
     } catch {

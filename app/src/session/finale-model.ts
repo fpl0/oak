@@ -12,7 +12,7 @@ import { routeOfItem, type Target } from "../lib/session-route.ts";
 export const FINALE_COPY = {
   heading: "You finished the core. Side A is complete.",
   under:
-    "Both parts of the core finale are released: your own single, and a standard taken down by ear. You can compose a song and transcribe one.",
+    "You released your single and your arrangement of a standard. The liner notes mark revealed answers. Try a phrase from an unfamiliar tune by ear, without hints.",
   canDoHeading: "What you can now do",
   newToday: "new today",
   canDoLink: "See all of them",

@@ -142,6 +142,20 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
     session.current?.close();
     session.current = null;
   };
+  // The permission step stays reachable for people setting up a new mic.
+  // A new Quiet choice still cancels an open meter or a measurement.
+  const wasQuiet = useRef(quiet);
+  useEffect(() => {
+    const switchedOn = quiet && !wasQuiet.current;
+    wasQuiet.current = quiet;
+    if (!switchedOn || only === "noise" || only === "bleed") return;
+    abortRef.current?.abort();
+    stopLive();
+    closeInput();
+    setHeard(false);
+    setPhase("ask");
+    setError(null);
+  }, [quiet, only]);
   // Leaving the screen closes the mic, whatever phase it was in.
   useEffect(() => {
     mounted.current = true;
@@ -602,6 +616,11 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
     >
       {sub === 1 && (
         <div className="flex flex-col gap-3">
+          {quiet && phase === "ask" && (
+            <p className="text-sm text-text-2">
+              Quiet mode is on. Allow the microphone to start a new check.
+            </p>
+          )}
           {(phase === "ask" || phase === "opening") && later && (
             <Callout tone="info" title="No mic, or not today?">
               Quiet mode is a full way through Oak: singing steps become listening steps, and nothing is

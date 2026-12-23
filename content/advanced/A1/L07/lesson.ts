@@ -117,7 +117,7 @@ const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straigh
 
 export default defineLesson({
   id: "A1.L07",
-  version: 7,
+  version: 8,
   title: "FM & Supersaw",
   objective: "I can build a bright or bell-like sound with FM, and hear what makes a supersaw wide.",
   key: { tonic: "C", mode: "major" },

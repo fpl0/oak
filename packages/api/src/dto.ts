@@ -4159,6 +4159,7 @@ export const ScrapSchema = z.object({
 export type Scrap = z.infer<typeof ScrapSchema>;
 /** Save a line as a scrap (from a lesson, a capture, or a line of a take in the edit view). */
 export const ScrapCreateSchema = z.strictObject({
+  idempotencyKey: IdempotencyKeySchema.optional(),
   role: z.enum(SCRAP_ROLES).nullable(),
   label: z.string().min(1).max(64).nullable(),
   code: z.string().min(1).max(8000),

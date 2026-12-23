@@ -83,7 +83,7 @@ const which = (
 ): IdentifyEx => ({
   kind: "identify",
   id: `which-minor-${n}`,
-  version: 2,
+  version: 3,
   role: "check",
   prompt: `Climb ${n}. Pick its form of minor.`,
   skills: [{ skill: "S08", w: 1 }],
@@ -146,7 +146,7 @@ export default defineLesson({
       kind: "listen",
       title: "A smoother climb",
       minutes: 0.5,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: false },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",

@@ -69,7 +69,7 @@ const singHome = (
   kind: "sing",
   id,
   key,
-  version: 2,
+  version: 3,
   role: "practice",
   prompt,
   skills: [
@@ -358,30 +358,30 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "left-and-right",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Find the side where the riff plays backwards: left, right or middle. Use headphones. `.pan(.3)` places the Rhodes; `.jux(rev)` plays the riff twice at once, once as written and once backwards. Run the code, then pick the side.",
+          "Run the vamp. `.pan(.3)` moves the Rhodes a little left. On the guitar, `.jux(rev)` plays the riff together with its backwards copy. Listen or trace the first bar on the roll. Compare the first and last eighths with the written pattern.",
         skills: [{ skill: "E10", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Listen to bar 1: the riff as written starts on D on beat 1. The backwards copy starts later, after a rest, and ends on D. Which ear hears that one?",
+            "Read the first and last steps of bar 1 on the guitar. Reversing the bar trades their places. Where does the opening D go?",
         },
         hints: ladder(
-          "Listen to one ear at a time: take one side of the headphones off. Does that side play the riff as written in the code?",
+          "Find the first D in the written guitar pattern. Is the last step another D or a rest?",
           "`.jux()` sends the line as written to one side and the changed copy to the other. `rev` is the change: the bar played backwards.",
-          "In bar 1, the written riff starts on D right on beat 1, and it is on the left. Listen for the copy that starts after a rest and ends on D instead.",
+          "Read the first bar from right to left. It begins with a rest. What is the last note you reach?",
         ),
         code: { starter: MAKE_STARTER },
         mustPlayLoops: 1,
         questions: [
           {
             q: "choice",
-            prompt: "Where is the riff played backwards?",
+            prompt: "Which version starts with a rest and ends on D in bar 1?",
             options: [
-              { id: "right", label: "On the right" },
-              { id: "left", label: "On the left" },
-              { id: "middle", label: "In the middle, under the written one" },
+              { id: "right", label: "The backwards copy on the right" },
+              { id: "left", label: "The written riff on the left" },
+              { id: "middle", label: "Both versions" },
             ],
             correct: ["right"],
           },
@@ -443,7 +443,7 @@ export default defineLesson({
         ],
         // Keep the mode and note in the rule's detail visible.
         hints: ladder(
-          "Choose a mood first: rock (Mixolydian), funk (Dorian), floating (Lydian) or dark (Phrygian). Then find the one note that says it.",
+          "Choose major or minor for the chord on D. Now sing one step you want to change in the scale. Which mode has that note?",
           "The colour notes on D: B for Dorian, E♭ for Phrygian, C over a D major chord for Mixolydian, G♯ for Lydian. `n` counts from 0, so degree 6 is `n` 5.",
           "Dorian in two moves: the changes become `<Dm7 G7>`, and one riff note on beat 1 or 3 becomes a `5`.",
         ),

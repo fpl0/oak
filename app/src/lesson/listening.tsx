@@ -285,7 +285,15 @@ export function PredictionPlayback({
           <>
             <LoopGuide
               controls={controls}
-              items={[{ code: ex.code, bars: ex.bars, caption: "Compare the sound with your prediction." }]}
+              items={[
+                {
+                  code: ex.code,
+                  bars: ex.bars,
+                  caption: heard
+                    ? "Compare the sound with your prediction."
+                    : "Before you continue, play the whole loop to hear how your guess compares.",
+                },
+              ]}
               selected={0}
               heard={new Set(heard ? [0] : [])}
               onChoose={() => {}}

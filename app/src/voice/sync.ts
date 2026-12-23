@@ -43,7 +43,7 @@ export function announceQuiet(quiet: boolean): void {
   ch.close();
 }
 
-export function useVoiceSync(): void {
+export function useVoiceSync() {
   const qc = useQueryClient();
   const voice = useVoiceState();
   const quiet = voice.data?.quiet;
@@ -81,4 +81,5 @@ export function useVoiceSync(): void {
     if (quiet !== undefined && heard.current === quiet) heard.current = null;
     prev.current = quiet;
   }, [quiet]);
+  return voice;
 }

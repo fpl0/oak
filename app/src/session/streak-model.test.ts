@@ -90,6 +90,9 @@ describe("streak copy (contracts §7.8): calm, no loss framing", () => {
       "UTC",
     );
     expect(line).toBe("Last week is 1 day short. Practise before Wednesday 04:00 and it's tied over.");
+    const tie = { weekStart: "2026-11-02", missingDays: 2, until: "2026-11-11T04:00:00.000Z" };
+    expect(repairLine(tie, "UTC")).toContain("Monday and Tuesday");
+    expect(repairLine({ ...tie, missingDays: 1 }, "UTC", true)).toContain("Tuesday");
     expect(repairLine(null)).toBeNull();
     for (const s of [line ?? "", goalLine(fixtureStreak()), streakLine(fixtureStreak())])
       expect(s).not.toMatch(/miss|lose|lost|break|broke|hours? left|!/i);

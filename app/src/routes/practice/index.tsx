@@ -52,13 +52,15 @@ import { puzzles } from "../../listen/rebuild/puzzles.ts";
 import { EarPracticeLink, ListenAgain, StudyLink, TryMelody } from "../../listen/StudyRoom.tsx";
 import { RoutineBuilder } from "../../session/today/RoutineBuilder.tsx";
 import { trackNote } from "../../session/tracks-model.ts";
+import { CompositionPractice } from "../../studio/composition/Composition.tsx";
 import { buttonClass } from "../../ui/kit/Button.tsx";
 import { Card, Chip, EmptyState, Page, PageHeader } from "../../ui/kit/basics.tsx";
 import { ErrorState, LoadingState } from "../../ui/kit/QueryState.tsx";
 import { withoutDone } from "./review.tsx";
 
 export const Route = createFileRoute("/practice/")({
-  validateSearch: (s: Record<string, unknown>): { deck?: string; leaf?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { deck?: string; leaf?: string; compose?: string } => ({
+    ...(typeof s.compose === "string" && s.compose.length < 12 ? { compose: s.compose } : {}),
     ...(typeof s.deck === "string" && s.deck.length < 100 ? { deck: s.deck } : {}),
     ...(typeof s.leaf === "string" && s.leaf.length < 12 ? { leaf: s.leaf } : {}),
   }),
@@ -133,7 +135,9 @@ function FamilyCard({ def, data, track }: { def: FamilyDef; data: DrillData; tra
               role="img"
             />
           )}
-          {status !== "locked" && <Chip tone={chip.tone}>{chip.label}</Chip>}
+          {status !== "locked" && (
+            <Chip tone={quietBlocked ? "neutral" : chip.tone}>{quietBlocked ? "Needs mic" : chip.label}</Chip>
+          )}
         </span>
       </div>
       {status === "locked" && (
@@ -226,6 +230,8 @@ function PracticeHub() {
 }
 
 function DrillHub({ state }: { state: ReturnType<typeof useDrillData> }) {
+  const { compose, ...search } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const due = useDue();
   const remaining = due.data ? withoutDone(due.data) : null;
   const hasReview = (remaining?.items.length ?? 0) > 0;
@@ -267,6 +273,19 @@ function DrillHub({ state }: { state: ReturnType<typeof useDrillData> }) {
         </div>
         <img alt="" src={headphones} className="hidden max-h-52 w-[38%] object-cover @[42rem]:block" />
       </section>
+      {state.status === "ready" && (
+        <CompositionPractice
+          completed={state.data.completed}
+          requested={compose}
+          onSelect={(id) =>
+            void navigate({
+              search: id ? { ...search, compose: id } : search,
+              replace: true,
+              resetScroll: false,
+            })
+          }
+        />
+      )}
       <ListenAgain />
       {state.status === "loading" ? (
         <LoadingState rows={4} label="Loading drills" />
@@ -463,11 +482,7 @@ function Stages({ data }: { data: DrillData }) {
         </section>
       )}
       {groups.map((g) => {
-        const open = g.families.filter((d) =>
-          ["unlocked", "resting", "mastered"].includes(
-            familyStatus(d, data.states.get(d.id), data.completed),
-          ),
-        ).length;
+        const open = g.families.filter(available).length;
         const mastered = g.families.filter(
           (d) => familyStatus(d, data.states.get(d.id), data.completed) === "mastered",
         ).length;
@@ -529,7 +544,11 @@ function Tracks({ data, families }: { data: DrillData; families: Record<TrackKey
       {keys.map((k) => {
         const fams = families[k].filter((d) => !isComposite(d));
         const status = (d: FamilyDef) => familyStatus(d, data.states.get(d.id), data.completed);
-        const open = fams.filter((d) => ["unlocked", "resting", "mastered"].includes(status(d))).length;
+        const open = fams.filter(
+          (d) =>
+            ["unlocked", "resting", "mastered"].includes(status(d)) &&
+            quietPracticeOf(d, data.profile.quiet) !== "waits",
+        ).length;
         const mastered = fams.filter((d) => status(d) === "mastered").length;
         const line = lineOf(k);
         return (

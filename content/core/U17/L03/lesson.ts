@@ -139,7 +139,7 @@ const HOW_AGAIN =
 const howPart = (id: string, prompt: string, stimulus: string, answer: string): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 3,
+  version: 4,
   role: "check",
   prompt,
   skills: [

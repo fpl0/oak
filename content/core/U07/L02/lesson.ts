@@ -60,7 +60,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L02",
-  version: 7,
+  version: 8,
   title: "Motif & Variation",
   objective:
     "I can build a tune from one short idea: repeat it, move it to another degree, and play it backwards.",

@@ -10,7 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { apiUrl, callApi, callDestructive } from "./api.ts";
-import { syncProfileEpoch } from "./course-cache.ts";
+import { forgetCourseCache, syncProfileEpoch } from "./course-cache.ts";
 
 // --- generic -------------------------------------------------------------------------------------
 
@@ -24,7 +24,7 @@ export function apiQuery<N extends JsonEndpointName>(name: N, input?: EndpointIn
     queryKey: apiKey(name, input),
     queryFn: async ({ signal }) => {
       const data = await callApi(name, input, { signal });
-      if (name === "bootstrap") {
+      if (name === "bootstrap" && !signal.aborted) {
         const createdAt = (data as EndpointOutput<"bootstrap">).profile?.createdAt;
         syncProfileEpoch(createdAt);
       }
@@ -75,13 +75,19 @@ export function useDestructiveMutation<N extends ConfirmEndpointName>(
   return useMutation<
     EndpointOutput<N> | null,
     Error,
-    { target: string; question: string; input?: EndpointInput<N> }
+    { target: string; question: string; input?: EndpointInput<N>; onCourseReplaced?: (name: N) => void }
   >({
     mutationKey: ["api", name],
     mutationFn: ({ target, question, input }) => callDestructive(name, target, question, input),
-    onSuccess: async (data) => {
+    onSuccess: async (data, { onCourseReplaced }) => {
       if (data === null) return;
       if (name === "data.reset" || name === "data.restart" || name === "backup.import") {
+        // Bootstrap can run immediately during resetQueries. Retire the old
+        // profile date before the new one arrives, only after confirmation.
+        forgetCourseCache(name === "data.restart");
+        // Stop input across tabs as soon as the server confirms the change.
+        // Waiting for every active query can leave a microphone running.
+        onCourseReplaced?.(name);
         await qc.resetQueries({ queryKey: ["api"] });
       } else await invalidate(qc, invalidates);
     },
@@ -119,7 +125,8 @@ export const useProfileUpdate = () => {
   });
 };
 export const useCalibrationRun = () =>
-  useApiMutation("profile.calibration", ["profile.get", "bootstrap", "profile.calibrations"]);
+  // Measuring a new input can end Quiet mode. A sweep changes the saved voice range.
+  useApiMutation("profile.calibration", ["profile.get", "bootstrap", "profile.calibrations", "voice.get"]);
 
 // --- session ------------------------------------------------------------------------------------
 

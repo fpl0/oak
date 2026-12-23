@@ -1,5 +1,6 @@
 import type { KeySpec, NEvent } from "@oak/content-kit";
 import { instrumentMidi } from "@oak/grader";
+import { stripComments } from "@oak/grader/song";
 import { noteToMidi, tempoLine } from "@oak/theory";
 import { toneName } from "../../lib/tone-name.ts";
 import type { StarterSong } from "../../studio/templates.ts";
@@ -241,7 +242,10 @@ export function compareOpening(t: Tune, part: Part, pitch: number, sound: Openin
 }
 function voiced(text: string, sound: string) {
   const part = expression(text);
-  return /\.(?:s|sound)\s*\(/.test(part) ? part : `${part}.s("${sound}")`;
+  const visible = stripComments(part).trimEnd();
+  if (/\.(?:s|sound)\s*\(/.test(visible)) return part;
+  // Insert before a trailing comment so the requested instrument sounds.
+  return `${part.slice(0, visible.length)}.s("${sound}")${part.slice(visible.length)}`;
 }
 export function music(t: Tune, melody: string, band: boolean) {
   return [tempoLine(t.bpm, METER), `melody: ${voiced(melody, "piano")}`, ...(band ? t.band : [])].join("\n");

@@ -114,7 +114,7 @@ const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straigh
 
 export default defineLesson({
   id: "A1.L04",
-  version: 11,
+  version: 12,
   title: "Space",
   objective: "I can put my loop in a room and give a part echoes in time, each part in its own space.",
   key: { tonic: "C", mode: "major" },

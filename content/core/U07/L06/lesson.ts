@@ -106,7 +106,7 @@ const ENDINGS = CADENCE_OPTIONS.filter((o) => ["PAC", "IAC", "HC"].includes(o.id
 
 export default defineLesson({
   id: "U07.L06",
-  version: 9,
+  version: 10,
   title: "Question & Answer",
   objective:
     "I can write a four-bar question that stops open and a four-bar answer that starts the same way and comes home.",

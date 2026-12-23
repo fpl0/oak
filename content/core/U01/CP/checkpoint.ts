@@ -15,15 +15,15 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U01"],
   gated: ["R02", "R03", "R04", "R05", "R06", "R07", "R08", "N01"],
   levelSetting: ["R01", "E01"],
-  version: 3,
+  version: 4,
   authored: [
     {
       kind: "code-modify",
       id: "tempo-and-rest",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "Change the tempo to **108** beats per minute, and make beat 4 silent with a rest. Keep beats 1, 2 and 3 as they are, so the line still has four words.",
+        "Change the tempo to **108** beats per minute, and make beat 4 silent with a rest. Keep one drum hit on each of beats 1, 2 and 3. You can choose the drums.",
       skills: [
         { skill: "R02", w: 0.4 },
         { skill: "R06", w: 0.4 },
@@ -34,6 +34,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       reference: { solutions: [`${T(108)}drums: s("bd sd bd ~")`], bars: 1 },
       matcher: { m: "rhythm", tol: [0, 1], durations: false, perRole: false, displacementCredit: 0.5 },
       constraints: [{ c: "tempo", bpm: 108 }],
+      pass: 1,
       target: { audible: true },
       // The catalog says "missing hit": this says how to keep the bar four beats long.
       feedbackText: {
@@ -66,7 +67,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "code-modify",
       id: "backbeat-three-lines",
-      version: 2,
+      version: 3,
       role: "checkpoint",
       prompt:
         "Make a backbeat on three lines. Keep the `kick:` line as it is. In the outlined area, add a `snare:` line with `sd` on beats 2 and 4. Make the hats play two per beat, eight in the bar.",
@@ -78,6 +79,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       code: { starter: `${T(100)}kick: s("bd ~ bd ~")\n⟪hats: s("hh hh hh hh")⟫` },
       reference: { solutions: [BEAT("bd ~ bd ~", "~ sd ~ sd", "hh*8")], bars: 1 },
       matcher: { m: "rhythm", tol: [0, 1], durations: false, perRole: true, displacementCredit: 0.5 },
+      pass: 1,
       constraints: [{ c: "labels", min: 3 }, { c: "edit-only-regions" }],
       target: { audible: true },
       // The catalog says "labeled parts" and only "check where it starts": these say what goes where.
@@ -98,6 +100,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           response: { code: `${T(100)}kick: s("bd ~ bd ~")\nhats: s("hh hh hh hh")` },
           expect: "fail",
           feedback: ["code.unchanged"],
+        },
+        {
+          name: "a missing final hat",
+          response: { code: BEAT("bd ~ bd ~", "~ sd ~ sd", "hh hh hh hh hh hh hh ~") },
+          expect: "fail",
+          feedback: ["rhythm.missing"],
         },
         {
           name: "snare on 1 and 3",
@@ -152,19 +160,19 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-groove",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     prompt:
-      "Write a two-bar groove with anything from this unit you like. Keep the snare on beats 2 and 4 in every bar.",
+      "Write a backbeat from memory. Give beats 2 and 4 a snare in every bar. Keep it off 1 and 3. Repeat one bar or let the second bar answer the first.",
     skills: [{ skill: "R04", w: 1 }],
     hints: null,
-    code: { starter: BEAT("bd ~ bd ~", "~ sd ~ sd", "hh*8", 96) },
+    code: { starter: `${T(96)}kick: s("bd")` },
     bars: [2, 4],
     saveAs: "sketch",
     rubric: [
       {
         id: "backbeat",
-        label: "Snare on beats 2 and 4 in every bar",
+        label: "Snare on 2 and 4 in every bar, clear of 1 and 3",
         required: true,
         skills: ["R04"],
         rule: "onsets",
@@ -173,6 +181,10 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         contains: [
           [1, 4],
           [3, 4],
+        ],
+        excludes: [
+          [0, 1],
+          [1, 2],
         ],
         perBar: true,
       },
@@ -190,9 +202,20 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     tests: [
       {
         name: "the starter as it came",
-        response: { code: BEAT("bd ~ bd ~", "~ sd ~ sd", "hh*8", 96) },
+        response: { code: `${T(96)}kick: s("bd")` },
         expect: "fail",
-        feedback: ["make.unchanged"],
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "snare on every beat hides the backbeat",
+        response: { code: BEAT("bd ~ bd ~", "sd*4", "hh*8", 96) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the previous starter is still a valid backbeat",
+        response: { code: BEAT("bd ~ bd ~", "~ sd ~ sd", "hh*8", 96) },
+        expect: "pass",
       },
       {
         name: "minimal: a kick moved to the and of 2",

@@ -51,13 +51,14 @@ const fakeOak = {
 
 mock.module(new URL("../lib/oak.ts", import.meta.url).pathname, () => ({ getOak: () => oakPromise }));
 mock.module(new URL("../lib/queries.ts", import.meta.url).pathname, () => ({
+  useProfile: () => ({ data: { quiet: false, inputKind: "builtin" } }),
   useSketchCreate: () => ({ mutateAsync: async () => ({}) }),
 }));
 mock.module(new URL("../studio/scraps/queries.ts", import.meta.url).pathname, () => ({
   useScrapCreate: () => ({ mutateAsync: async () => ({}) }),
 }));
-mock.module(new URL("../voice/use-voice.ts", import.meta.url).pathname, () => ({
-  useVoice: () => ({ quiet: { quiet: false } }),
+mock.module(new URL("../voice/sync.ts", import.meta.url).pathname, () => ({
+  useVoiceSync: () => ({ data: { quiet: false } }),
 }));
 mock.module(new URL("../transcribe/HumDialog.tsx", import.meta.url).pathname, () => ({
   HumDialog: () => null,

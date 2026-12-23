@@ -35,7 +35,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** The doo-wop order I vi IV V with a bass on the root (beats 1 and 3) and the 5th above it (beat 4). */
-const DOO_WOP = "<0 5 3 4>";
+// The bass gives the first root alone. Let the ear catch the attack before adding the piano.
+const DOO_WOP = "<~ 5 3 4>";
 const HOOK_BASS = "<[0 ~ 0 4] [5 ~ 5 9] [3 ~ 3 7] [4 ~ 4 8]>";
 const toned = (tone: string) => code(chords(DOO_WOP), bass(HOOK_BASS, tone));
 const EBASS = toned('.s("ebass").lpf(600)');
@@ -88,7 +89,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U08.L05",
-  version: 9,
+  version: 10,
   title: "Bass Dictation & Tone",
   objective: "I can take a bass line down by ear, and give a bass its tone.",
   key: { tonic: "C", mode: "major" },
@@ -109,12 +110,12 @@ export default defineLesson({
       kind: "listen",
       title: "One line, three tones",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: false },
       example: { id: "hook", code: FINGER, bars: 4 },
       exercise: {
         kind: "listen",
         id: "one-line-three-tones",
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
           "Compare the same line on three bass sounds. Which sound makes the start of each note clearest? Which would you keep under the piano?",

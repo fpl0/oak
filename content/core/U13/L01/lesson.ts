@@ -100,7 +100,7 @@ const earPart = (
 ): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "R10", w: 1 }],
@@ -544,10 +544,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-pushed-groove",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Push the Rhodes chords ahead of the beat with `.early()`, so at least two of them start before a beat and ring through it. Your loop then plays your song's intro, both verses and its ending. Then, if you like, push the bass with them, try a sixteenth, or give the chords a rhythm with `.struct()`.",
+          "Push the Rhodes chords with `.early()`. Let two or more chords start between beats or a full beat before the bar line. Hold each past the next beat. Try a sixteenth push or let the bass join in. Your groove plays the intro, both verses and the ending.",
         skills: [{ skill: "R10", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -555,12 +555,12 @@ export default defineLesson({
         rubric: [
           {
             id: "chords-off-the-beat",
-            label:
-              "At least two chords on the `chords:` line start between beats and ring through the next beat",
+            label: "At least two chords on `chords:` arrive early and ring through the next beat",
             required: true,
             skills: ["R10"],
             rule: "syncopation",
             track: "chords",
+            heldChordBars: 8,
             min: 2,
           },
           {
@@ -570,6 +570,7 @@ export default defineLesson({
             skills: ["R10"],
             rule: "syncopation",
             track: "bass",
+            heldAcrossBeatBars: 8,
             min: 2,
           },
           {
@@ -582,6 +583,7 @@ export default defineLesson({
             max: 108,
           },
         ],
+        feedbackText: { "rubric.unmet": "{label}. {detail}." },
         hints: ladder(
           "The Rhodes should reach each new chord before the bass does. Which line gets the call?",
           "The Rhodes line takes the call: `.early()` after `.voicing()`, with a share of the bar as its number.",
@@ -606,12 +608,24 @@ export default defineLesson({
                 'kick: s("bd ~ ~ ~ bd ~ ~ bd")',
                 SNARE,
                 HATS,
-                'bass: chord(changes).rootNotes(2).struct("x ~ ~ ~ x ~ ~ ~").early(1/8).s("fingerbass").lpf(800)',
-                'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ ~ ~").early(1/8).s("rhodes")',
+                'bass: chord(changes).rootNotes(2).struct("x ~ x ~").early(1/8).s("fingerbass").lpf(800)',
+                'chords: chord(changes).voicing().struct("x@2 ~ x@2 ~ x@2").early(1/8).s("rhodes")',
                 'mel: n("<[~ 4 ~ 2] [~ 4 ~ 1] [~ 3 ~ 0] [~ 1 2 ~]>").scale("C5:major").s("piano")',
               ].join("\n")}`,
             },
             expect: "pass",
+          },
+          {
+            name: "right time but released before the beat",
+            response: { code: groove(MAKE_LOOP, chords(EARLY_8, "rhodes", "", ".clip(.1)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a staccato offbeat with only a rest on the beat",
+            response: { code: groove(MAKE_LOOP, chords(EARLY_8, "rhodes", '.struct("x ~ ~ x ~ ~ ~ ~")')) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "only the bass pushed: the chords still on the beat",

@@ -13,8 +13,8 @@
 // meter per piece). No Band is written in an odd meter (`BAND_METERS`), so every step carries its own backing.
 //
 // The corrections-pass standard (AUTHORING §20.2):
-// - every required rule checks what is HEARD: the kick sounds on both group starts and on no other eighth of the
-//   bar, in every bar (`onsets` with `contains`, `excludes` and `perBar`; a kick at `.gain(0)` is dropped), and
+// - every required rule checks what is HEARD: the kick sounds only on the two group starts
+//   in every bar (`onsets` with `equals` and `perBar`; a kick at `.gain(0)` is dropped), and
 //   the tempo is read in BPM through the meter (`tempo`), so `setcpm(150/4)` put back fails (187.5 BPM);
 // - each graded step pins a WRONG answer that uses the right function: the tempo line divided by four again
 //   (187.5 BPM); 2+3 for 3+2; 3+3 written in six steps; the right kick at `.gain(0)`; in the ear step, a
@@ -129,20 +129,10 @@ const S5_STARTER = fourToFive("150/5", "⟪bd ~ bd ~⟫");
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 const S5_SOLUTION = fourToFive("150/5", "bd ~ ~ bd ~");
 
-/** The kick's two group starts in a bar of 3+2, and every other eighth of the bar. */
+/** The kick's two group starts in a bar of 3+2. */
 const STARTS_32: Rat[] = [
   [0, 1],
   [3, 5],
-];
-const OTHER_EIGHTHS_32: Rat[] = [
-  [1, 10],
-  [1, 5],
-  [3, 10],
-  [2, 5],
-  [1, 2],
-  [7, 10],
-  [4, 5],
-  [9, 10],
 ];
 const KICK_32: RubricRule = {
   id: "kick-three-two",
@@ -151,8 +141,8 @@ const KICK_32: RubricRule = {
   skills: ["R16"],
   rule: "onsets",
   track: "kick",
-  contains: STARTS_32,
-  excludes: OTHER_EIGHTHS_32,
+  drum: "kick",
+  equals: STARTS_32,
   perBar: true,
 };
 
@@ -188,7 +178,7 @@ const withBass = (pattern: string, line: string) =>
 
 export default defineLesson({
   id: "R2.L01",
-  version: 6,
+  version: 7,
   title: "Five & Seven",
   objective:
     "I can write a groove in 5/4 grouped 3+2, set its tempo line, and hear how a bar of 7/8 is grouped.",
@@ -396,7 +386,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "four-to-five",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Rewrite the kick's string with five steps, one per beat, grouped 3+2: a hit on the first beat of each group and rests everywhere else. The tempo line already counts five beats at 150; the kick still has four steps. Done when the kick plays only where each group starts.",
@@ -454,6 +444,18 @@ export default defineLesson({
             feedback: ["code.tempo"],
           },
           {
+            name: "a stray sixteenth tucked inside the first group",
+            response: { code: fourToFive("150/5", "[bd bd ~ ~] ~ ~ bd ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the steps on a snare in the kick line",
+            response: { code: fourToFive("150/5", "sd ~ ~ sd ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "grouped the other way: 2+3",
             response: { code: fourToFive("150/5", "bd ~ bd ~ ~") },
             expect: "fail",
@@ -483,7 +485,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-bar-of-five",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Groove in five",
         prompt:

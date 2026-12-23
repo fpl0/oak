@@ -56,7 +56,7 @@ const TAP_FEEDBACK = {
 
 export default defineLesson({
   id: "U01.L03",
-  version: 10,
+  version: 11,
   title: "Backbeat",
   objective: "I can put the kick on 1 and 3 and the snare on 2 and 4, one labelled line per drum.",
   key: { tonic: "C", mode: "major" },
@@ -139,15 +139,15 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Clap along with the groove. Then mute the lines one at a time with the buttons beside them, and find the line that plays on the beats you clap. Answer below.",
+          "Clap on 2 and 4. Mute one line at a time. Which player lands on those two beats and stays quiet for the rest of the bar?",
         skills: [{ skill: "R04", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Keep clapping while you mute each line in turn. Which line, once muted, leaves your claps on their own?",
+            "Listen to the line alone. If it plays between your claps too, try another line.",
         },
         hints: ladder(
-          "Find the line that plays where your claps land. When you clap along to a song, do you clap on 1 and 3, or on 2 and 4?",
-          "Mute each line in turn and keep clapping. The line whose silence you miss most is the one.",
+          "Clap just twice in a bar, on 2 and 4. Is there a drum that plays exactly that rhythm?",
+          "Listen to each part alone. Count its hits. Which part plays twice, both times with your claps?",
           "The kick plays on 1 and 3, so it is not the kick.",
         ),
         code: { starter: HOOK },
@@ -155,7 +155,7 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "Which line plays the beats people clap on?",
+            prompt: "Which line plays on 2 and 4 only?",
             options: [
               { id: "kick", label: "`kick`" },
               { id: "snare", label: "`snare`" },

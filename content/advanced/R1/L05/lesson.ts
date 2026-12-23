@@ -11,8 +11,8 @@
 // `.late(.01)` 26 ms (a feel). `.nudge()` never unlocks (contracts §3.1 rule 8).
 //
 // The corrections-pass standard (AUTHORING §20.2):
-// - every required rule checks what is HEARD: the cowbell's onsets in both bars (`contains` the moved places,
-//   `excludes` the places it left), and in the Make `displaced-copy`, which finds a figure that comes back with
+// - every required rule checks what is HEARD: the cowbell's exact onsets in both bars,
+//   and in the Make `displaced-copy`, which finds a figure that comes back with
 //   every onset moved by the same amount, the same sounds in the same rhythm (a silent line has no figure);
 // - each graded step pins a WRONG answer that uses the right function: `.late(1)` (a whole bar: the figure lands
 //   where it was), `.late(.25)` on every bar (moved, but nothing to compare it with), `.late(.008)` (a feel, not a
@@ -79,17 +79,14 @@ const BELL_RULE: RubricRule = {
   skills: ["R15"],
   rule: "onsets",
   track: "perc",
-  contains: [
+  section: { bars: [1, 2] },
+  equals: [
     [0, 1],
     [1, 4],
     [3, 8],
     [5, 4],
     [3, 2],
     [13, 8],
-  ],
-  excludes: [
-    [1, 1],
-    [11, 8],
   ],
   perBar: false,
 };
@@ -106,7 +103,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L05",
-  version: 6,
+  version: 7,
   title: "Displacement & Laid-Back Feel",
   objective:
     "I can move a figure to another place in the bar, and tell a moved rhythm from a groove that leans back.",
@@ -281,10 +278,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "move-the-cowbell",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The cowbell plays the clav's figure: 1, 2 and the “and” after 2, every bar. Add one call to the cowbell line so bar 1 stays as it is and bar 2 plays the whole figure one beat later. Keep the rhythm string. Done when bar 2 hits on 2, 3 and the “and” after 3.",
+          "The cowbell plays the clav’s figure on 1, 2 and the “and” after 2. Keep bar 1. In bar 2 move all three hits one beat later, to 2, 3 and the “and” after 3. Can you do it with one call and the same rhythm string?",
         skills: [{ skill: "R15", w: 1 }],
         code: { starter: BELL_STARTER },
         reference: { solutions: [BELL_SOLUTION], bars: 2 },
@@ -293,8 +290,7 @@ export default defineLesson({
         matcher: { m: "rubric", rules: [BELL_RULE] },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
-          "rubric.unmet":
-            "{label}: not yet. Listen to the target: bar 1 starts with the kick, and bar 2 starts a beat later, with the same gaps between the three hits.",
+          "rubric.unmet": "Tap the three cowbell hits in bar 1. Keep the gaps the same in bar 2. {detail}",
         },
         hints: ladder(
           "Use the call that moved the clav in the last step, with one amount per bar.",
@@ -303,6 +299,12 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: BELL_SOLUTION }, expect: "pass" },
+          {
+            name: "the three attacks move but a fourth hit joins them",
+            response: { code: bell('s("<[cb ~ cb cb ~ ~ ~ ~] [~ ~ cb ~ cb cb ~ cb]>")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "the second bar written out",
             response: { code: bell('s("<[cb ~ cb cb ~ ~ ~ ~] [~ ~ cb ~ cb cb ~ ~]>")') },
@@ -405,7 +407,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-figure-moved",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Figure, moved",
         prompt:
@@ -417,12 +419,19 @@ export default defineLesson({
         rubric: [
           {
             id: "figure-displaced",
-            label: "A figure comes back in another bar, moved to another place in the bar",
+            label: "A figure returns an eighth, a dotted eighth or a beat later in another bar",
             required: true,
             skills: ["R15"],
             rule: "custom",
             fn: "displaced-copy",
-            params: { min: 1 },
+            params: {
+              min: 1,
+              by: [
+                [1, 8],
+                [3, 16],
+                [1, 4],
+              ],
+            },
           },
           {
             id: "snare-leans",
@@ -447,7 +456,7 @@ export default defineLesson({
         hints: ladder(
           "Give the figure's line a different `.late()` amount in some bars, so it moves while its rhythm stays.",
           "Give the figure's line an amount per bar inside `< >`: nothing in some bars, a move in others. The rhythm itself stays as written.",
-          "An eighth of a bar is half a beat, a quarter is a beat; keep the move a sixteenth or more, and less than a whole bar.",
+          "An eighth of this bar is half a beat. Count the shift in sixteenths and try two, three or four of them.",
         ),
         tests: [
           {
@@ -505,6 +514,12 @@ export default defineLesson({
           {
             name: "the right function, a whole bar: .late(1) lands where it was",
             response: { code: make(keys(".late(1)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the answer moves just one sixteenth",
+            response: { code: make(keys('.late("<0 0 .0625 .0625>")')) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

@@ -119,7 +119,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" } as const;
 
 /** Verse against chorus, counted in notes per bar: the verse is at least a quarter sparser than the chorus. */
-const thinAgainstThick = (label: string): RubricRule => ({
+const thinAgainstThick = (label: string): Extract<RubricRule, { rule: "contrast" }> => ({
   id: "verse-against-chorus",
   label,
   required: true,
@@ -134,7 +134,7 @@ const thinAgainstThick = (label: string): RubricRule => ({
 
 export default defineLesson({
   id: "A2.L02",
-  version: 7,
+  version: 8,
   title: "Texture & Density",
   objective: "I can thin a section out and fill another, so the full one lands.",
   key: { tonic: "A", mode: "minor" },
@@ -479,10 +479,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "let-the-chorus-land",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Eight bars: a verse and a chorus, both thin. Your chorus plays your song's first chorus. Make it land: give the chorus parts more notes per bar, or a part that plays only there. Keep the tune as it is. Done when the chorus plays clearly more notes per bar than the verse.",
+          "Fill out the chorus. Keep a pitched sound in each half of both sections. Aim for at least a quarter fewer notes per bar in the verse than the chorus. Can you do it while keeping the tune intact?",
         skills: [
           { skill: "D09", w: 0.7 },
           { skill: "F05", w: 0.3 },
@@ -491,7 +491,12 @@ export default defineLesson({
         bars: [8, 8],
         saveAs: "sketch",
         rubric: [
-          thinAgainstThick("Chorus at least a quarter fuller than the verse in notes heard per bar"),
+          {
+            ...thinAgainstThick(
+              "Pitched music in both halves of each section. On average, at least a quarter fewer notes per bar in the verse than the chorus.",
+            ),
+            sectionSound: "pitched",
+          },
           {
             id: "a-part-enters",
             label:
@@ -504,7 +509,7 @@ export default defineLesson({
           },
           {
             id: "the-tune-kept",
-            label: "The tune (`mel`) the same as in the starter",
+            label: "The tune (`mel`) close to the starter in pitch and rhythm, in any octave",
             required: false,
             skills: ["F05"],
             rule: "matches",
@@ -529,6 +534,14 @@ export default defineLesson({
           {
             name: "the starter as it is",
             response: { code: MAKE_STARTER },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the verse cut out entirely",
+            response: {
+              code: chorusWith({ bass: BASS_EIGHT }).replace(/^\w+: .+$/gm, '$&.mask("<0!4 1!4>")'),
+            },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

@@ -25,11 +25,8 @@ const TUNE_IN_D = deg(TUNE, "D4:major");
 const BY_STEP = deg("<[2 3 4 3] [2 1 0 ~]>");
 const BY_LEAP = deg("<[0 4 2 7] [5 1 4 ~]>");
 
-/**
- * The Make starter: eight bars over `band.phrase-8bar` (I IV I V | I IV V I), mostly steps. It pauses on 5
- * over the V of bar 4, as a phrase should, but bar 8 stops on 2 over the home chord: the tune is not
- * finished. Nothing holds 4 over the I chord or 1 over the V (a half step above a chord note).
- */
+// A test phrase for the eight-bar band (I IV I V | I IV V I). The pause on 5 in
+// bar 4 is one possible shape. The learner gets only a first note over the band.
 const PHRASE_START = "[2 1 0 1] [0 1 2 3] [2 1 2 4] [4 ~ ~ ~] [2 1 0 1] [0 1 2 3] [4 3 2 3]";
 const PHRASE = (last: string, sound = "piano", extra = "") =>
   deg(`<${PHRASE_START} ${last}>`, "C4:major", sound, extra);
@@ -40,7 +37,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U03"],
   gated: ["S01", "S02", "S03", "S04", "N03", "M01"],
   levelSetting: ["E03", "E04", "E05", "E07", "V02", "V03", "V04"],
-  version: 4,
+  version: 5,
   authored: [
     {
       kind: "staff-write",
@@ -200,22 +197,22 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-phrase",
-    version: 2,
+    version: 3,
     role: "checkpoint",
     title: "Eight bars home",
     prompt:
-      "The starter stops on degree 2. Change bar 8 to bring the tune home to C. You can also write your own eight-bar melody. Use at least two note names and vary the tune so it takes eight bars to repeat. Try pausing on G in bar 4 and moving mostly by step.",
+      "Sing or imagine a question and an answer. Write eight bars with at least two different note names in each half. Land on C in bar 8. Let it take all eight bars before it repeats. Each `~` here leaves a bar. Try pausing on G in bar 4.",
     skills: [{ skill: "M01", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
     bpm: BPM,
-    code: { starter: PHRASE("[1 ~ ~ ~]") },
+    code: { starter: deg("<2 ~ ~ ~ ~ ~ ~ ~>") },
     bars: [8, 8],
     saveAs: "sketch",
     rubric: [
       {
         id: "home-on-1",
-        label: "An eight-bar melody with at least two different note names ends on C (degree 1) in bar 8",
+        label: "An eight-bar melody moves between two or more note names in each half and ends on C in bar 8",
         required: true,
         skills: ["M01"],
         rule: "custom",
@@ -243,7 +240,34 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     ],
     tests: [
       {
-        name: "the starter: bar 8 stops on 2",
+        name: "one opening note and seven empty bars",
+        response: { code: deg("<2 ~ ~ ~ ~ ~ ~ ~>") },
+        expect: "fail",
+      },
+      {
+        name: "a lone C added at the end cannot supply two phrases",
+        response: { code: deg("<2 ~ ~ ~ ~ ~ ~ 0>") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "only a last C in the second half",
+        response: { code: deg("<2 ~ ~ 4 ~ ~ ~ 0>") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "room to breathe in both halves",
+        response: { code: deg("<2 ~ ~ 4 2 ~ ~ 0>") },
+        expect: "pass",
+      },
+      {
+        name: "a long G ties the two halves together",
+        response: { code: deg("<2 ~ ~ 4@2 ~ ~ 0>") },
+        expect: "pass",
+      },
+      {
+        name: "bar 8 stops on 2",
         response: { code: PHRASE("[1 ~ ~ ~]") },
         expect: "fail",
         feedback: ["rubric.unmet"],

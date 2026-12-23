@@ -224,7 +224,8 @@ test("AC2: choir opens with session 1; the swing as a ratio, the snare's lean in
   // The mix step (the last session): each part rendered alone and measured; a pad 34 dB down is not heard.
   await finishSession(page, "AC2", 1, 3);
   await finishSession(page, "AC2", 2, 3, false);
-  await setCode(page, "AC2", AC2_MIX_TWO_BARS);
+  // Measuring the mix must preserve an ordinary end-of-line comment in the score.
+  await setCode(page, "AC2", `${AC2_MIX_TWO_BARS} // leave room for the tune`);
   const mix = page.getByTestId("mix-card");
   // From the code first (gain against the loudest part), then from the renders.
   await expect(mix.getByTestId("mix-levels").locator("li[data-track='pad']")).toHaveAttribute(

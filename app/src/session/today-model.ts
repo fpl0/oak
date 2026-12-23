@@ -14,7 +14,7 @@ import { learnerDay } from "@oak/srs";
 import { warmupOrder } from "../drills/warmup-plan.ts";
 import { LESSON_AIMS } from "../lib/lesson-aims.ts";
 import { otherOpenSessions, ownOpenSession, tabId } from "../lib/tab-session.ts";
-import { FLOW, STEP_META } from "../onboarding/flow.ts";
+import { railOf } from "../onboarding/flow.ts";
 import { songStage } from "../song/surfaces-model.ts";
 import type { CapstoneDay } from "./capstone-day.ts";
 import type { CftDay } from "./cft-day.ts";
@@ -153,17 +153,22 @@ export interface TodayInput {
    * Onboarding as the server keeps it (`GET /onboarding`): a learner who left it half-way is told where they are
    * and carries on ("Step 8 of 13: Microphone" + Continue), never "Begin" again (docs/design/retry.md §6.4).
    */
-  onboarding?: Pick<OnboardingState, "step" | "completed"> | null;
+  onboarding?:
+    | (Pick<OnboardingState, "step" | "completed"> &
+        Partial<Pick<OnboardingState, "skipped">> & { quiet?: boolean })
+    | null;
 }
 
 /** Where a learner who left onboarding half-way stands, or null when they have not begun it. */
 export function onboardingPlace(
-  o: Pick<OnboardingState, "step" | "completed"> | null | undefined,
+  o: TodayInput["onboarding"],
 ): { n: number; total: number; label: string } | null {
   if (!o || (o.step === "welcome" && o.completed.length === 0)) return null;
-  const n = FLOW.indexOf(o.step);
-  if (n < 0) return null;
-  return { n: n + 1, total: FLOW.length, label: STEP_META[o.step].label };
+  // Count the same screens as the saved route, including setup deferred in Quiet mode.
+  const rail = railOf({ completed: o.completed, skipped: o.skipped ?? [], quiet: o.quiet ?? false }, o.step);
+  const n = rail.findIndex((step) => step.id === o.step);
+  const current = rail[n];
+  return current ? { n: n + 1, total: rail.length, label: current.label } : null;
 }
 
 const RESUME_TITLE: Partial<Record<OnboardingState["step"], string>> = {

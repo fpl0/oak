@@ -12,9 +12,9 @@ import type {
   UnitId,
   UnitSongDetail,
 } from "@oak/api";
-import { stripMarkers } from "@oak/api";
+import { type EndpointInput, OakApiError, stripMarkers } from "@oak/api";
 import { songLengthBars } from "@oak/strudel/song-compose";
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useMutationState, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { songStepOf } from "../../../content/unit-songs/index.ts";
 import { bandSetupOf } from "../lesson/band.ts";
@@ -117,13 +117,28 @@ export function useLessonTitles(): (lessonId: string) => string | null {
 /** Start the unit's song in a style (the New song moment); it also records the unit's earlier Makes. */
 export const useStartSong = () => useApiMutation("songs.start", SONG_READS);
 /** Change the song's style: the takes stay. */
-export const useSetSongFlavour = () => useApiMutation("songs.setFlavour", SONG_READS);
+export const useSetSongFlavour = () =>
+  useApiMutation("songs.setFlavour", SONG_READS, { scope: { id: "songs.setFlavour" } });
+
+/** Follow all outstanding choices, including one made before leaving the song page. */
+export function usePendingSongStyle(unitId: string) {
+  const pending = useMutationState({
+    filters: { mutationKey: ["api", "songs.setFlavour"], status: "pending" },
+    select: (m) => m.state.variables as EndpointInput<"songs.setFlavour">,
+  });
+  return pending.findLast((v) => v.params.unitId === unitId)?.body.flavour;
+}
+
 export const useRenameSong = () => useApiMutation("songs.rename", SONG_READS);
 /** Today's one-time style card of a song Oak made from earlier lessons was seen. */
 export const useAckSongStyle = () => useApiMutation("songs.ackStyle", SONG_READS);
 /** Release the song to the album (or again, after it changed). */
 export const useReleaseSong = () =>
-  useApiMutation("songs.release", [...SONG_READS, "album.get", "album.track"]);
+  useApiMutation("songs.release", [...SONG_READS, "album.get", "album.track"], {
+    // The form sends the same release key on retry, so losing the response
+    // can be recovered without creating another album version.
+    retry: (count, error) => count === 0 && error instanceof OakApiError && error.code === "network",
+  });
 
 // --- the New song gate (spec §5.5) -------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@ import type { NEvent } from "@oak/content-kit";
 export const MAX_PHRASE = 8;
 export function phrasePeriod(events: readonly NEvent[], minimum: number, window = 2 * MAX_PHRASE) {
   const rows = phraseBars(events, window);
-  for (let n = minimum; n <= Math.min(MAX_PHRASE, window / 2); n++) {
+  for (let n = minimum; n <= window / 2; n++) {
     if (rows.slice(n).every((bar, i) => bar === rows[i])) return n;
   }
   return null;

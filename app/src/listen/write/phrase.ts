@@ -1,4 +1,5 @@
 import { chainLinks, type KeySpec, labelledLines } from "@oak/content-kit";
+import { stripComments } from "@oak/grader/song";
 import { tempoLine } from "@oak/theory";
 import type { StarterSong } from "../../studio/templates.ts";
 import type { Rebuild } from "../rebuild/types.ts";
@@ -12,16 +13,29 @@ export function studyKey(band: WritingBand): KeySpec {
 
 /** A learner may write a bare expression or give it a label. Keep the assigned player
  * in the mix, so a label such as bass: can never replace somebody else's part. */
-export function expression(line: string) {
-  const clean = line.trim().replace(/;\s*$/, "");
-  const part = labelledLines(clean)[0];
-  const body = part && part.from === 0 ? clean.slice(clean.indexOf(":") + 1).trim() : clean;
+export function readExpression(line: string) {
+  // A semicolon before a comment still ends a statement. Remove only
+  // that terminator so the pattern can be chained or nested in arrange().
+  // Preserve the text offsets for feedback in the learner's editor.
+  const visible = stripComments(line);
+  const part = labelledLines(visible)[0];
+  const label = part && part.from === visible.search(/\S/) ? visible.indexOf(":") + 1 : 0;
+  const from = visible.length - visible.slice(label).trimStart().length;
+  const end = visible.trimEnd().length;
+  const body =
+    visible[end - 1] === ";"
+      ? `${line.slice(from, end - 1)} ${line.slice(end)}`.trimEnd()
+      : line.slice(from).trimEnd();
   const chain = chainLinks(body);
   if (!chain?.length || part?.muted || /^setcp[ms]$/i.test(chain[0]?.name ?? ""))
     throw Error(
       "Write one sounding pattern here. The other parts and the tempo are already set. Check the quotes and closing brackets.",
     );
-  return body;
+  return { body, from };
+}
+
+export function expression(line: string) {
+  return readExpression(line).body;
 }
 
 export function writingSong(

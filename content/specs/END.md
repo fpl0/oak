@@ -74,7 +74,7 @@ The ending itself. The usual Coda cards for the day come first and stay short; t
 | Copy: where | Text |
 |---|---|
 | Heading | You finished the core. Side A is complete. |
-| Under the heading | Both parts of the core finale are released: your own single, and a standard taken down by ear. You can compose a song and transcribe one. |
+| Under the heading | You released your single and your arrangement of a standard. The liner notes mark revealed answers. Try a phrase from an unfamiliar tune by ear, without hints. |
 | The road (one line; a value of zero drops its clause) | Since {first day, as 3 March}: {sessions} sessions on {days} days, about {hours} hours of practice. {lessons} lessons, {tracks} tracks, {transcriptions} transcriptions, {sketches} sketches. |
 | Primary button | Done for today |
 | Secondary button | Keep playing in Studio |

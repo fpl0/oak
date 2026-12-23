@@ -85,7 +85,7 @@ const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L08",
-  version: 6,
+  version: 7,
   title: "Pickups",
   objective:
     "I can start a tune with a pickup: rests at the start of bar 0, so its first notes lead into bar 1.",
@@ -115,6 +115,9 @@ export default defineLesson({
         skills: [{ skill: "M10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Count four steady beats. Sing both openings into the next first beat and mark where your voice enters each time.",
+        showObservationByEar: true,
         items: [
           { code: HOOK, caption: "Auld Lang Syne, from its first note.", bars: 5 },
           { code: FLAT, caption: "The same tune as you wrote it, from its first beat 1.", bars: 4 },

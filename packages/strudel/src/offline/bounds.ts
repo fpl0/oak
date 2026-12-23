@@ -161,7 +161,11 @@ export function checkSource(
   // An independent loop can name its end in Studio. Keep the original source intact (including
   // comments, unlabelled patterns and rests), under exactly the same bounds as a form.
   // Never mask a broken or overlong arrangement with the loop length.
-  const bars = sections ? ("totalBars" in sections ? sections.totalBars : sections.arrangedBars) : loopBars;
+  const bars = sections
+    ? "totalBars" in sections
+      ? sections.totalBars
+      : (sections.arrangedBars ?? sections.performanceBars)
+    : loopBars;
   if (!bars)
     throw new PieceRenderError(
       "length",

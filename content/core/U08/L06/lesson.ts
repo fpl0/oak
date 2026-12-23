@@ -95,7 +95,7 @@ const KICK_KEPT_AND_TURNS: Matcher = {
 
 export default defineLesson({
   id: "U08.L06",
-  version: 5,
+  version: 6,
   title: "Kick and Bass, One Line",
   objective:
     "I can write a bass that plays in the gaps between the kicks, so kick and bass sound as one line.",

@@ -8,6 +8,12 @@ export type WizardPart = (typeof SETUP_ROUTE_PARTS)[number];
 
 const NEEDS_MIC: ReadonlySet<WizardPart> = new Set(["range", "match", "first-sing", "noise", "bleed"]);
 
+/** When opened directly, the first note has its own listening version. The
+ * permission screen remains available to set up a new microphone. */
+export function quietBlocksCheck(part: WizardPart) {
+  return NEEDS_MIC.has(part) && part !== "first-sing";
+}
+
 export function wizardNext(
   parts: readonly WizardPart[],
   current: WizardPart,

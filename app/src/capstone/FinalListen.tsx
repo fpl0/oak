@@ -1,3 +1,5 @@
+import { listeningDecisions } from "@content/studio/listening-decisions.ts";
+import type { CapstoneId } from "@oak/content-kit";
 import type { EditorHandle } from "@oak/strudel";
 import { Bookmark, ChevronDown, Headphones, Square } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -31,7 +33,7 @@ type Props = {
   bars: number | null;
   sections?: readonly Boundary[];
 } & (
-  | { project: "C7" | "CF-A"; editor(): EditorHandle | null; performance?: never }
+  | { project: CapstoneId; editor(): EditorHandle | null; performance?: never }
   | {
       project: "Studio" | "B-side";
       editor?: never;
@@ -48,6 +50,7 @@ const field = "rounded-control border border-control-border bg-control px-2 py-1
 
 export function FinalListen({ project, sketchId, code, bars, sections = [], editor, performance }: Props) {
   const id = useId();
+  const question = project === "Studio" || project === "B-side" ? null : listeningDecisions[project];
   const stamp = useMemo(() => performance?.stamp ?? draftStamp(code), [code, performance?.stamp]);
   const pad = performance?.pickupStart ?? 0;
   const fullBars = bars === null ? null : bars - Number(pad > 0);
@@ -159,6 +162,7 @@ export function FinalListen({ project, sketchId, code, bars, sections = [], edit
             : "Play the whole song. Mark one moment by ear, try an edit there, then play it again."}
           {pad > 0 && " Bar 0 is the pickup."}
         </p>
+        {question && <p>{question}</p>}
         {selected && (
           <div className="space-y-2 rounded-control border border-border p-2">
             <div className="flex flex-wrap items-end gap-2">
@@ -193,7 +197,9 @@ export function FinalListen({ project, sketchId, code, bars, sections = [], edit
                 ? "I want the bass to leave space for my answer."
                 : project === "C7"
                   ? "I want the last chorus to feel like a fresh start."
-                  : "I want to hear the hook coming back before the band returns."
+                  : project === "CF-A"
+                    ? "I want to hear the hook coming back before the band returns."
+                    : "I want a listener to notice…"
             }
             value={notes.intention}
             onChange={(e) => update({ intention: e.target.value })}
@@ -231,7 +237,9 @@ export function FinalListen({ project, sketchId, code, bars, sections = [], edit
                   ? "I left a rest before the tune comes back."
                   : project === "C7"
                     ? "I took the drums out for two beats before the lift."
-                    : "I let the bass play the first three notes of the hook."
+                    : project === "CF-A"
+                      ? "I let the bass play the first three notes of the hook."
+                      : "I tried… and kept… because…"
               }
               value={notes.revision}
               onChange={(e) => update({ revision: e.target.value })}

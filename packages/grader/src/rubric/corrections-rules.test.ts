@@ -880,6 +880,15 @@ describe("U12–U17 (Wave 6 review): guide tones per bar, triplet lines, the kic
     );
   });
 
+  test("J3.L03 counts guide-tone pairs on the swung attacks, even without chord symbols", async () => {
+    const r = custom("swung-offbeats", { track: "chords", min: 3, minSyncopation: 3, minPitchClasses: 2 });
+    const pair = "<[eb3,bb3] [eb3,a3] [d3,a3] [d3,a3]>";
+    const play = (off: string) => `chords: note("${pair} ~ ~ ${off} ~ ~ ~ ~").swingBy(1/3, 4).s("piano")`;
+    await passes(r, [play(pair)], 4);
+    await failsWith(r, play("g3"), /0 chords between/, 4);
+    await failsWith(r, play("[g3,g4]"), /Octave doubles/, 4);
+  });
+
   test("swing ratio [1.45, 2.4] takes the lighter `.swingBy(.2, 4)` (U11.L07, 1.5:1)", async () => {
     const r = { rule: "swing", track: "hats", subdivision: 8, ratio: [1.45, 2.4] };
     const code = (x: string) => `setcpm(112/4)\nhats: s("hh*8")${x}.gain(.5)\ndrums: s("bd ~ sd ~")`;

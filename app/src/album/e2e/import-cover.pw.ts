@@ -11,6 +11,8 @@ test("imported covers grow from the seed without running the score, even for a f
   await page.goto("/album");
   const track = page.locator("section[data-side='B'] li[data-track]").first();
   await track.getByRole("link").first().click();
+  // The album shows this cover twice until the track route has loaded.
+  await expect(page.getByRole("heading", { level: 1, name: "ii–V Ballad", exact: true })).toBeVisible();
   const cover = page.getByRole("img", { name: /^Cover of ii–V Ballad[:,]/ });
   await expect(cover).toHaveAccessibleName(/16 rings, one per bar, C major, 72 BPM/, { timeout: 60000 });
   await expect(page.getByText(/16 bars at 72 BPM in C major/)).toBeVisible();

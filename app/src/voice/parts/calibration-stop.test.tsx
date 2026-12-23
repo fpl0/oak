@@ -21,6 +21,8 @@ function deferred<T>(): Deferred<T> {
 }
 
 const savedRuns: CalibrationRun[] = [];
+let failNextWrite = false;
+let quiet = false;
 let rangeSweepImpl: (
   onFrame: ((f: unknown) => void) | undefined,
   signal: AbortSignal | undefined,
@@ -81,6 +83,10 @@ mock.module(new URL("../../lib/queries.ts", import.meta.url).pathname, () => ({
     isPending: false,
     mutateAsync: async ({ body }: { body: CalibrationRun }) => {
       savedRuns.push(body);
+      if (failNextWrite) {
+        failNextWrite = false;
+        throw new Error("Temporary save failure");
+      }
       return PROFILE;
     },
   }),
@@ -111,7 +117,7 @@ mock.module(new URL("../services.ts", import.meta.url).pathname, () => ({
   playAt: () => playAtImpl(),
 }));
 mock.module(new URL("../use-voice.ts", import.meta.url).pathname, () => ({
-  useQuietChosen: () => false,
+  useQuietChosen: () => quiet,
   useVoice: () => ({
     quiet: false,
     quietSession: false,
@@ -174,6 +180,8 @@ describe("calibration Stop and Start-race guards", () => {
   const origRO = globalThis.ResizeObserver;
 
   beforeEach(() => {
+    quiet = false;
+    failNextWrite = false;
     savedRuns.length = 0;
     voiceAudioGate = null;
     tapLatencyCalls = 0;
@@ -357,6 +365,87 @@ describe("calibration Stop and Start-race guards", () => {
     expect(savedRuns).toEqual([]);
     expect(host.querySelector('[data-testid="sing-start"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="sing-result"]')).toBeNull();
+  });
+
+  for (const part of ["range", "tap", "sing"] as const) {
+    test(`a failed ${part} save retries the completed measurement without another take`, async () => {
+      let takes = 0;
+      failNextWrite = true;
+      rangeSweepImpl = async () => {
+        takes++;
+        return { lowMidi: 48, highMidi: 67, comfortLowMidi: 50, comfortHighMidi: 65 };
+      };
+      tapLatencyImpl = async () => {
+        takes++;
+        return { latencyMs: 65, jitterMs: 8, taps: 16, matches: 15, high: false };
+      };
+      singLatencyImpl = async () => {
+        takes++;
+        return 84;
+      };
+      await act(async () => {
+        root.render(
+          <KeymapProvider>
+            {part === "range" ? (
+              <RangePart profile={PROFILE} context="settings" onDone={() => {}} />
+            ) : (
+              <LatencyPart profile={PROFILE} context="settings" only={part} onDone={() => {}} />
+            )}
+          </KeymapProvider>,
+        );
+        await flush();
+      });
+      const byId = (id: string) => host.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+      await act(async () => {
+        byId(`${part}-start`)?.click();
+        await flush();
+      });
+      expect(savedRuns).toHaveLength(1);
+      expect(byId(`${part}-result`)).toBeNull();
+      expect(host.textContent).toContain("Try again to save");
+      expect(byId("result-continue")?.disabled).toBe(true);
+      await act(async () => {
+        byId("result-retry")?.click();
+        await flush();
+      });
+      expect(takes).toBe(1);
+      expect(savedRuns).toHaveLength(2);
+      expect(savedRuns[1]).toEqual(savedRuns[0]);
+      expect(byId(`${part}-result`)).not.toBeNull();
+      expect(byId("result-continue")?.disabled).toBe(false);
+    });
+  }
+
+  test("switching to Quiet mid-take stops the singing clock and discards the measurement", async () => {
+    const wait = deferred<number>();
+    let aborted = false;
+    singLatencyImpl = (_onClick, signal) => {
+      signal?.addEventListener("abort", () => {
+        aborted = true;
+        wait.resolve(80);
+      });
+      return wait.promise;
+    };
+    const profile = { ...PROFILE, tapLatencyMs: 80 };
+    const show = () => (
+      <KeymapProvider>
+        <LatencyPart profile={profile} context="onboarding" onDone={() => {}} />
+      </KeymapProvider>
+    );
+    await act(async () => root.render(show()));
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="sing-start"]')?.click();
+      await flush();
+    });
+    expect(host.querySelector('[data-testid="take-stop"]')).not.toBeNull();
+    quiet = true;
+    await act(async () => {
+      root.render(show());
+      await flush();
+    });
+    expect(aborted).toBe(true);
+    expect(savedRuns).toHaveLength(0);
+    expect(host.querySelector('[data-testid="latency-tap"]')).not.toBeNull();
   });
 
   test("RangePart forwards profile.noiseFloorDb to calibration.rangeSweep", async () => {

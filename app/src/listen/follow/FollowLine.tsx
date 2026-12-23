@@ -1,4 +1,3 @@
-import { normalize } from "@oak/grader";
 import { Ear, Play, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDesktopApp } from "../../lib/app-update.ts";
@@ -12,6 +11,7 @@ import { PitchSteps, pitchKeys } from "../../ui/PitchSteps.tsx";
 import { useVoice } from "../../voice/use-voice.ts";
 import { displayToneName } from "../display-tone.ts";
 import { StudioCopy } from "../StudioCopy.tsx";
+import { phraseEvents } from "../write/compare.ts";
 import { PartEditor } from "../write/PartEditor.tsx";
 import { MelodyResults } from "./MelodyResults.tsx";
 import {
@@ -361,7 +361,7 @@ function Attempt({ t, r, part, change, advance, move }: Props) {
       );
       if (controller.signal.aborted) return;
       if (!events.ok) throw Error(events.error.message);
-      const pitches = notesIn(normalize(events, { meter: METER }).all);
+      const pitches = notesIn(phraseEvents(events, METER));
       apply(keepReading(latest.current.take, pitches));
       if (!r[other(part)].first) move(other(part));
     } catch (e) {

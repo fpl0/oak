@@ -371,7 +371,8 @@ export class UnitSongsService {
       const latest = songs.releases(unitId).at(-1);
       const alive = latest !== undefined && songs.albumTrackExists(latest.albumTrackId);
       if (latest !== undefined && alive && !this.#changedSince(latest, def, flavour, takes)) {
-        songs.patch(unitId, { title });
+        // A retry or a second tab gets the existing snapshot. Its old form
+        // must not rename the live song after somebody has continued editing.
         return { albumTrackId: latest.albumTrackId, albumVersion: latest.albumVersion, releaseId: latest.id };
       }
       const oakCode = def.code[flavour];

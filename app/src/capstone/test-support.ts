@@ -92,7 +92,7 @@ export async function analysePiece(id: string, code: string) {
   });
   if (!ev.ok) throw new Error(`does not evaluate: ${ev.error.message}`);
   const full = grader.normalize(atEditorTempo(ev, c.meter, capstoneBpm(c)), { meter: c.meter });
-  const bars = pieceBars(code, full.all);
+  const bars = pieceBars(code, full.all, ev.bars);
   const n = truncate(full, bars);
   return { n, bars, analysis: pieceAnalysis(n, { code, meter: c.meter, key: c.key ?? null, bars }) };
 }

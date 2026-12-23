@@ -54,7 +54,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U08.L01",
-  version: 8,
+  version: 9,
   title: "Roots Down Low",
   objective:
     "I can write a bass line that plays each chord's root on its downbeat, in degrees or from chord names.",
@@ -85,6 +85,9 @@ export default defineLesson({
         skills: [{ skill: "B01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Trace the four roots with your hand. Hum them under the version without bass and compare your last note with the returning first note.",
+        showObservationByEar: true,
         items: [
           { code: NO_BASS, caption: "The chords and the tune, no bass.", bars: 4 },
           { code: HOOK, caption: "The same loop with a low line added.", bars: 4 },

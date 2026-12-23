@@ -118,7 +118,7 @@ const earPart = (
 ): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   key,
   prompt,

@@ -173,6 +173,9 @@ export function tapGridOf(meter: MeterId): { beatsPerBar: 2 | 3 | 4; grid: 8 | 1
 export interface PendingCapture {
   body: ScrapCreate;
   to: "scrap" | "sketch";
+  /** Keep a retry's sketch identical even if the learner has since ended their session. */
+  sessionId?: string | null;
+  scrapSaved?: boolean;
 }
 
 export function readPendingCapture(storage: Pick<Storage, "getItem"> | null): PendingCapture | null {

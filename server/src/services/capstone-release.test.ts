@@ -5,6 +5,7 @@ import type { ContentSource } from "../content/types.ts";
 import { ApiError } from "../errors.ts";
 import { CONTENT_DIR } from "../testing/course.ts";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
+import { checkSlots } from "./capstone-sessions.ts";
 import { TRACK_ORDER } from "./track-plan.ts";
 
 const NOW = "2027-06-15T12:00:00.000Z";
@@ -28,7 +29,13 @@ beforeAll(async () => {
   };
 });
 
-async function makeSketch(h: Harness, capstoneId: string, sessionId: string, code: string) {
+async function makeSketch(
+  h: Harness,
+  capstoneId: string,
+  sessionId: string,
+  code: string,
+  tutorAssisted = false,
+) {
   const res = await h.json<{ sketch: { id: string; currentVersion: number } }>("POST", "/api/sketches", {
     title: `${capstoneId} draft`,
     originKind: "capstone",
@@ -40,7 +47,7 @@ async function makeSketch(h: Harness, capstoneId: string, sessionId: string, cod
     key: { tonic: "C", mode: "major" },
     analysis: null,
     note: null,
-    tutorAssisted: false,
+    tutorAssisted,
     band: null,
     flags: { lockedTools: [], previewTools: [] },
     ranOk: true,
@@ -121,7 +128,220 @@ function completeEverythingExcept(h: Harness, skip: Set<string>) {
   }
 }
 
+test("CF-T keeps the final arrangement bound to its passing check, even after all the phrases pass", async () => {
+  const h = await harness({ content: full, now: NOW });
+  try {
+    const { content, services } = h.server.deps;
+    completeEverythingExcept(h, new Set(["CF-T"]));
+    const { id: sketchId } = await makeSketch(h, "CF-T", "CF-T.S1", 'mel: note("c4 d4 e4 c4")');
+    for (const session of content.capstoneDef("CF-T")?.sessionDefs ?? []) {
+      for (const { check, stage } of checkSlots(session)) {
+        services.capstoneSessions.recordCheck("CF-T", check.id, {
+          capstoneSessionId: session.id,
+          sketchId,
+          sketchVersion: 1,
+          stage,
+          result: gradeResult({ exerciseId: `CF-T/${check.id}`, mode: "capstone" }),
+        });
+      }
+      if (!session.release)
+        services.course.capstoneCompleteSession("CF-T", {
+          capstoneSessionId: session.id,
+          sketchId,
+          flavour: null,
+        });
+    }
+    expect(services.capstoneSessions.checksCleared("CF-T")).toBe(true);
+    const grade = (sketchVersion: number) =>
+      services.course.capstoneCheck("CF-T", {
+        sketchId,
+        sketchVersion,
+        result: gradeResult({ exerciseId: "CF-T/session-rubric", mode: "capstone" }),
+      });
+    grade(1);
+    const sketchVersion = await addVersion(h, sketchId, 'mel: note("g4 d4 e4 c4")');
+    expect(services.course.capstoneState("CF-T").draftChangedSinceCheck).toBe(true);
+    const release = () =>
+      h.json("POST", "/api/capstones/CF-T/release", {
+        sessionId: null,
+        sketchId,
+        sketchVersion,
+        title: "Closing chorus",
+        flavour: null,
+        linerNotesMd: "An altered return.",
+        theoryTags: [],
+        includeReviewNote: false,
+      });
+    expect((await release()).status).toBe(409);
+    expect(services.gates.capstoneReleased("CF-T")).toBe(false);
+    grade(sketchVersion);
+    expect((await release()).status).toBe(200);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a failed drum draft, a tutor pass and an unchecked album revision cannot combine into a Solid performance", async () => {
+  const h = await harness({ content: full, now: NOW });
+  try {
+    const { content, repos, services } = h.server.deps;
+    completeEverythingExcept(h, new Set(["C0"]));
+    for (const day of [1, 2]) {
+      for (const skillId of ["R04", "R07"] as const) {
+        services.mastery.addEvidence([
+          {
+            skillId,
+            score: 1,
+            category: null,
+            weight: 1,
+            sourceKind: "step",
+            sourceId: `prior-${day}-${skillId}`,
+          },
+        ]);
+      }
+      h.clock.advanceDays(1);
+    }
+    const brief = content.capstoneDef("C0")?.brief;
+    if (!brief) throw Error("missing C0 brief");
+    const check = (sketchId: string, sketchVersion: number, pass: boolean) =>
+      services.course.capstoneCheck("C0", {
+        sketchId,
+        sketchVersion,
+        result: gradeResult({
+          exerciseId: "C0/brief",
+          mode: "capstone",
+          status: pass ? "pass" : "fail",
+          rubric: brief.rubric.map((rule) => ({
+            ruleId: rule.id,
+            required: rule.required,
+            ok: pass || rule.id !== "fill",
+          })),
+        }),
+      });
+    const initial = await makeSketch(h, "C0", "C0.S1", 'kick: s("bd*4")');
+    check(initial.id, 1, false);
+    expect(repos.mastery.capstoneMarks("C0").some((m) => m.score === 1)).toBe(true);
+    const helped = await makeSketch(h, "C0", "C0.S1", 'kick: s("<bd*4 bd*4 bd*4 ht*4>")', true);
+    check(helped.id, 1, true);
+    const release = {
+      sessionId: null,
+      sketchId: helped.id,
+      sketchVersion: 1,
+      title: "Drums",
+      flavour: null,
+      linerNotesMd: "One last turn.",
+      theoryTags: [],
+      includeReviewNote: false,
+    };
+    const { track } = services.release.release("C0", release);
+    const status = () => {
+      services.cando.evaluate({ sourceId: "C0", evidence: { kind: "track", id: track.id } });
+      return repos.cando.history("cd.compose.drum-intro").at(-1)?.status;
+    };
+    expect(status()).toBe("emerging");
+    const version = await addVersion(h, helped.id, 'kick: s("<bd*4 bd*4 bd*4 mt*4>")');
+    services.release.release("C0", { ...release, sketchVersion: version });
+    expect(status()).toBe("emerging");
+    check(helped.id, version, true);
+    expect(status()).toBe("solid");
+  } finally {
+    await h.close();
+  }
+});
+
 describe("AC1 two-version release check", () => {
+  for (const arrangement of ["independent", "assisted", "rewritten"] as const) {
+    test(`AC1 credits B's own sound separately from the comparison when A is ${arrangement}`, async () => {
+      const h = await harness({ content: withAc1Versions, now: NOW });
+      try {
+        const { repos, services, content } = h.server.deps;
+        completeEverythingExcept(h, new Set(["AC1"]));
+        // Two other days of arranging are already recorded. This claim also needs the actual pair.
+        for (const day of [1, 2]) {
+          services.mastery.addEvidence([
+            {
+              skillId: "D09",
+              score: 1,
+              category: null,
+              weight: 1,
+              sourceKind: "step",
+              sourceId: `prior-${day}`,
+            },
+          ]);
+          h.clock.advanceDays(1);
+        }
+        const brief = content.capstoneDef("AC1")?.brief;
+        if (!brief) throw Error("missing AC1 brief");
+        const a = await makeSketch(
+          h,
+          "AC1",
+          "AC1.S1",
+          'setcpm(100/4)\ndrums: s("bd sd")',
+          arrangement !== "independent",
+        );
+        const b = await makeSketch(h, "AC1", "AC1.S2", 'setcpm(130/4)\ndrums: s("hh*4").crush(4)');
+        for (const [versionId, capstoneSessionId, sketchId] of [
+          ["a", "AC1.S1", a.id],
+          ["b", "AC1.S2", b.id],
+        ] as const) {
+          services.capstoneSessions.saveDraft("AC1", {
+            capstoneSessionId,
+            sessionId: null,
+            sketchId,
+            sketchVersion: 1,
+            versionId,
+          });
+          services.course.capstoneCompleteSession("AC1", { capstoneSessionId, sketchId, flavour: null });
+        }
+        const result = gradeResult({
+          exerciseId: "AC1/brief",
+          mode: "capstone",
+          rubric: brief.rubric.map((rule) => ({
+            ruleId: rule.id,
+            required: rule.required,
+            ok: true,
+            diag: { id: "rubric.met", severity: "praise", params: { matches: "crush" } },
+          })),
+        });
+        services.course.capstoneCheck("AC1", { sketchId: b.id, sketchVersion: 1, result });
+        if (arrangement === "rewritten") {
+          expect(repos.mastery.capstoneMarks("AC1").some((m) => m.skillId === "D09")).toBe(false);
+          const sketchVersion = await addVersion(h, a.id, 'setcpm(90/4)\ndrums: s("rim*2 bd")');
+          services.capstoneSessions.saveDraft("AC1", {
+            capstoneSessionId: "AC1.S3",
+            sessionId: null,
+            sketchId: a.id,
+            sketchVersion,
+            versionId: "a",
+          });
+          services.course.capstoneCheck("AC1", { sketchId: b.id, sketchVersion: 1, result });
+          services.course.capstoneCheck("AC1", { sketchId: b.id, sketchVersion: 1, result });
+        }
+        const released = services.release.release("AC1", {
+          sessionId: null,
+          sketchId: b.id,
+          sketchVersion: 1,
+          title: "Two genres",
+          flavour: null,
+          linerNotesMd: "An altered return.",
+          theoryTags: [],
+          includeReviewNote: false,
+        });
+        const tutor = arrangement === "assisted";
+        expect(released.track.versions.map((v) => v.tutorAssisted)).toEqual([tutor, false]);
+        const marks = repos.mastery.capstoneMarks("AC1");
+        // B's own sound design is independent either way. The contrast needs both versions.
+        expect(marks.filter((m) => m.skillId === "D06")).toHaveLength(1);
+        expect(marks.filter((m) => m.skillId === "D09")).toHaveLength(tutor ? 0 : 1);
+        expect(repos.cando.history("cd.compose.two-genres").at(-1)?.status).toBe(
+          tutor ? "emerging" : "solid",
+        );
+      } finally {
+        await h.close();
+      }
+    });
+  }
+
   test("checking A+B lets release succeed from Editor A or Editor B, while editing A after checking B returns 409", async () => {
     const h = await harness({ content: withAc1Versions, now: NOW });
     try {

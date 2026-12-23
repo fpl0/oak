@@ -501,6 +501,12 @@ const carved: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) =
     if (issue) return issue;
   }
   const sections = pc.sections as SectionInfo[];
+  // In Peak First the ear should be able to compare at least two versions.
+  // An intentional gap is fine, but cannot by itself demonstrate subtraction.
+  const versionsHeard =
+    p.soundingVersions === true
+      ? sections.filter((s) => onsetsIn(pc, s.startBar, s.startBar + s.bars) > 0)
+      : sections;
   const minDiffer = num(p, "minDiffer", 2);
   const d = densestSection(pc, sections);
   const dSpan: [number, number] = [d.startBar, d.startBar + d.bars];
@@ -541,7 +547,7 @@ const carved: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) =
   const fullLineup = tracksIn(pc, ...dSpan).join(",");
   const peak = onsetsIn(pc, ...dSpan) / Math.max(1, d.bars);
   const versions = new Set(
-    sections.map((s) => {
+    versionsHeard.map((s) => {
       const lineup = tracksIn(pc, s.startBar, s.startBar + s.bars).join(",");
       if (lineup !== fullLineup) return `parts:${lineup}`;
       const dens = onsetsIn(pc, s.startBar, s.startBar + s.bars) / Math.max(1, s.bars);
@@ -563,9 +569,11 @@ const carved: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) =
       value: count,
       target: minDiffer,
       detail:
-        count === 1
-          ? "every section plays the same parts with about as many notes: take some parts out of some sections, or thin them out"
-          : `${count} different versions of ${theSection(d)}; the brief asks for ${minDiffer}: take different parts or notes out of another section`,
+        p.soundingVersions === true && versionsHeard.length < 2
+          ? "Leave music in at least two sections. Keep one sound from the fullest section and listen to what changes around it"
+          : count === 1
+            ? "every section plays the same parts with about as many notes: take some parts out of some sections, or thin them out"
+            : `${count} different versions of ${theSection(d)}; the brief asks for ${minDiffer}: take different parts or notes out of another section`,
     };
   return {
     ok: true,

@@ -34,7 +34,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U00.L01",
-  version: 7,
+  version: 9,
   title: "Hello, Loop",
   objective: "I can start, stop and change a loop in code, and hear what each of its lines plays.",
   key: { tonic: "C", mode: "major" },
@@ -142,27 +142,26 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "change-one-number",
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
           "Change the highlighted number in the `mel` line to any other number from 0 to 7. It is the tune's last note. Listen to how the end of the tune changes. Done when the new number plays.",
         skills: [{ skill: "D01", w: 1 }],
         code: { starter: LOOP_ONE_NUMBER },
-        reference: { solutions: [loopOf(DRUMS, BASS, CHORDS, mel("2"))], bars: 4 },
-        // Not a test of taste: any new number passes. The constraints keep the edit on the highlighted
-        // number; the rubric only asks that the loop still plays.
-        matcher: {
-          m: "rubric",
-          rules: [
-            {
-              id: "still-plays",
-              label: "All four lines still play",
-              required: true,
-              skills: ["D01"],
-              rule: "tracks",
-              min: 4,
-            },
-          ],
+        // A rest leaves all four tracks playing. Listen for a new pitch in the final slot.
+        // Keep the full band in the playback and score only the piano.
+        reference: {
+          solutions: ["2", "0", "1", "3", "5", "6", "7"].map((n) => loopOf(DRUMS, BASS, CHORDS, mel(n))),
+          bars: 4,
+          tracks: ["mel"],
+        },
+        matcher: { m: "events", pitch: "absolute", rhythm: "onsets+durations", durations: true },
+        pass: 1,
+        feedbackText: {
+          "melody.extra-note": "Change just the last piano note. Leave the gaps where they were.",
+          "melody.missing-note": "The last piano note is missing. A `~` leaves a gap. Put a number there.",
+          "melody.wrong-degree": "Choose a number from 0 to 7 other than 4. Try singing the change first.",
+          "melody.octave": "That note is outside the range here. Try a number from 0 to 7 other than 4.",
         },
         constraints: [{ c: "edit-only-regions" }, { c: "max-changed-tokens", n: 1 }],
         target: { audible: true, showRoll: true },
@@ -174,6 +173,16 @@ export default defineLesson({
         tests: [
           { name: "reference", response: { code: loopOf(DRUMS, BASS, CHORDS, mel("2")) }, expect: "pass" },
           { name: "up high", response: { code: loopOf(DRUMS, BASS, CHORDS, mel("7")) }, expect: "pass" },
+          ...["0", "1", "3", "5", "6"].map((n) => ({
+            name: `another ending, ${n}`,
+            response: { code: loopOf(DRUMS, BASS, CHORDS, mel(n)) },
+            expect: "pass" as const,
+          })),
+          ...["~", "8", "04"].map((n) => ({
+            name: `still four parts but no new ending in range, ${n}`,
+            response: { code: loopOf(DRUMS, BASS, CHORDS, mel(n)) },
+            expect: "fail" as const,
+          })),
           { name: "unchanged", response: { code: LOOP }, expect: "fail", feedback: ["code.unchanged"] },
           {
             name: "changed the first number instead",
@@ -203,12 +212,13 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "sketch-001",
-        version: 2,
+        version: 4,
+        hearChange: true,
         // The default title of the saved sketch, as the step heading and the prose promise.
         title: "Sketch 001",
         role: "practice",
         prompt:
-          "Change any numbers you like in the `mel` line and listen after each change. Save it when it sounds like yours. Keep at least two lines playing.",
+          "Make a change you can hear. Try changing a number in `mel` or moving a note into a gap. Listen after each edit. Keep at least two lines playing and save the version you prefer.",
         skills: [{ skill: "D01", w: 1 }],
         code: { starter: LOOP_MELODY_OPEN },
         bars: [4, 4],
@@ -230,7 +240,19 @@ export default defineLesson({
           "Swap two numbers inside one pair of brackets, or put a `~` where a number was to leave a gap.",
         ),
         tests: [
-          { name: "the loop as it is", response: { code: LOOP }, expect: "pass" },
+          {
+            name: "the loop as it is",
+            response: { code: LOOP },
+            expect: "fail",
+            feedback: ["make.unchanged"],
+          },
+          {
+            name: "the same notes with an earlier reply",
+            response: {
+              code: loopOf(DRUMS, BASS, CHORDS, mel("4", cellsOf().replace("[0 ~ ~ 2]", "[0 ~ 2 ~]"))),
+            },
+            expect: "pass",
+          },
           {
             name: "minimal: one number",
             response: { code: loopOf(DRUMS, BASS, CHORDS, mel("7")) },

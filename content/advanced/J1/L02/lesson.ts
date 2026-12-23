@@ -141,7 +141,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J1.L02",
-  version: 7,
+  version: 8,
   title: "Reading 7th-Chord Symbols",
   objective:
     "I can read a jazz chart's chord symbols, sixths and sus chords included, and play them in code.",

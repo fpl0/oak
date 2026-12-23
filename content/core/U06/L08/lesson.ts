@@ -85,7 +85,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L08",
-  version: 7,
+  version: 8,
   title: "Harmonic Rhythm",
   objective:
     "I can set the pace of a song by changing chords once or twice a bar, and speed up the changes to drive a phrase home.",
@@ -116,6 +116,9 @@ export default defineLesson({
         skills: [{ skill: "H06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep a steady pulse with one hand. Tap only the chord changes with the other, first slowly and then as you heard them.",
+        showObservationByEar: true,
         items: [
           {
             code: HOOK,

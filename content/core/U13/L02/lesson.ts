@@ -106,7 +106,7 @@ const at = (sixteenths: number[]) => sixteenths.map((s) => Number(((s * BAR_SEC)
 
 export default defineLesson({
   id: "U13.L02",
-  version: 7,
+  version: 8,
   title: "Sixteenth Grooves & Ghost Notes",
   objective:
     "I can give every hit of a groove its own strength with .velocity(), and write a sixteenth-note groove with ghost notes.",

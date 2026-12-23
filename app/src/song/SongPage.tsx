@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { unitSongOfUnit } from "../../../content/unit-songs/index.ts";
 import { formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/nav.ts";
-import { changeSolo, type SoloSelection, soloLabels } from "../lib/solo.ts";
+import { changeSolo, soloLabels } from "../lib/solo.ts";
 import { StudyLink } from "../listen/StudyRoom.tsx";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
 import { EmptyState, Page } from "../ui/kit/basics.tsx";
@@ -21,6 +21,7 @@ import { ReleasePlayButton } from "./AlbumSongs.tsx";
 import {
   useIntroducedTerms,
   useLessonTitles,
+  usePendingSongStyle,
   useRenameSong,
   useSetSongFlavour,
   useUnitSong,
@@ -28,7 +29,15 @@ import {
 import { nowId, ofUnit, takeId } from "./ids.ts";
 import { playableTakes, type SongView, type SongViewPart, songBandOf, songViewOf } from "./model.ts";
 import { NewSong } from "./NewSong.tsx";
-import { playSong, setSongLoop, setSongMutes, stopSong, useSongPlay, useSongPlayState } from "./player.ts";
+import {
+  type PartState,
+  playSong,
+  setSongLoop,
+  setSongMutes,
+  stopSong,
+  useSongPlay,
+  useSongPlayState,
+} from "./player.ts";
 import { ringTonesOf, SongCover } from "./SongCover.tsx";
 import { SongRelease } from "./SongGrew.tsx";
 import { SongGrid } from "./SongGrid.tsx";
@@ -99,10 +108,6 @@ export function SongPage({ unitId, song: given }: { unitId: string; song?: UnitS
   );
 }
 
-export interface PartState extends SoloSelection<SongPartId> {
-  muted: ReadonlySet<SongPartId>;
-}
-
 function SongBody({
   def,
   detail,
@@ -115,27 +120,36 @@ function SongBody({
 }) {
   const introduced = useIntroducedTerms();
   const titleOf = useLessonTitles();
-  const view = songViewOf(def, detail, introduced);
+  const pendingStyle = usePendingSongStyle(def.unit);
+  const mixDetail = pendingStyle ? { ...detail, flavour: pendingStyle } : detail;
+  const view = songViewOf(def, mixDetail, introduced);
   const id = nowId(def.unit);
   const play = useSongPlay(id);
+  // The learner can audition a selection immediately. If the save rolls
+  // back, retire that preview so the buttons always describe what plays.
+  const previousStyle = useRef(mixDetail.flavour);
+  useEffect(() => {
+    if (previousStyle.current !== mixDetail.flavour) stopSong(id);
+    previousStyle.current = mixDetail.flavour;
+  }, [id, mixDetail.flavour]);
   const active = useSongPlayState().id;
   const anotherVersion = active !== null && active !== id && ofUnit(def.unit)(active);
-  const [parts, setParts] = useState<PartState>({ muted: new Set(), solo: null });
+  const [parts, setParts] = useState<PartState>(() => play.parts ?? { muted: new Set(), solo: null });
   const mutesOf = (tracks: readonly string[]) => partMutes(def, detail, parts, tracks);
   // Mutes follow the rows while the song plays.
   const partsRef = useRef(parts);
   useEffect(() => {
     if (partsRef.current === parts) return;
     partsRef.current = parts;
-    setSongMutes(id, (tracks) => partMutes(def, detail, parts, tracks));
+    setSongMutes(id, (tracks) => partMutes(def, detail, parts, tracks), parts);
   });
-  const band = songBandOf(def, detail, { flavour: detail.flavour });
+  const band = songBandOf(def, mixDetail, { flavour: mixDetail.flavour });
   const showBars = introduced.has("term.bar");
   const looping = play.loop ? view.sections.find((s) => s.startBar === play.loop?.fromBar) : null;
   const onLoop = (s: { startBar: number; bars: number } | null) => {
     const loop = s ? { fromBar: s.startBar, bars: s.bars } : null;
     if (play.playing || play.loading) setSongLoop(id, loop);
-    else if (loop) void playSong(id, band, { loop, mutes: mutesOf, title: detail.title });
+    else if (loop) void playSong(id, band, { loop, parts, mutes: mutesOf, title: detail.title });
   };
   const toggle = (part: SongPartId, what: "mute" | "solo") =>
     setParts((p) => {
@@ -155,7 +169,7 @@ function SongBody({
       <header className="grid items-end gap-6 md:grid-cols-[auto_minmax(0,1fr)]">
         <SongCover
           seed={def.unit}
-          flavour={detail.flavour}
+          flavour={mixDetail.flavour}
           tones={ringTonesOf(def, detail.takes)}
           size={212}
           className="rounded-[16px] shadow-card"
@@ -175,7 +189,7 @@ function SongBody({
               </a>
             </p>
           )}
-          <StyleSwitch unitId={def.unit} flavour={detail.flavour} playingId={id} />
+          <StyleSwitch unitId={def.unit} flavour={detail.flavour} pending={pendingStyle} />
         </div>
       </header>
 
@@ -187,7 +201,7 @@ function SongBody({
             label="Play the song"
             ariaLabel={`Play “${detail.title}”`}
             look="round"
-            options={{ mutes: mutesOf, title: detail.title }}
+            options={{ parts, mutes: mutesOf, title: detail.title }}
             data-testid="song-page-play"
           />
           <div className="min-w-0">
@@ -434,30 +448,29 @@ function TitleEditor({ unitId, title, arrived }: { unitId: string; title: string
 function StyleSwitch({
   unitId,
   flavour,
-  playingId,
+  pending,
 }: {
   unitId: string;
   flavour: FlavourId;
-  playingId: string;
+  pending: FlavourId | undefined;
 }) {
   const set = useSetSongFlavour();
   // While the change is on its way the song still reads the old style: the line names the one asked for.
-  const asked = set.variables?.body.flavour ?? flavour;
+  const asked = pending ?? flavour;
   return (
     <div className="flex flex-col items-start gap-1.5">
       <SegmentedControl
         label="Style"
         size="sm"
-        value={flavour}
+        value={asked}
         onChange={(next) => {
-          if (next === flavour) return;
-          stopSong(playingId);
+          if (next === asked) return;
           set.mutate({ params: { unitId: unitId as UnitId }, body: { flavour: next } });
         }}
         options={SONG_STYLES.map((s) => ({ value: s.id, label: s.name }))}
       />
       <p className="text-xs text-text-3" data-testid="song-style-line">
-        {set.isPending
+        {pending
           ? `Changing to ${styleName(asked)}…`
           : "Your lines keep their sound in every style. Oak's parts change."}
       </p>

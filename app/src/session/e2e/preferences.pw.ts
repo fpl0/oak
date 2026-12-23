@@ -119,6 +119,9 @@ test("latest font size wins on slow saves, reaches open editors and survives rel
   release();
   await expect(editor).toHaveCSS("font-size", "13px", { timeout: 10_000 });
   await expect(font).toHaveValue("13");
+  await studio.getByTestId("compose-view").click();
+  await expect(studio.getByTestId("compose-view")).toHaveAttribute("aria-pressed", "true");
+  await expect(editor).toHaveCSS("font-size", "13px");
   await font.press("ArrowRight");
   await font.press("ArrowRight");
   await font.press("ArrowRight");
@@ -126,6 +129,7 @@ test("latest font size wins on slow saves, reaches open editors and survives rel
   await page.getByRole("slider", { name: "UI scale" }).press("End");
   await expect(studio.locator("html")).toHaveCSS("font-size", "20px");
   await expect(editor).toHaveCSS("font-size", "16px");
+  await expect(studio.locator(".cm-gutters").first()).toHaveCSS("font-size", "16px");
   await studio.reload();
   await expect(editor).toHaveCSS("font-size", "16px", { timeout: 60_000 });
 });

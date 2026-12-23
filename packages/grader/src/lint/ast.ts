@@ -578,6 +578,9 @@ export type SectionsResult =
        * the piece's length is still known (wave 5 gate). Absent for every other inconsistency.
        */
       arrangedBars?: number;
+      /** Equal track lengths with independent section boundaries. Enough for audio export,
+       * never used to infer a common form or to award a duration grade. */
+      performanceBars?: number;
     }
   | null;
 
@@ -639,9 +642,15 @@ export function sectionsFromProgram(info: ProgramInfo): SectionsResult {
     }
   }
   const [first, ...rest] = tracks as [ArrangedTrack, ...ArrangedTrack[]];
+  const sharedEnd = () => {
+    const total = (t: ArrangedTrack) => t.sections.reduce((sum, s) => sum + (s.bars as number), 0);
+    const bars = total(first);
+    return rest.every((t) => total(t) === bars) ? { performanceBars: bars } : {};
+  };
   for (const t of rest) {
     if (t.sections.length !== first.sections.length) {
       return {
+        ...sharedEnd(),
         inconsistent: {
           track: t.track,
           detail: `${t.track} has ${t.sections.length} sections, ${first.track} has ${first.sections.length}`,
@@ -652,6 +661,7 @@ export function sectionsFromProgram(info: ProgramInfo): SectionsResult {
       const f = first.sections[i];
       if (f && s.bars !== f.bars) {
         return {
+          ...sharedEnd(),
           inconsistent: {
             track: t.track,
             detail: `section ${i + 1} is ${s.bars} bars in ${t.track} and ${f.bars} bars in ${first.track}`,

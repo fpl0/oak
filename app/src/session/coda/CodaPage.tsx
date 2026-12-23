@@ -2,6 +2,8 @@
 // do, tools unlocked (with "Try it" in Studio), skills that moved on the Oak, a tolerance change, the weekly
 // rhythm — then Claude's listening note (on demand; automatic in the first week and after a capstone session,
 // contracts §10.10), what's next, and "Done for today".
+
+import { compositions } from "@content/studio/composition.ts";
 import { CF_T_GATE, type SessionPlan, type SessionSummary } from "@oak/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -394,6 +396,8 @@ function CodaBody({
   useEffect(() => {
     if (ceremonyIdle) onCeremonyDone?.();
   }, [ceremonyIdle, onCeremonyDone]);
+  const writing =
+    mainCompleted && summary.session.kind === "lesson" ? compositions.find((c) => c.after === mainId) : null;
   const releaseUnit = songReleasedBy(summary.session.mapItemId, unitSongs);
 
   return (
@@ -408,6 +412,14 @@ function CodaBody({
           </p>
         )}
         {!finale && <CanNow lines={claims} />}
+        {writing && (
+          <p className="mt-2 text-sm text-text-2">
+            Next time, turn an idea into a new piece.{" "}
+            <Link className="text-link hover:underline" to="/practice" search={{ compose: writing.after }}>
+              Write from silence · {writing.title}
+            </Link>
+          </p>
+        )}
       </header>
 
       {/* The Coda of session 259 shows what the learner made and can now do before anything else (wave7.md §10

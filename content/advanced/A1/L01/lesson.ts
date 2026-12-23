@@ -87,7 +87,7 @@ const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straigh
 
 export default defineLesson({
   id: "A1.L01",
-  version: 7,
+  version: 8,
   title: "Waves & Harmonics",
   objective: "I can see a wave's shape, hear its harmonics, and choose them with `.partials()`.",
   key: { tonic: "C", mode: "major" },

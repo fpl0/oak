@@ -13,7 +13,7 @@ const HATS = 'hats: s("hh*6").gain(.5)';
 /** The hook: oom-pah-pah on the drums, kick on 1 and snares on 2 and 3, eighth hats over it. */
 const HOOK = code(drums("bd sd sd"), HATS);
 /** The contrast: a march, two beats to the bar. */
-const MARCH = 'setcpm(100/2)\n\ndrums: s("bd sd")\nhats: s("hh*4").gain(.5)';
+const MARCH = `setcpm(${BPM}/2)\n\ndrums: s("bd sd")\nhats: s("hh*4").gain(.5)`;
 /** A realistic S5 mistake: the tempo line turned back to four beats a bar. */
 const fourFour = (pattern: string) => `setcpm(108/4)\n\n${drums(pattern)}`;
 
@@ -35,7 +35,7 @@ const NONE = { roll: false, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U01.L08",
-  version: 6,
+  version: 7,
   title: "Three to a Bar",
   objective: "I can hear a groove in three, write a waltz with setcpm(bpm/3), and tell three from four.",
   key: { tonic: "C", mode: "major" },
@@ -67,6 +67,8 @@ export default defineLesson({
         skills: [{ skill: "R08", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the deep kick alone. Fill the space until the next kick with quiet taps for the other beats.",
         items: [
           { code: HOOK, caption: "The kick starts each bar. Count from one kick to the next.", bars: 4 },
         ],
@@ -193,6 +195,7 @@ export default defineLesson({
           "Count along with the march, 1, 2, 1, 2. Listen for how its step of two moves compared with the waltz's three.",
         skills: [{ skill: "R08", w: 1 }],
         meter: "2/4",
+        bpm: BPM,
         hints: null,
         tests: [],
         items: [{ code: MARCH, caption: "Kick and snare, two beats to the bar.", bars: 4 }],

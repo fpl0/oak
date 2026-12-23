@@ -129,16 +129,6 @@ const REGROUP_PLACES: Rat[] = [
   [4, 3],
   [5, 3],
 ];
-/** Every other eighth of the two bars: bar 1's 2nd, 3rd, 5th and 6th, bar 2's 2nd, 4th and 6th. */
-const OTHER_EIGHTHS: Rat[] = [
-  [1, 6],
-  [1, 3],
-  [2, 3],
-  [5, 6],
-  [7, 6],
-  [3, 2],
-  [11, 6],
-];
 const REGROUP_RULE: RubricRule = {
   id: "bar-two-regrouped",
   label:
@@ -147,8 +137,9 @@ const REGROUP_RULE: RubricRule = {
   skills: ["R17"],
   rule: "onsets",
   track: "chords",
-  contains: REGROUP_PLACES,
-  excludes: OTHER_EIGHTHS,
+  section: { bars: [1, 2] },
+  minPitchClasses: 2,
+  equals: REGROUP_PLACES,
   perBar: false,
 };
 
@@ -169,7 +160,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L03",
-  version: 6,
+  version: 7,
   title: "Hemiola",
   objective: "I can hear six pulses regroup from two threes into three twos, and write it into a groove.",
   key: { tonic: "A", mode: "minor" },
@@ -353,7 +344,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "regroup-bar-two",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Give each bar its own rhythm in the chords' `.struct()`. Keep bar 1 as two groups of three, with the drums. Make bar 2 three groups of two: three chords, evenly spaced over the same six eighths. Keep the tempo. Done when the bars alternate like the target.",
@@ -366,7 +357,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "rubric.unmet":
-            "{label}: not yet. Listen to the target: bar 1 sways with the drums, and bar 2 has its own number of chords, evenly spaced across the bar.",
+            "Count the chord attacks. The first bar sways with the drums, then the second splits the six eighths into three pairs. {detail}",
         },
         hints: ladder(
           "Count the chords in bar 2 of the target and the hi-hat hits between them.",
@@ -375,6 +366,18 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: MODIFY_SOLUTION }, expect: "pass" },
+          {
+            name: "an extra sixteenth between the eighths of bar 2",
+            response: { code: modifyAnswer(`<[${THREES}] [[x x] ~ x ~ x ~]>`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the rhythms on snare with the chords missing",
+            response: { code: code(DRUMS, HATS, 'chords: s("<[sd ~ ~ sd ~ ~] [sd ~ sd ~ sd ~]>")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "written with weights: x@3 x@3, then x@2 x@2 x@2",
             response: { code: modifyAnswer("<[x@3 x@3] [x@2 x@2 x@2]>") },
@@ -450,7 +453,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-hemiola",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Hemiola",
         prompt:
@@ -467,7 +470,7 @@ export default defineLesson({
             skills: ["R17"],
             rule: "custom",
             fn: "regrouped",
-            params: { track: "chords" },
+            params: { track: "chords", minPitchClasses: 2 },
           },
           {
             id: "bass-regrouped",
@@ -505,6 +508,12 @@ export default defineLesson({
             name: "minimal: the chords regroup in the last bar of four",
             response: { code: make(makeChords(CADENCE), makeBass(THREES)) },
             expect: "pass",
+          },
+          {
+            name: "the snare regroups on a line named chords",
+            response: { code: make('chords: s("<[sd ~ ~ sd ~ ~] [sd ~ sd ~ sd ~]>")', makeBass(THREES)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "the hook's way: both lines regroup every other bar",

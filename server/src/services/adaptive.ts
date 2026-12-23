@@ -15,7 +15,7 @@ import { type ConfusionPair, extractConfusionPairs } from "@oak/drills";
 import { type Card, LEECH } from "@oak/srs";
 import type { LeechRow } from "../db/repos/adaptive.ts";
 import { notFound } from "../errors.ts";
-import { addDays } from "../lib/days.ts";
+import { addDays, dayStartInstant } from "../lib/days.ts";
 import type { ServiceContext } from "./context.ts";
 import { LearnerTime } from "./context.ts";
 import type { SrsPort } from "./ports.ts";
@@ -127,7 +127,7 @@ export class AdaptiveService {
     if (res.leechTriggered) {
       const count = Math.max(1, nextCard.leechCount ?? (existing?.leechCount ?? 0) + 1);
       const pauseDays = LEECH.pauseDays[Math.min(1, count - 1)] ?? LEECH.pauseDays[0];
-      const cooldownUntil = addDays(this.time.day(now), pauseDays);
+      const cooldownUntil = addDays(this.time.day(), pauseDays);
       const pair = isFamilyCard(nextCard.kind)
         ? (this.topConfusionsForFamily(nextCard.id, now, 2, 1)[0] ?? null)
         : null;
@@ -322,7 +322,9 @@ export class AdaptiveService {
           });
         }
         if (stored) {
-          const tomorrow = new Date(now.getTime() + 86_400_000).toISOString();
+          // A learner day crossing a clock change may be 23 or 25 hours.
+          const { timezone, rolloverHour } = this.time.profile();
+          const tomorrow = dayStartInstant(addDays(this.time.day(), 1), timezone, rolloverHour).toISOString();
           this.ctx.repos.srs.saveCard(
             { ...stored.card, consecutiveAgain: 0, dueAt: tomorrow },
             { desiredRetention: stored.desiredRetention },

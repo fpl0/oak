@@ -189,7 +189,20 @@ export function assignIds(events: NEvent[], pickup: boolean): NEvent[] {
 export const SILENT_GAIN = 0.01;
 /** Effective gain of one event: `(gain ?? 0.8) · velocity · postgain`. */
 export const effectiveGain = (e: OakEvent): number => (e.gain ?? 0.8) * (e.velocity ?? 1) * (e.postgain ?? 1);
-export const isAudible = (e: OakEvent): boolean => effectiveGain(e) > SILENT_GAIN;
+/** Cutoff is in Hz. A fixed sub-audio cutoff can bury an entire take
+ * even at full gain. Keep moving filters and envelopes available. */
+export function closedLowpass(e: OakEvent): boolean {
+  const c = e.controls;
+  if (!c || c.cutoff === undefined || !Number.isFinite(Number(c.cutoff))) return false;
+  const hz = Number(c.cutoff);
+  if (hz > 1 || Number(c.lpdepth)) return false;
+  // Strudel measures filter envelope depth in octaves. At a 1 Hz base, a
+  // four-octave sweep still stops below 20 Hz. A ten-octave sweep can open.
+  const extent = Math.abs(Number(c.lpenv ?? 0));
+  const offset = extent * Number(c.fanchor ?? 0);
+  return hz * 2 ** (extent - offset) < 20;
+}
+export const isAudible = (e: OakEvent): boolean => effectiveGain(e) > SILENT_GAIN && !closedLowpass(e);
 
 /**
  * Corrections gate (attack:still-passes S1): a learner event this far under the loudest learner event of the piece

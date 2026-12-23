@@ -470,7 +470,7 @@ export const R2: UnitSpec = {
           "A rolling groove where the learner's two parts pull against each other and meet on every downbeat, the cross-rhythm at the heart of Afro-Cuban and West African music.",
         pace: "One idea: two even pulses at once. 4:3 is heard in the ear step and offered as a suggestion; the two-hand tap is the feel step, never graded; polymeter waits for R2.L05.",
         return:
-          "The Coda says: you can now play three against two, and four against three (milestone: You can play three against two). Next: two patterns of different lengths that drift apart and meet again.",
+          "Return to three against two, then try the optional four against three. Next: two patterns of different lengths that drift apart and meet again.",
       },
       notes: [
         'Evaluated: `perc: s("<cb*3 ~>")` plays 0, 1/3, 2/3 in bar 1 and nothing in bar 2; against `<~ bd*2>` the two pulses never sound in the same bar. The pre-flight\'s grader passed it (`poly-disjoint-bars: ok=true`); the planned `polyrhythm.together` field and the S5 `onsets perBar` pair both fail it.',

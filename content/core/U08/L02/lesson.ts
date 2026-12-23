@@ -71,7 +71,7 @@ const BASS_STAFF = { roll: false, staff: "bass", keyboard: false } as const;
 
 export default defineLesson({
   id: "U08.L02",
-  version: 7,
+  version: 8,
   title: "Root–Five–Octave",
   objective:
     "I can write a bass line from each chord's root, its 5th and its octave, as one cell moved onto every root.",
@@ -102,6 +102,9 @@ export default defineLesson({
         skills: [{ skill: "B02", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the three rhythms one after another. Keep your foot moving at the original pace as your hand speeds up.",
+        showObservationByEar: true,
         items: [
           { code: ROOTS, caption: "Bass 1: one note a bar.", bars: 4 },
           { code: ROOT_FIFTH, caption: "Bass 2: two notes a bar.", bars: 4 },

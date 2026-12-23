@@ -14,8 +14,8 @@
 // learner's, because they are one of the habits that change.
 //
 // The corrections-pass standard (AUTHORING §20.2):
-// - every required rule checks what is HEARD: S4 reads the kick's onsets in bars 5–8 only (a kick on every beat of
-//   every bar of the drive) and the tune's notes; the Make's `same-tune-two-ways` compares the melody of the two
+// - every required rule checks what is HEARD: S4 reads the kick on the ballad's first beats,
+//   every beat of the drive and the tune's notes. The Make's `same-tune-two-ways` compares the melody of the two
 //   sections (rhythm and steps from note to note) and needs them to differ on at least two of sounds, density,
 //   groove and register, from the events, so a part turned down until it is masked counts as gone.
 // - each pins WRONG answers that use the right function (four kicks written into the ballad; two kicks a bar; the
@@ -44,6 +44,13 @@ const CHORD_STABS = "<[~ [0,2,4]]*4 [~ [-2,0,2]]*4 [~ [-5,-3,-1]]*4 [~ [-1,1,3]]
 const ROOTS = "<a1 f1 c2 g1>";
 const ROOTS_EIGHTHS = "<a1*8 f1*8 c2*8 g1*8>";
 const TR909 = '.bank("RolandTR909")';
+
+/** Eight bars by ear after the Make. The opening C/F riff from A1 now sits over Am/F,
+ * then joins the end of A2's tune. Only the two drum lines move on the repeat. */
+const OLD_RIFF = `${TEMPO}bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(400).gain(.55)
+mel: note("<[g4 g4 e4 g4 ~ e4 c4 ~] [a4 a4 f4 a4 ~ f4 c4 ~] [e5 c5 e5 ~] [b4 ~ g5 ~]>").s("triangle").gain(.65)
+kick: s("<[bd ~ ~ ~]!4 [bd ~ ~ bd bd ~ ~ ~]!4>").gain(.7)
+snare: s("<[~ ~ sd ~]!4 [~ sd ~ sd]!4>").gain(.5)`;
 
 /** One const per part and section; the tracks arrange them, four bars each. */
 interface Sections {
@@ -113,7 +120,20 @@ const HOOK = twoWays();
 const KICK_STARTER = twoWays(`s("⟪bd ~ ~ ~⟫")${TR909}`);
 const KICK_SOLUTION = HOOK;
 
-/** The one rule of S4's kick: a kick on every beat of every bar of the drive. */
+const BALLAD_KICK: RubricRule = {
+  id: "ballad-kick",
+  label: "In bars 1 to 4, the kick still plays only on beat 1",
+  required: true,
+  skills: ["F06"],
+  rule: "onsets",
+  track: "kick",
+  drum: "kick",
+  equals: [[0, 1]],
+  perBar: true,
+  section: { bars: [1, 4] },
+};
+
+/** Leave room for an extra pickup in the drive. */
 const FOUR_ON_THE_FLOOR: RubricRule = {
   id: "four-on-the-floor",
   label: "Bars 5 to 8: a kick on all four beats of every bar",
@@ -121,6 +141,7 @@ const FOUR_ON_THE_FLOOR: RubricRule = {
   skills: ["F06"],
   rule: "onsets",
   track: "kick",
+  drum: "kick",
   contains: [
     [0, 1],
     [1, 4],
@@ -174,7 +195,7 @@ const BAND_CHORDS = { band: "band.aeolian-4bar", tracks: ["chords"] } as const;
 
 export default defineLesson({
   id: "A2.L06",
-  version: 9,
+  version: 10,
   title: "Genre Translation",
   objective: "I can arrange one tune in two styles: a ballad and a driving version.",
   key: { tonic: "A", mode: "minor" },
@@ -307,7 +328,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "drive-the-drums",
-        version: 2,
+        version: 3,
         role: "check",
         prompt:
           "The drive's kick, `kickDrive`, still plays the ballad's one hit a bar. Change it so the kick lands on all four beats of every bar in bars 5 to 8. Leave the ballad parts and the tune as they are.",
@@ -317,7 +338,7 @@ export default defineLesson({
         matcher: {
           m: "all",
           of: [
-            { m: "rubric", rules: [FOUR_ON_THE_FLOOR] },
+            { m: "rubric", rules: [BALLAD_KICK, FOUR_ON_THE_FLOOR] },
             {
               m: "events",
               pitch: "absolute",
@@ -330,7 +351,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false },
         feedbackText: {
           "rubric.unmet":
-            "Not met yet: {label}. Count along with bars 5 to 8 and listen for a kick on each beat. Change the drive's kick, not the ballad's.",
+            "Tap the kick through both sections. Keep just the first beat in bars 1 to 4, then play all four beats in bars 5 to 8.",
         },
         hints: ladder(
           "Only the kick of bars 5 to 8 changes. Which section line plays it?",
@@ -339,6 +360,18 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: KICK_SOLUTION }, expect: "pass" },
+          {
+            name: "the snare takes every beat in the drive",
+            response: { code: twoWays('s("sd*4")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the kick drives both versions",
+            response: { code: twoWays(DRIVE.kick, DRIVE.mel, 's("bd*4")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "the four kicks written out",
             response: { code: twoWays(`s("bd bd bd bd")${TR909}`) },
@@ -477,6 +510,7 @@ export default defineLesson({
       kind: "make",
       title: "Two ways",
       minutes: 2.75,
+      example: { id: "old-riff", code: OLD_RIFF, bars: 8 },
       ui: { panels: ROLL, initialPanels: ["form"], band: BAND_CHORDS },
       exercise: {
         kind: "code-make",

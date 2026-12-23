@@ -406,6 +406,12 @@ drums: arrange([4, drumsIntro], [4, drumsVerse], [4, drumsChorus])
 bass: arrange([4, bassIntro], [4, bassVerse], [4, bassChorus])
 mel: arrange([4, melIntro], [4, melVerse], [4, melChorus])`;
 
+  test("Peak First asks for two sounding versions even when one is very sparse", async () => {
+    const p = { soundingVersions: true };
+    const mask = (values: string) => CARVED.replace(/^\w+: .+$/gm, `$&.mask("${values}")`);
+    await failsWith("carved", mask("<1 0!11>"), /at least two sections/, p);
+    await passes("carved", mask("<1 0!7 1!4>"), p);
+  });
   test("every section is the fullest with parts taken out", async () => {
     const r = await passes("carved", CARVED);
     expect(r.detail).toMatch(/the chorus/);

@@ -296,7 +296,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Your line from Restless Neighbours is in the editor, for the four bars that lead into the first loud part of your song. Make it play degree 6 (`n` 5) and degree 7 (`n` 6), each at least once. Put 7 just before a 1 so it leads home. Done when both degrees play.",
+          "Your line from Restless Neighbours is in the editor, for the four bars that lead into the first loud part of your song. Make it play degree 6 (`n` 5) and degree 7 (`n` 6), each at least once. Try 7 just before 1 to lead home. Done when both degrees play.",
         skills: [{ skill: "E05", w: 1 }],
         code: { starter: deg("<[0 1 2 4] [3 2 1 ~]>") },
         bars: [1, 4],

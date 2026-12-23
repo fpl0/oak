@@ -214,6 +214,43 @@ describe("backup", () => {
     expect(new Uint8Array(readFileSync(join(albumDir, old.trackId, "v1.wav")))).toEqual(wav);
   });
 
+  test("an interrupted walkthrough restore gives every overwritten step back, then permits a clean retry", async () => {
+    const content = { ...fixtureContent(), walkthroughs: [SAMPLE_WALKTHROUGH] };
+    const source = await harness({ content });
+    const target = await harness({ content });
+    try {
+      await writeSampleWalkthrough(join(source.dir, "walkthroughs/wt.sample"));
+      const archive = source.server.deps.services.backup.export(false).bytes;
+      const steps = join(target.dir, "walkthroughs/wt.sample/steps");
+      const first = join(steps, "01.strudel");
+      // Staging succeeds. Installing step two fails after the first replacement.
+      const second = join(steps, "02.strudel");
+      mkdirSync(second, { recursive: true });
+      const original = 'drums: s("bd ~ rim ~")';
+      writeFileSync(first, original);
+      const before = dump(target);
+      const { backup } = target.server.deps.services;
+      expect(() => backup.import(archive)).toThrow();
+      expect(dump(target)).toEqual(before);
+      expect(readdirSync(steps).sort()).toEqual(["01.strudel", "02.strudel"]);
+      expect(readFileSync(first, "utf8")).toBe(original);
+      rmSync(second, { recursive: true });
+      const restored = backup.import(archive);
+      expect(restored.orphanedFiles).toBe(0);
+      expect(readFileSync(first, "utf8")).toBe(SAMPLE_STEP_FILES["steps/01.strudel"] as string);
+      expect(readFileSync(second, "utf8")).toBe(SAMPLE_STEP_FILES["steps/02.strudel"] as string);
+      expect(
+        readFileSync(
+          join(restored.safetyCopy.replace(/\.db$/, "-walkthroughs"), "wt.sample/steps/01.strudel"),
+          "utf8",
+        ),
+      ).toBe(original);
+    } finally {
+      await source.close();
+      await target.close();
+    }
+  });
+
   test("walkthrough backup restores steps, progress and release links without video or unrelated files", async () => {
     const content = { ...fixtureContent(), walkthroughs: [SAMPLE_WALKTHROUGH] };
     const source = await harness({ content });

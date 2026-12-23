@@ -1583,6 +1583,10 @@
       "kind": "example"
     },
     {
+      "id": "A2.L06@old-riff",
+      "kind": "example"
+    },
+    {
       "id": "A2.L06@two-sections",
       "kind": "example"
     },
@@ -1704,6 +1708,10 @@
     },
     {
       "id": "J3.L03@pushed-trio",
+      "kind": "example"
+    },
+    {
+      "id": "J3.L04@return-trade",
       "kind": "example"
     },
     {
@@ -1864,6 +1872,10 @@
     },
     {
       "id": "R2.L02@seven",
+      "kind": "example"
+    },
+    {
+      "id": "R2.L02@seven-again",
       "kind": "example"
     },
     {

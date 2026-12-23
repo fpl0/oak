@@ -84,7 +84,7 @@ const BASS_TRESILLO: RubricRule = {
   required: true,
   skills: ["R18"],
   rule: "onsets",
-  track: "bass",
+  track: "@bass",
   equals: TRESILLO_ONSETS,
   perBar: true,
 };
@@ -183,7 +183,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L01",
-  version: 7,
+  version: 8,
   title: "Tresillo & Cinquillo",
   objective: "I can write the tresillo and the cinquillo, by hand and with (k,n), and hear which is which.",
   key: { tonic: "C", mode: "major" },
@@ -279,7 +279,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "three-three-two",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Rewrite the bass's `struct` string, now on beats 1 and 3, with the rhythm you tapped. It has eight slots, one per eighth note. Put three notes in each bar: the gaps are three slots, three slots, then two to the bar line. Done when the bass matches the target.",
@@ -291,8 +291,7 @@ export default defineLesson({
         matcher: { m: "rubric", rules: [BASS_TRESILLO] },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
-          "rubric.unmet":
-            "{label}: not yet. Count the eighth notes of one bar with the hats and listen for which ones the bass takes in the target.",
+          "rubric.unmet": "Count the eighth notes with the hats. Mark where the bass comes in. {detail}",
         },
         hints: ladder(
           "Count the eighths between the first and the second bass note in the target, with the hats.",
@@ -301,6 +300,12 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: S3_SOLUTION }, expect: "pass" },
+          {
+            name: "tresillo only on the snare",
+            response: { code: s3('bass: s("sd ~ ~ sd ~ ~ sd ~")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "written with weights: x@3 x@3 x@2",
             response: { code: s3(bass("x@3 x@3 x@2")) },

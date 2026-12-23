@@ -79,7 +79,7 @@ describe("createBrowserGraderHost", () => {
     const failed = await pending;
     const next = await host.analyze('note("b3")', opts);
     await host.dispose();
-    expect(failed.ok).toBe(false);
+    expect(failed).toMatchObject({ ok: false, error: { kind: "internal", duringStartup: true } });
     expect(first.stopped).toBe(1);
     expect(next.ok).toBe(true);
   });

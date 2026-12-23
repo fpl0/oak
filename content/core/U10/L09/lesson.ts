@@ -131,7 +131,7 @@ const HARMONIC = { tonic: "A", mode: "harmonic minor" } as const;
 
 export default defineLesson({
   id: "U10.L09",
-  version: 7,
+  version: 8,
   title: "Minor Melodies",
   objective:
     "I can take a minor spiritual down by ear, sing it from the lead sheet, and arrange it as a ballad with strings and an echo.",

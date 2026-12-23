@@ -64,6 +64,7 @@ const VOICE_MATCHER: Matcher = {
           rule: "voice-leading",
           track: "chords",
           maxMovePerVoice: 3,
+          voices: 3,
           // The loop repeats: G leads back into C, and that change counts too (as in the voicing gate).
           loop: true,
         },
@@ -93,7 +94,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U05"],
   gated: ["C01", "C02", "C03", "C04", "C05", "N04", "N05"],
   levelSetting: ["E08"],
-  version: 3,
+  version: 4,
   authored: [
     {
       kind: "staff-write",
@@ -160,10 +161,10 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "code-modify",
       id: "voice-the-loop",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "C, Am, F and G play in root position over their roots, so the notes jump. Rewrite the chords with the same letters so that at every change, G back to C included, no note moves more than three half steps. Rearrange the upper three notes freely. The bass keeps each root lowest, so every chord stays in root position.",
+        "C, Am, F and G play over their roots. Rearrange the upper three notes of each chord, keeping the same letters. At every change, including G back to C, move each voice at most three half steps. The bass keeps each chord in root position.",
       skills: [
         { skill: "C01", w: 0.3 },
         { skill: "C04", w: 0.2 },
@@ -177,8 +178,10 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       feedbackText: {
         "harmony.pcset":
           "Bar {bar}: your chord has {got}, which changes one of the chord's notes. Keep each chord's three letters and change only where they sit.",
-        "rubric.unmet":
-          "The right chords, but at one change a note still moves more than three half steps ({detail}). Keep the notes two chords share where they are.",
+        "harmony.voice-leap":
+          "Bar {bar}. Moving from {from} to {to} takes {semis} half steps. Try a nearer note like {nearest}.",
+        "harmony.voice-count": "Bar {bar} has {got} upper notes. Keep three, with the bass below.",
+        "rubric.unmet": "{detail}",
       },
       target: { audible: true, showRoll: false },
       tests: [
@@ -195,10 +198,16 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           feedback: ["code.unchanged"],
         },
         {
+          name: "four voices instead of three",
+          response: { code: LOOP("<[c4,e4,g4,c5] [c4,e4,a4,c5] [c4,f4,a4,c5] [b3,d4,g4,b4]>") },
+          expect: "fail",
+          feedback: ["harmony.voice-count"],
+        },
+        {
           name: "Am and F smooth, G still in root position under F",
           response: { code: LOOP("<[c4,e4,g4] [c4,e4,a4] [c4,f4,a4] [g4,b4,d5]>") },
           expect: "fail",
-          feedback: ["rubric.unmet"],
+          feedback: ["harmony.voice-leap"],
         },
         {
           // The theory-c A4 case here: every change inside the loop is smooth, but G (D G B) back to the first C
@@ -206,7 +215,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           name: "smooth inside, but G leaps back down to the first C",
           response: { code: LOOP("<[c4,e4,g4] [c4,e4,a4] [c4,f4,a4] [d4,g4,b4]>") },
           expect: "fail",
-          feedback: ["rubric.unmet"],
+          feedback: ["harmony.voice-leap"],
         },
         {
           name: "from C with G at the bottom: G C E, A C E, A C F, G B D",
@@ -271,11 +280,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-glide",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "Chords that glide",
     prompt:
-      "The starter's chords, Am F C G, stand in root position, so every change jumps. Rewrite them by hand, or choose your own four (and update `bass` to match): keep the notes two chords share and move the rest as little as you can. Done when no note moves more than three half steps at any change.",
+      "Voice Am F C G by hand or choose your own triads. Play one triad per bar, using at least two different chords. Move each of the three voices by at most three half steps, even back to bar 1. Start each bar’s bass on a note of that triad below the voices.",
     skills: [{ skill: "C05", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
@@ -283,7 +292,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     code: { starter: MAKE(MAKE_JUMPS) },
     bars: [4, 8],
     saveAs: "sketch",
-    // The detail of `voice-leading` speaks in semitones; the learner's word is half steps.
+    feedbackText: { "rubric.unmet": "{detail}" },
     rubric: [
       {
         id: "glide",
@@ -291,11 +300,9 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           "At every change, the last chord back to the first included, no note of `chords` moves more than three half steps",
         required: true,
         skills: ["C05"],
-        rule: "voice-leading",
-        track: "chords",
-        maxMovePerVoice: 3,
-        // The loop repeats: its last chord leads back into the first, and that change counts too.
-        loop: true,
+        rule: "custom",
+        fn: "chord-loop",
+        params: { part: "free-hand", soundingNotes: true, maxMovePerVoice: 3 },
       },
       {
         id: "an-inversion",
@@ -323,6 +330,59 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         feedback: ["rubric.unmet"],
       },
       { name: "minimal: the same four, voice-led", response: { code: MAKE(MAKE_GLIDE) }, expect: "pass" },
+      {
+        name: "a five-bar climb and return closes on itself",
+        response: {
+          code: code(
+            bass("<c2 d2 e2 d2 c2>"),
+            chords("<[c4,e4,g4] [d4,f#4,a4] [e4,g#4,b4] [d4,f#4,a4] [c4,e4,g4]>"),
+          ),
+        },
+        expect: "pass",
+      },
+      {
+        name: "their own progression in D, upper notes in a different order with passing bass notes",
+        response: {
+          code: code(bass("<[d2 e2] g2 a2 d2>"), chords("<[a4,d4,f#4] [b4,d4,g4] [a4,c#4,e4] [a4,d4,f#4]>")),
+        },
+        expect: "pass",
+      },
+      {
+        name: "only two bars, then silence",
+        response: { code: MAKE("<[a3,c4,e4] [a3,c4,f4] ~ ~>") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "two smooth voices, no triads",
+        response: { code: MAKE("<[a3,c4] [a3,c4] [g3,c4] [g3,b3]>") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a passing pair cannot replace a complete triad",
+        response: { code: MAKE("<[a3,c4,e4] [[a3,c4,f4] [a3,c4]] [g3,c4,e4] [g3,b3,d4]>") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "one repeated triad with its own bass note",
+        response: { code: code(bass("a1"), chords("[a3,c4,e4]")) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "bass left on D♭ under all four chords",
+        response: { code: code(bass("db2"), chords(MAKE_GLIDE)) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "no bass under the chords",
+        response: { code: code(chords(MAKE_GLIDE)) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
       {
         name: "beyond the brief: C/E in the bass, the chords twice a bar on the Rhodes, and a tune",
         response: {

@@ -64,7 +64,7 @@ export const U06: UnitSpec = {
     '`chord()` and `.voicing()` are open (the U05.L07 gate is met by U05.L08). Learner code may use symbols anywhere a stack would do; tests include one passing answer in symbols where a step allows it. A voicing is graded only by pitch classes and the bass (contracts §6.7): never author a check on its octave, top note or note count. `chord("C/E")` is a lint error (STYLE §5.3): a slash chord is a stack whose lowest note is not the root, or a `bass:` track (U06.L11).',
     'Roman numerals from U06.L02: upper case major, lower case minor, ° diminished (`vii°`, also accepted as `viio`). Graded by degree, quality and (with `allow: ["inversions"]`, U06.L11) bass, never as strings: `rn-palette` answers, the `progression` and `contains-rn` rules, the `harmony` matcher. I against i is `harmony.rn-case`. Before U06.L02 a rule detail that prints numerals is overridden ("{label}: not yet.", U05.L01 S8); from U06.L02 the catalog text may stand. The grader prints vii° as `viio` today (reported); override where the learner reads it.',
     'Words that wait: "function", "tonic/predominant/dominant" as jobs (U06.L03; "tonic" as the home note is U03\'s), "cadence" and its kinds (U06.L04, deceptive U06.L06, plagal U06.L07), "schema" (U06.L06), "harmonic rhythm" (U06.L08), "seventh chord" (U06.L10), "pedal", "line cliché" (U06.L11), "comping" (U06.L12), "lead sheet" (U07.L09), "chord tone" (U07.L03). Seventh-chord names (Cmaj7, Dm7, G7) and their numerals (Imaj7) are U12\'s: U06.L10 says "one more 3rd" and "the 7th", and its code is `n("[0,2,4,6]")`.',
-    'Genres first: every schema is met as a loop that sounds like a record before it is named (contracts L5). `band.axis-4bar` carries the pop and jazz-soul feel (jazz-soul swings and plays sevenths, funk plays four-note chords from U06.L01). Its tracks: `["drums", "bass"]` when the learner\'s chords sit on its I V vi IV roots (U06.L02 S1, U06.L06, U06.L12); `["drums"]` when the starter supplies piano chords and the learner writes the bass (U06.L05), or when the learner picks the chords. A hook whose chords are not I V vi IV plays over the drums alone. A learner\'s chords never sound together with the Band\'s chords.',
+    'Genres first: every schema is met as a loop that sounds like a record before it is named (contracts L5). `band.axis-4bar` carries the pop and jazz-soul feel (jazz-soul swings and plays sevenths, funk plays four-note chords from U06.L01). Its tracks: `["drums", "bass"]` when the learner\'s chords sit on its I V vi IV roots (U06.L02 S1, U06.L06, U06.L12); `["drums"]` when the starter supplies piano chords and the learner writes the bass (U06.L05), or when the learner picks the chords. The opening of L07 supplies its own backbeat and triplet hats. In L10 the two opening loops leave the drums out to make the extra note on the Rhodes clear. A learner\'s chords never sound together with the Band\'s chords.',
     "Keys: C major except where a step moves a loop to show that numerals travel (U06.L02 S2, S6–S8 in G). A step in another key declares the exercise `key`; the Make's `progression` is judged in that declared key (the grader does not yet read the learner's `.scale()`), so a Make never invites \"any key\".",
     "Staff and scaffolds (AUTHORING §6, U06 row): degree labels on the roll; the staff `grand` for chords over a bass, treble for chords alone; numerals under the staff and in the chord band from U06.L02 (`tb.feature.rn`), the function bands from U06.L03 (`tb.lens.function`). A step that opens a panel lists it in `ui.initialPanels` (planned feature `step.initial-panels`): `chords` from U06.L02, `function` from U06.L03.",
     "Ear training stage D (contracts §7.3): `fam.har.rn` seeds in U06.L02 (concept), `fam.har.function` U06.L03, `fam.har.cadence` U06.L04 (level 2 adds IAC, level 3 PC and DC from U06.L07), `fam.har.bass` and `fam.har.sing-bass` U06.L05, `fam.har.schema` U06.L06 (level 2 adds axis-vi and doo-wop from U06.L07), `fam.har.progression` U06.L09. A lesson seeds a family and plays at most one generator step of it; the engine runs the blocked-intro sets in the warm-ups.",
@@ -686,7 +686,7 @@ export const U06: UnitSpec = {
       idea: 'Two more loops from the records: doo-wop, I vi IV V, the fifties ballad that broken triplet chords make; and three-chord rock, I IV V, the loop of a garage band. IV going to I at the end is the soft "amen" close: a plagal cadence.',
       hook: {
         hear: "A fifties ballad: triplet broken chords on I vi IV V, a slow backbeat with the hats in threes, the bass on each root.",
-        code: `${T(76)}drums: s("bd ~ sd ~, [hh hh hh]*4")\nchords: n("[0,2,4]").add(n("<0 5 3 4>")).arp("[0 1 2]*4").scale("C3:major").s("piano")\nbass: n("<0 5 3 4>").scale("C2:major").s("ebass").lpf(600)`,
+        code: `${T(76)}drums: s("bd ~ sd ~")\nhats: s("[hh hh hh]*4").gain(.5)\nbass: n("<0 5 3 4>").scale("C2:major").s("ebass").lpf(600)\nchords: n("[0,2,4]").add(n("<0 5 3 4>")).arp("[0 1 2]*4").scale("C3:major").s("piano")`,
       },
       key: C,
       meter: "4/4",
@@ -744,13 +744,13 @@ export const U06: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "A doo-wop loop with broken chords of your own.",
+          what: "Reorder the four chords for a doo-wop bridge. Try breaking them up.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "Write a doo-wop loop over the drums: I vi IV V, in any rotation, broken into a rhythm of your own with `.arp()`. Add a tune or a bass if you like.",
+          "Reorder C G Am F into I vi IV V, starting anywhere in the cycle. Compare blocked chords with `.arp()` after `.voicing()` over the same pulse. Breaking up the chords is optional.",
         required: {
           rule: "progression",
           label: "The doo-wop loop: I vi IV V",
@@ -760,10 +760,10 @@ export const U06: UnitSpec = {
           "broken chords (`uses tb.arp`)",
           'an ending that goes IV to I or V to I (`cadence` `types: ["PC", "PAC", "IAC"]`, `at: "last"`)',
         ],
-        band: "band.axis-4bar",
+        band: "band.doo-wop",
         tracks: ["drums"],
         flavours:
-          "Drums only from the Band (straight in pop, swung in jazz-soul: triplet arps sit well on both).",
+          "All five kits divide each beat in three. Jazz-soul uses the ride, pop and indie use hats. The Make takes only the drums, leaving the harmony to the learner.",
       },
       srs: [
         { family: "fam.har.schema", mode: "review-if-due", level: 2 },
@@ -780,7 +780,7 @@ export const U06: UnitSpec = {
       },
       notes: [
         'Doo-wop is usually in 12/8; Oak stays in 4/4 and gets the feel from triplets (`.arp("[0 1 2]*4")`: twelve notes a bar, evaluated: C E G C E G … then A C E …). Swing as a term waits for U11; say "in threes".',
-        "No `band.doo-wop` exists; the hook writes its own drums (`snd.drum.*` are U01's). A doo-wop and a three-chord Band (I vi IV V, I IV V IV) are requested from author:CP for U06.L07 and C2.",
+        "The hook supplies its own backbeat and triplet hats. In the Make the drums of `band.doo-wop` keep that pulse while the learner reorders the chords. The four-bar bridge carries the new progression into the last loud section.",
         "`fam.har.cadence` level 3 is gated on U06.L07 (contracts §7.3) and `fam.har.schema` level 2 likewise: both are open in this lesson.",
       ],
     },
@@ -987,8 +987,8 @@ export const U06: UnitSpec = {
       author: "U06d",
       idea: 'Stack one more 3rd and a triad becomes a seventh chord: `n("[0,2,4,6]")` is root, 3rd, 5th and 7th. On every chord of a loop it turns pop into neo-soul. (Their names and kinds wait for U12; here they are a colour.)',
       hook: {
-        hear: "A neo-soul loop on the Rhodes: four-note chords on 1, 6, 2 and 5 over an upright bass and the Band's drums (swung in jazz-soul), a tune made of their notes on top.",
-        code: `${T(80)}chords: n("[0,2,4,6]").add(n("<0 5 1 4>")).scale("C3:major").s("rhodes")\nbass: n("<0 5 1 4>").scale("C2:major").s("upright")\nmel: n("<[2 ~ 4 6] [5 ~ 4 2] [3 ~ 1 5] [4 ~ 3 ~]>").scale("C4:major").s("piano")`,
+        hear: "Hear four-note chords on 1, 6, 2 and 5 over upright bass, with piano above. The second version keeps the tune and bass fixed while the Rhodes drops each seventh. Both play without drums.",
+        code: `${T(80)}chords: n("[0,2,4,6]").add(n("<0 5 1 4>")).scale("C3:major").s("rhodes").gain(.6)\nbass: n("<0 5 1 4>").scale("C2:major").s("upright")\nmel: n("<[2 ~ 4 7] [5 ~ 2 0] [3 ~ 1 5] [4 ~ 6 ~]>").scale("C4:major").s("piano")`,
       },
       key: C,
       meter: "4/4",

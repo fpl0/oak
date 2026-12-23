@@ -5,7 +5,7 @@
 // Step B6).
 import { concat, encodeWav16, silence, tone } from "@oak/pitch/synth";
 import { expect, type Page, test } from "@playwright/test";
-import { unlockFirstLessons } from "./helpers.ts";
+import { api, unlockFirstLessons } from "./helpers.ts";
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -138,4 +138,85 @@ test("Memo: a recording with four taps on its beat lands as a tune line in C maj
   await expect(row.getByTestId("scrap-code")).toContainText('n("');
   await expect(row.getByTestId("scrap-code")).toContainText('.scale("C4:major")');
   expect(errors).toEqual([]);
+});
+
+async function openPending(page: Page, to: "scrap" | "sketch") {
+  await page.routeWebSocket(/.*/, () => {});
+  await page.goto("/settings/audio");
+  const code = 'drums: s("hh").struct("x ~ x ~ ~ x")';
+  await page.evaluate(
+    ({ code, to }) => {
+      const body = {
+        role: "drums",
+        label: "drums",
+        code,
+        bpm: 117,
+        meter: "6/8",
+        key: null,
+        sourceKind: "tap",
+        sourceRef: null,
+      };
+      sessionStorage.setItem("oak.capture.pending", JSON.stringify({ body, to }));
+    },
+    { code, to },
+  );
+  await page.getByTestId("capture-button").first().click();
+  await expect(page.getByTestId("capture-result")).toContainText(code);
+  return code;
+}
+
+test("discarding a recovered sketch returns to the current scrap request", async ({ page }) => {
+  await openPending(page, "sketch");
+  const dialog = captureDialog(page);
+  await expect(page.getByTestId("capture-save")).toHaveText("Save and open as a sketch");
+  await page.getByTestId("capture-discard").click();
+  await expect(dialog).toContainText("It goes to your scraps as one line of code.");
+});
+
+test("a lost scrap reply followed by a reload keeps a single capture and its settings", async ({ page }) => {
+  const code = await openPending(page, "scrap");
+  const url = "**/api/scraps";
+  let saved = "";
+  await page.route(url, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    saved = (await response.json()).id;
+    await route.abort();
+  });
+  const button = page.getByTestId("capture-save");
+  await button.click();
+  await expect.poll(() => saved).not.toBe("");
+  await expect(button).toBeEnabled();
+  await page.unroute(url);
+  await page.reload();
+  await page.getByTestId("capture-button").first().click();
+  await button.click();
+  await expect(captureDialog(page)).toBeHidden();
+  const scraps = await api<{ items: { id: string; code: string }[] }>(page, "GET", "/scraps?origin=saved");
+  expect(scraps.body.items.filter((s) => s.code === code).map((s) => s.id)).toEqual([saved]);
+  await page.getByTestId("capture-button").first().click();
+  await expect(page.getByTestId("capture-bpm")).toHaveValue("117");
+  await expect(page.getByTestId("capture-meter")).toHaveValue("6/8");
+});
+
+test("a lost sketch reply lets the same capture reopen its original Studio take", async ({ page }) => {
+  const code = await openPending(page, "sketch");
+  const url = "**/api/sketches";
+  let saved = "";
+  await page.route(url, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    saved = (await response.json()).sketch.id;
+    await route.abort();
+  });
+  const button = page.getByTestId("capture-save");
+  await button.click();
+  await expect.poll(() => saved).not.toBe("");
+  await expect(page.getByTestId("capture-discard")).toHaveText("Keep in scraps", { timeout: 2500 });
+  await page.unroute(url);
+  await button.click();
+  await expect(page).toHaveURL(new RegExp(`/studio/${saved}`), { timeout: 30000 });
+  await expect(page.locator(".cm-content")).toContainText(code, { timeout: 30000 });
 });

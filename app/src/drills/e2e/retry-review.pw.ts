@@ -48,7 +48,8 @@ test("a typed answer: the verdict is announced, Enter moves on, Alt+R tries agai
 
   const trial = await hook<Trial>(page, "__oakDrillTrial");
   const right = (trial.expected as { text: string[] }).text[0] as string;
-  const wrong = right.startsWith("c") ? "d" : "c";
+  // The keyboard accepts either case. "c" is a correct answer for "C".
+  const wrong = right.toLowerCase().startsWith("c") ? "d" : "c";
   // 1. Wrong, typed and checked with Enter: the verdict, then the focus where Enter moves on.
   await field.fill(wrong);
   await page.keyboard.press("Enter");

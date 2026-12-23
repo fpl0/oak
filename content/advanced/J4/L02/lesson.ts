@@ -122,7 +122,7 @@ const DRUMS = { band: "band.jazz-blues", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J4.L02",
-  version: 7,
+  version: 8,
   title: "Jazz Blues in F",
   objective:
     "I can play and chart a jazz blues: the twelve bars with ii–Vs, a diminished chord and a turnaround in them.",

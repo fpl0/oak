@@ -54,15 +54,13 @@ const GHOST_STARTER = code(KICK, SNARE, 'hats: ⟪s("hh*16").gain(.5)⟫', FUNK_
 const GHOSTED = funk(hats('.velocity("[1 .3 .6 .3]*4")'));
 const GHOST_RULE: RubricRule = {
   id: "hats-ghosted",
-  label:
-    "At least 8 hi-hat hits on the “e”s and “a”s are quiet ghost notes, and the hits on the beats stay loud",
+  label: "In both bars, accent all four beats on the hats and play all eight “e”s and “a”s softly",
   required: true,
   skills: ["R14"],
   rule: "velocity-ghosts",
   track: "hats",
   min: 8,
-  on: "16th-offbeat",
-  accents: 2,
+  ghostPhrase: { part: "hats", bars: 2 },
 };
 
 // --- displace-the-riff --------------------------------------------------------------------------------------
@@ -155,14 +153,13 @@ const MAKE_RICH = code(
 );
 const GHOSTS_IN_THE_MAKE: RubricRule = {
   id: "hats-ghosted",
-  label: "The hats play sixteenths, with quiet ghost notes on the “e”s and “a”s and loud hits on the beats",
+  label: "In each of the first four bars the hats accent all four beats with at least four soft “e”s or “a”s",
   required: true,
   skills: ["R14"],
   rule: "velocity-ghosts",
   track: "hats",
   min: 4,
-  on: "16th-offbeat",
-  accents: 2,
+  ghostPhrase: { part: "hats", bars: 4 },
 };
 
 export const checkpoint: CheckpointDef = defineCheckpoint({
@@ -171,16 +168,16 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["R1", "R2", "R3"],
   gated: ["R14", "R15", "R16", "R17", "R18"],
   levelSetting: ["E14"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "code-modify",
       id: "ghost-the-hats",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       key: { tonic: "D", mode: "minor" },
       prompt:
-        "The sixteenth hi-hats of this funk groove all hit at one level. Give the hats a `.velocity()` string: the sixteenths between the eighths, the “e”s and “a”s, become quiet ghost notes, and the hits on the beats stay loud. Keep the other lines.",
+        "The sixteenth hi-hats of this funk groove all hit at one level. Make the sixteenths between the eighths, the “e”s and “a”s, quiet ghost notes. Keep the hits on the beats loud in both bars. Try a `.velocity()` string. Keep the other lines.",
       skills: [{ skill: "R14", w: 1 }],
       hints: null,
       code: { starter: GHOST_STARTER },
@@ -383,11 +380,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-clave-pocket",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "A pocket over the clave",
     prompt:
-      "Make four bars of your own over the son clave 3-2 on `perc:` and the band's chords. Required: the hats play sixteenths, loud on the beats with quiet ghost notes between. Also on the checklist: `perc:` keeps the clave whole, and a bass that pulls against the beat. For more, a bell or a kick of your own.",
+      "Give the first four bars a hi-hat rhythm. In each bar, accent all four beats and play at least four quiet sixteenths on the “e”s or “a”s. For a second challenge, keep the 3-2 son clave on `perc:` and answer it with a syncopated bass.",
     skills: [{ skill: "R14", w: 1 }],
     hints: null,
     key: C_MAJOR,
@@ -426,6 +423,24 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         feedback: ["rubric.unmet"],
       },
       { name: "minimal: the hats ghosted", response: { code: MAKE_MINIMAL }, expect: "pass" },
+      {
+        name: "only the first bar plays",
+        response: { code: MAKE_MINIMAL.replace(/^\w+: .+$/gm, '$&.mask("<1 0!63>")') },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the snare takes the hat part",
+        response: { code: MAKE_MINIMAL.replace("hh*16", "sd*16") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the accents all fall on the and",
+        response: { code: MAKE_MINIMAL.replace("1 .3 .7 .3", ".5 .3 1 .3") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
       {
         name: "beyond the brief: a tumbao, an open hat and a bell",
         response: { code: MAKE_RICH },

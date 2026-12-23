@@ -84,7 +84,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U16.L02",
-  version: 9,
+  version: 10,
   title: "♭VI & ♭VII",
   objective: "I can write the ♭VI–♭VII–I ending, two borrowed major chords climbing home from below.",
   key: C,

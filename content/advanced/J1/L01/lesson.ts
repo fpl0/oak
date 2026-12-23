@@ -76,7 +76,7 @@ const SKIPS_SWING: RubricRule = {
   skills: ["R13"],
   rule: "custom",
   fn: "swung-offbeats",
-  params: { track: "drums", min: 2 },
+  params: { track: "drums", min: 2, hitsPerBeat: [1, 2, 1, 2] },
 };
 /** The hi-hat closes on 2 and 4 in every bar, and never on 1 or 3. */
 const TWO_AND_FOUR: RubricRule = {
@@ -103,7 +103,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J1.L01",
-  version: 6,
+  version: 8,
   title: "Swing Feel & the Ride",
   objective:
     "I can play a swing ride pattern with the hi-hat on 2 and 4, and make a jazz rhythm section swing.",
@@ -158,7 +158,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          '`s("rd [rd rd] rd [rd rd]")` plays the cymbal on each beat, with two hits inside beats 2 and 4. Then comes `.swingBy(1/3, 4)`. Predict which of the six hits move, and pick your answer.',
+          '`s("rd [rd rd] rd [rd rd]")` plays the cymbal on each beat, with two hits inside beats 2 and 4. Then comes `.swingBy(1/3, 4)`. Predict which hits move, and pick your answer.',
         skills: [{ skill: "R13", w: 1 }],
         hints: null,
         tests: [],
@@ -176,7 +176,7 @@ export default defineLesson({
     {
       id: "S3",
       kind: "investigate",
-      title: "Six hits, long and short",
+      title: "The space between hits",
       minutes: 0.75,
       ui: { panels: ROLL, rollLabels: "none", band: false },
       example: { id: "the-ride", code: RIDE_ALONE, bars: 2 },
@@ -266,8 +266,7 @@ export default defineLesson({
         },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
-          "rubric.unmet":
-            "{label}: not yet. The two hits inside beats 2 and 4 sit an equal distance apart, so the cymbal ticks evenly. Listen to the target: the second hit of each pair is late and short.",
+          "rubric.unmet": "{detail}",
         },
         hints: ladder(
           "Listen to the cymbal in the target: after two of the four beats it adds a second, shorter hit. Which two beats?",
@@ -276,6 +275,12 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: RIDE_SOLUTION }, expect: "pass" },
+          {
+            name: "six evenly spaced hits with the right swing call",
+            response: { code: rideAnswer(ride("rd rd rd rd rd rd")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "the short form: .swing(4)",
             response: { code: rideAnswer(ride(PATTERN, ".swing(4)")) },
@@ -394,8 +399,7 @@ export default defineLesson({
         matcher: { m: "rubric", rules: [TWO_AND_FOUR] },
         target: { audible: true },
         feedbackText: {
-          "rubric.unmet":
-            "{label}: not yet. Count the four beats of one bar with the cymbal. The hi-hat sounds on the even beats only and stays silent on the odd ones.",
+          "rubric.unmet": "{detail} Listen for a short closed sound on two and four.",
         },
         hints: ladder(
           "Use the beats you snapped on in the last step. The hi-hat line has four beats, like the cymbal's.",
@@ -429,7 +433,7 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
-          ...["~ sd ~ sd", "~ [hh hh] ~ hh"].map((pattern) => ({
+          ...["~ sd ~ sd", "~ oh ~ oh", "~ [hh hh] ~ hh"].map((pattern) => ({
             name: `check the sound and spacing of ${pattern}`,
             response: { code: hatsAnswer(hats(pattern)) },
             expect: "fail" as const,

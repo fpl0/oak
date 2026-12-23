@@ -89,7 +89,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U12.L04",
-  version: 9,
+  version: 10,
   title: "Diatonic Sevenths in Major",
   objective:
     "I can name the seventh chord on every degree of a major key, Imaj7 to viiø7, and write them by name.",

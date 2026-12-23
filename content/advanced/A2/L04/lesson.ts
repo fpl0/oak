@@ -40,7 +40,7 @@
 // line for found sounds in the gaps, the broken-cut habit of cutting knocks and slaps in between the drums (a
 // suggestion, `uses snd.foley`). Version 1 played `brk` at 96 BPM; at 96 the song would run 6 BPM fast from this take
 // on, and `brk` plays no part of the song's kit (a v4 break plays every drum part, contracts §5.11 rule 9).
-import { defineLesson, type HintLadder } from "@oak/content-kit";
+import { BREAK_SOUNDS, defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 96;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
@@ -138,7 +138,7 @@ const BAND = { band: "band.aeolian-4bar", tracks: ["bass", "chords"] } as const;
 
 export default defineLesson({
   id: "A2.L04",
-  version: 8,
+  version: 10,
   title: "Sampling",
   objective: "I can cut a drum recording into pieces and play them back in an order of my own.",
   key: { tonic: "A", mode: "minor" },
@@ -623,11 +623,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "flip-the-break",
-        version: 2,
+        version: 3,
         role: "practice",
         bpm: SONG_BPM,
         prompt:
-          "Play the eight pieces on the `drums` line in a new order: repeat a kick, move a snare or play a piece twice in a row. Found sounds (`snap`, `swoosh`, `impact`) on the `perc` line are up to you. This loop plays in your song's break. Done when the pieces play in an order other than the recording's.",
+          "Cut one of Oak’s recorded drum breaks into at least four slices. Play at least two different slices on `drums` in a new order. Try repeating a kick before a snare or swapping two beats. For a surprise add `snap`, `swoosh` or `impact` on `perc`.",
         skills: [{ skill: "D11", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -642,7 +642,7 @@ export default defineLesson({
             fn: "slices-reordered",
             // The break cut into four or more pieces: the grader reads the cut (1 / (end − begin)), so
             // `.slice(8, "<[0 1 0 3] [4 5 6 7]>")` (the brief's "repeat a kick") is eight pieces and two halves fail.
-            params: { track: "drums", minSlices: 4 },
+            params: { track: "drums", minSlices: 4, samples: ["brk", ...BREAK_SOUNDS] },
           },
           {
             id: "found-sounds",
@@ -685,6 +685,29 @@ export default defineLesson({
             name: "the kick repeated on beat 3",
             response: { code: flipped(boombap("<[0 1 0 3] [4 5 6 7]>")) },
             expect: "pass",
+          },
+          {
+            name: "the first one-bar break fitted to the song tempo",
+            response: { code: flipped('drums: s("brk").splice(4, "0 2 1 3")') },
+            expect: "pass",
+          },
+          {
+            name: "the right order on a single kick sample",
+            response: { code: flipped('drums: s("bd").slice(8, "<[0 2 1 3] [4 6 5 7]>")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the first kick repeated",
+            response: { code: flipped(boombap("0 0 0 0")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one piece of the recording",
+            response: { code: flipped(boombap("1")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "sixteen pieces with a stutter, and found sounds in the gaps",

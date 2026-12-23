@@ -79,6 +79,14 @@ test("a near miss keeps partial credit and never reads as the exact requested le
   expect(html).toContain("Just under 4 s");
 });
 
+test("the duration check hears a complete forty-bar loop before counting a repeat", async () => {
+  const performance = 'drums: s("<bd!39 sd>")';
+  const result = await check(120, { ...exercise, minDurationSec: 90 }, performance);
+  expect(result.rubric?.find((r) => r.ruleId === "min-duration")?.value).toBe(80);
+  expect(result.status).toBe("fail");
+  expect((await check(100, { ...exercise, minDurationSec: 90 }, performance)).status).toBe("pass");
+});
+
 test("the clock explains a shortfall even when it rounds up to the requested length", () => {
   const text = durationText({ seconds: 59.88, min: 60, bpm: 120.24, bars: 30, moreBars: 1 });
   expect(text).toMatch(/just under 1:00/i);

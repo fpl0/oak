@@ -79,7 +79,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L09",
-  version: 10,
+  version: 11,
   title: "Chord Dictation Workshop",
   objective:
     "I can take down a chord loop by ear: the bass first, then each chord's quality, then its Roman numeral.",

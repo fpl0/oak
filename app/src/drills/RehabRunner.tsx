@@ -3,7 +3,16 @@
 //     distinguishing note/interval.
 //   Stage 2 (Binary Discrimination, 4 trials): draws only from [a, b].
 //   Stage 3 (Re-entry, 2 trials): restores the full open level pool to confirm transfer.
-import type { Answer, ChordQuality, Degree, DrillSession, FamilyDef, LearnerProfile, Trial } from "@oak/api";
+import type {
+  Answer,
+  ChordQuality,
+  Degree,
+  DrillSession,
+  DrillTrialRecord,
+  FamilyDef,
+  LearnerProfile,
+  Trial,
+} from "@oak/api";
 import {
   type DrillFamilyRuntime,
   generateRehabContrastTrials,
@@ -171,16 +180,17 @@ export function RehabRunner({
 
   const [stage, setStage] = useState<Stage>(() => (plan?.compare ? "compare" : "trials"));
   const [idx, setIdx] = useState(0);
-  const [records, setRecords] = useState<{ credit: number; correct: boolean; category: string }[]>([]);
+  const [records, setRecords] = useState<Pick<DrillTrialRecord, "idx" | "credit">[]>([]);
   const [feedback, setFeedback] = useState<{ correct: boolean; expected: string; chosen: string } | null>(
     null,
   );
   const [finishing, setFinishing] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [resolvedFromServer, setResolvedFromServer] = useState<boolean | null>(null);
+  const [saveState, setSaveState] = useState<"unsaved" | "saved" | "resolved">("unsaved");
   const trialStartedAt = useRef<number>(Date.now());
   const replayCount = useRef<number>(0);
-  const pendingSavesRef = useRef<Promise<unknown>[]>([]);
+  const pendingSavesRef = useRef<Promise<void>[]>([]);
+  const unconfirmed = useRef(new Set<DrillTrialRecord>());
   const sessionReqRef = useRef<Promise<DrillSession | null> | null>(null);
   const lastPlayedKeyRef = useRef<string | null>(null);
 
@@ -195,6 +205,23 @@ export function RehabRunner({
         if (initialSessionId) {
           const existing = await callApi("drills.get", { params: { id: initialSessionId } });
           setDrillSession(existing.session);
+          if (!unconfirmed.current.size && (existing.trials.length || existing.session.finishedAt)) {
+            // A reload can leave gaps between confirmed answers. Resume just the gaps,
+            // or show the saved score without submitting another set.
+            setRecords(existing.trials);
+            const answered = new Set(existing.trials.map((t) => t.idx));
+            let first = 0;
+            while (answered.has(first)) first++;
+            if (existing.session.finishedAt || first >= existing.session.trialsPlanned) {
+              setSaveState(existing.session.finishedAt ? "saved" : "unsaved");
+              setStage("summary");
+            } else {
+              setTrialsSetId(existing.session.setId);
+              setIdx(first);
+              trialStartedAt.current = Date.now();
+              setStage("trials");
+            }
+          }
           return existing.session;
         }
         const created = await callApi("drills.start", {
@@ -298,8 +325,8 @@ export function RehabRunner({
             drillSessionId: r.drillSessionId,
             meanCredit: r.meanCredit ?? 0,
             resolved:
-              r.finish?.reviews.some((rev) => rev.cardId === def.id && rev.leechStatus === "resolved") ??
-              (r.meanCredit ?? 0) >= 0.8,
+              r.finish?.reviews.some((rev) => rev.cardId === def.id && rev.leechStatus === "resolved") ===
+              true,
           })
         }
         {...(onBack
@@ -345,7 +372,7 @@ export function RehabRunner({
   const choicesForTrial = (t: Trial | undefined): string[] =>
     rehabChoicesForTrial(def, plan, openCategories, t);
 
-  const chooseAnswer = async (chosen: string) => {
+  const chooseAnswer = (chosen: string) => {
     if (!trial || !trialSpec || feedback) return;
     const rtMs = Math.max(100, Date.now() - trialStartedAt.current);
     const answerPayload = answerForRehabChoice(trial, chosen);
@@ -359,73 +386,76 @@ export function RehabRunner({
     const correct = graded.credit >= 0.8;
     const confusion: [string, string] | null = !correct ? [expected, chosen] : null;
     setFeedback({ correct, expected, chosen });
-    setRecords((prev) => [...prev, { credit: graded.credit, correct, category: expected }]);
+    setRecords((prev) => [...prev, { idx, credit: graded.credit }]);
 
-    const savePromise = (async () => {
+    const record: DrillTrialRecord = {
+      idx,
+      familyId: def.id,
+      seed: trial.seed,
+      level: trial.level,
+      category: trial.category,
+      params: trial.params,
+      response: { answer: answerPayload, taps: null, sung: null, skipped: false },
+      credit: graded.credit,
+      correct,
+      rtMs,
+      replays: replayCount.current,
+      confusion,
+      centsError: null,
+      at: new Date().toISOString(),
+    };
+    unconfirmed.current.add(record);
+    const save = async () => {
       const active = drillSession ?? (await ensureSession());
       if (!active) return;
-      try {
-        await callApi("drills.trials", {
-          params: { id: active.id },
-          body: {
-            trials: [
-              {
-                idx,
-                familyId: def.id,
-                seed: trial.seed,
-                level: trial.level,
-                category: trial.category,
-                params: trial.params,
-                response: { answer: answerPayload, taps: null, sung: null, skipped: false },
-                credit: graded.credit,
-                correct,
-                rtMs,
-                replays: replayCount.current,
-                confusion,
-                centsError: null,
-                at: new Date().toISOString(),
-              },
-            ],
-          },
-        });
-      } catch {
-        toast.info("A contrast trial could not be saved. Your score will stay visible here.");
-      }
-    })();
-    pendingSavesRef.current.push(savePromise);
+      await callApi("drills.trials", { params: { id: active.id }, body: { trials: [record] } });
+      unconfirmed.current.delete(record);
+    };
+    pendingSavesRef.current.push(
+      save().catch(() => {
+        // Keep the original answer for a retry, including its response time and replay count.
+      }),
+    );
   };
 
-  const advanceTrial = async () => {
-    player.stop();
-    setFeedback(null);
-    if (idx + 1 < trials.length) {
-      const nextIdx = idx + 1;
-      setIdx(nextIdx);
-      trialStartedAt.current = Date.now();
-      replayCount.current = 0;
-      return;
-    }
+  const finish = async (retry: boolean) => {
     setFinishing(true);
     try {
-      await Promise.allSettled(pendingSavesRef.current);
+      await Promise.all(pendingSavesRef.current);
       pendingSavesRef.current = [];
-      const active = drillSession ?? (await sessionReqRef.current);
-      if (active) {
-        const finished = await callApi("drills.finish", { params: { id: active.id } });
-        const rev = finished.reviews.find((r) => r.cardId === def.id);
-        if (rev?.leechStatus === "resolved") setResolvedFromServer(true);
-        else if (rev?.leechStatus === "in_rehab") setResolvedFromServer(false);
+      const active = drillSession ?? (retry ? await ensureSession() : await sessionReqRef.current);
+      if (!active) return;
+      const params = { id: active.id };
+      if (unconfirmed.current.size > 0) {
+        if (!retry) return;
+        // The server keeps the first answer at each index, even if only
+        // the reply was lost. Don't close a set with a hole in it.
+        await callApi("drills.trials", { params, body: { trials: [...unconfirmed.current] } });
+        unconfirmed.current.clear();
       }
+      const finished = await callApi("drills.finish", { params });
+      const rev = finished.reviews.find((r) => r.cardId === def.id);
+      setSaveState(rev?.leechStatus === "resolved" ? "resolved" : "saved");
     } catch {
-      toast.info("Could not finish saving this contrast set right now.");
+      setSaveState("unsaved");
     } finally {
       setFinishing(false);
       setStage("summary");
     }
   };
 
+  const nextIdx = trials.findIndex((_, i) => !records.some((r) => r.idx === i));
+  const advanceTrial = () => {
+    player.stop();
+    if (nextIdx === -1) return void finish(false);
+    setFeedback(null);
+    setIdx(nextIdx);
+    trialStartedAt.current = Date.now();
+    replayCount.current = 0;
+  };
+
   const meanCredit = records.length === 0 ? 0 : records.reduce((s, r) => s + r.credit, 0) / records.length;
-  const resolved = resolvedFromServer ?? meanCredit >= 0.8;
+  const resolved = saveState === "resolved";
 
   if (stage === "compare" && compare) {
     return (
@@ -522,19 +552,31 @@ export function RehabRunner({
       <Card className="flex flex-col gap-4 p-6" data-testid="rehab-runner" data-stage="summary">
         <div>
           <p className="text-sm text-text-2">90-second contrast complete</p>
-          <h2 className="text-h2">
-            {resolved ? "Back in regular rotation" : "Good ear work — keep it handy"}
+          <h2 className="text-h2" aria-live="polite">
+            {resolved
+              ? "Back in regular rotation"
+              : saveState === "saved"
+                ? "Contrast saved"
+                : "Save pending"}
           </h2>
           <p className="mt-1 text-text-2">
             {pct}% across {records.length} trials.{" "}
             {resolved
               ? "This card returns to normal spaced review with a clean Good rating."
-              : "No extra lapse was added. You can revisit this short contrast anytime."}
+              : saveState === "saved"
+                ? "You can revisit this short contrast anytime."
+                : "Oak couldn’t confirm the whole set. Retry before leaving to keep your answers."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {saveState === "unsaved" && (
+            <Button variant="primary" size="lg" loading={finishing} onClick={() => void finish(true)}>
+              Retry save
+            </Button>
+          )}
           <Button
-            variant="primary"
+            variant={saveState === "unsaved" ? "secondary" : "primary"}
+            disabled={finishing}
             size="lg"
             onClick={() => onDone({ drillSessionId: drillSession?.id ?? null, meanCredit, resolved })}
             data-testid="rehab-done"
@@ -576,10 +618,7 @@ export function RehabRunner({
           Replay
         </Button>
       </div>
-      <Progress
-        value={((idx + (feedback ? 1 : 0)) / Math.max(1, trials.length)) * 100}
-        label="Contrast progress"
-      />
+      <Progress value={(records.length / Math.max(1, trials.length)) * 100} label="Contrast progress" />
       <div className="grid gap-2 sm:grid-cols-2" data-testid="rehab-choices">
         {choices.map((c) => {
           const isChosen = feedback?.chosen === c;
@@ -589,8 +628,8 @@ export function RehabRunner({
               key={c}
               size="lg"
               variant={feedback ? (isExpected ? "primary" : isChosen ? "secondary" : "ghost") : "secondary"}
-              disabled={feedback !== null}
-              onClick={() => void chooseAnswer(c)}
+              disabled={feedback !== null || starting}
+              onClick={() => chooseAnswer(c)}
               data-choice={c}
             >
               {optionLabel(c, def.generator, choices)}
@@ -609,10 +648,10 @@ export function RehabRunner({
             variant="primary"
             size="sm"
             loading={finishing}
-            onClick={() => void advanceTrial()}
+            onClick={advanceTrial}
             data-testid="rehab-next"
           >
-            {idx + 1 < trials.length ? "Next trial" : "See summary"}
+            {nextIdx === -1 ? "See summary" : "Next trial"}
           </Button>
         </div>
       )}

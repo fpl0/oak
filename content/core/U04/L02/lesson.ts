@@ -298,7 +298,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Change the number in `vox`'s `.transpose(7)` to an interval name in quotes. Try a major 3rd, a major 6th and a perfect 5th, and keep the one you like for both loud parts of your song. Done when `vox` follows `mel` by a named interval.",
+          "Replace the 7 in `vox`’s `.transpose(7)` with a named interval in quotes. Keep both voices moving together. Choose a distance that gives the voices different note names, such as a 3rd, a 6th or a 5th. An octave doubles the tune. Here we want a new harmony.",
         skills: [{ skill: "I02", w: 1 }],
         code: { starter: makePair(".transpose(7)") },
         bars: [1, 4],

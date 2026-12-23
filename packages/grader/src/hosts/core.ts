@@ -288,7 +288,12 @@ export class HostCore implements GraderHost {
     } catch (e) {
       this.bootFailed(backend);
       await this.killAndReplace(backend);
-      return fail("internal", (e as Error).message, 0);
+      return {
+        id: req.id,
+        ok: false,
+        error: { kind: "internal", duringStartup: true, message: (e as Error).message },
+        ms: 0,
+      };
     }
     // The editor may have gone away during the cold start. An abort
     // listener registered now would miss that cancellation.

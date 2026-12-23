@@ -12,7 +12,7 @@
 // - every required rule checks what is HEARD: the kick lands on beat 1 of every bar AND pulls against the beat
 //   (`onsets` with `perBar`, and `syncopation`, which counts a hit only when the heavier place after it is
 //   silent); the ghost notes are hits you can hear at a low level, beside a backbeat that stays loud
-//   (`velocity-ghosts` with `accents`, which drops a hit at velocity 0 and refuses a snare quiet throughout);
+//   (`velocity-ghosts` with `ghostPhrase`, which checks the backbeats and compares levels within each bar);
 // - each graded step pins a WRONG answer that uses the right function: `.early(1/16)` on a syncopated kick (the
 //   one is lost); ghost notes at `.velocity(0)` (silent) and at `.8` (not ghosts); a busy kick whose extra hits
 //   all lead into played beats (no pull);
@@ -74,6 +74,7 @@ const KICK_ON_ONE: RubricRule = {
   skills: ["R14"],
   rule: "onsets",
   track: "kick",
+  drum: "kick",
   contains: [[0, 1]],
   perBar: true,
 };
@@ -85,14 +86,16 @@ const KICK_PULLS: RubricRule = {
   skills: ["R14"],
   rule: "syncopation",
   track: "kick",
-  min: 8,
+  drum: "kick",
+  min: 2,
+  perBar: true,
 };
 
 /** S5: the kick and the rest in place; the snare plays only 2 and 4. */
 const GHOST_STARTER = code(kick(FUNK_KICK), `snare: ⟪s("${BACKBEAT}")⟫`, HATS, bass(), KEYS);
 const ghostAnswer = (line: string) => code(kick(FUNK_KICK), line, HATS, bass(), KEYS);
 const GHOST_SOLUTION = ghostAnswer(SNARE);
-const ghostRule = (min: number): RubricRule => ({
+const ghostRule = (min: number, bars: number): RubricRule => ({
   id: "snare-whispers",
   label: `At least ${min} quiet snare hits on the “e”s and “a”s, with the hits on 2 and 4 loud`,
   required: true,
@@ -100,8 +103,7 @@ const ghostRule = (min: number): RubricRule => ({
   rule: "velocity-ghosts",
   track: "snare",
   min,
-  on: "16th-offbeat",
-  accents: 2,
+  ghostPhrase: { part: "snare", bars },
 });
 const BACKBEAT_KEPT: RubricRule = {
   id: "backbeat-kept",
@@ -139,7 +141,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L03",
-  version: 6,
+  version: 7,
   title: "The One",
   objective: "I can write a 16th-note funk beat with ghost notes that lands together on the downbeat.",
   key: { tonic: "E", mode: "minor" },
@@ -292,7 +294,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "kick-that-pulls",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Rewrite the kick line, now on every beat, as a funk kick. Keep a kick on beat 1 of every bar. Add at least two kicks a bar that pull: each on a light place, with the heavier place after it left empty. Keep the other lines.",
@@ -305,7 +307,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "rubric.unmet":
-            "{label}: not yet. In the target the kick starts every bar with the bass, then lands just before places it leaves empty.",
+            "Listen for the kick with the bass on beat 1, then for a kick just before an empty beat. {detail}",
         },
         hints: ladder(
           "Keep the first kick of the bar and clear the others. Then look at the light places just before beats 2, 3 and 4.",
@@ -314,6 +316,27 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: KICK_SOLUTION }, expect: "pass" },
+          {
+            name: "two different bars on a drum machine",
+            response: {
+              code: kickAnswer(
+                kick(`<[${FUNK_KICK}] [bd ~ ~ ~ bd ~ ~ bd ~ ~ bd ~ ~ ~ ~ ~]>`, '.bank("RolandTR909")'),
+              ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "the kick plays only the one and a snare supplies all the syncopation",
+            response: { code: kickAnswer(kick("bd ~ ~ sd ~ ~ sd ~ ~ ~ sd ~ ~ ~ ~ ~")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "nine pushes spread over just the first three bars",
+            response: { code: kickAnswer(kick(`<[${FUNK_KICK}]!3 bd>`)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "two pulls a bar: the a of 2 and the and of 3",
             response: { code: kickAnswer(kick("bd ~ ~ ~ bd ~ ~ bd ~ ~ bd ~ ~ ~ ~ ~")) },
@@ -374,20 +397,19 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "ghost-the-snare",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Add ghost notes to the snare, which plays only 2 and 4: at least three quiet hits in your loop on the “e”s and “a”s, kept low with a `.velocity()` string. The hits on 2 and 4 stay in place and loud. Keep the other lines.",
+          "Add at least three quiet snare hits on the “e”s and “a”s before the pattern repeats. Try `.velocity()`. Keep a strong snare on beats 2 and 4 of both bars. Keep the other lines.",
         skills: [{ skill: "R14", w: 1 }],
         code: { starter: GHOST_STARTER },
         reference: { solutions: [GHOST_SOLUTION], bars: 2 },
         // Heard and quiet: hits at velocity 0 are dropped, hits at .8 are not ghosts, a snare quiet throughout has
         // no backbeat, and a backbeat removed while editing fails the second rule.
-        matcher: { m: "rubric", rules: [ghostRule(3), BACKBEAT_KEPT] },
+        matcher: { m: "rubric", rules: [ghostRule(3, 2), BACKBEAT_KEPT] },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
-          "rubric.unmet":
-            "{label}: not yet. In the target the backbeat cracks on 2 and 4, and between them a few snare hits sit so low you feel them more than hear them.",
+          "rubric.unmet": "Compare the snare’s strong backbeat with its quiet replies. {detail}",
         },
         hints: ladder(
           "Ghost notes go on the sixteenths off the beat, the “e”s and “a”s, and they play quietly.",
@@ -396,6 +418,12 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: GHOST_SOLUTION }, expect: "pass" },
+          {
+            name: "the same rhythm on a cowbell instead of the snare",
+            response: { code: ghostAnswer(SNARE.replaceAll("sd", "cb")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "other places, softer",
             response: {
@@ -466,17 +494,17 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-funk-pocket",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Funk pocket",
         prompt:
-          "Make the Em7 pocket funk. Required: at least four quiet snare hits on the “e”s and “a”s, with 2 and 4 loud. Your loop then plays both choruses of your song. Also on the checklist: bass and kick on beat 1 of every bar, a kick that pulls against the beat, the clav on the keys line.",
+          "Put a strong snare on 2 and 4 through four bars of Em7. Add at least four quiet snare hits on the “e”s and “a”s before the pattern repeats. For both choruses try bass and kick on beat 1, an early kick and a clav answer.",
         skills: [{ skill: "R14", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
-          ghostRule(4),
+          ghostRule(4, 4),
           {
             id: "bass-on-one",
             label: "The bass plays on beat 1 of every bar",
@@ -495,6 +523,7 @@ export default defineLesson({
             skills: ["R14"],
             rule: "syncopation",
             track: "kick",
+            drum: "kick",
             min: 4,
           },
           {
@@ -520,6 +549,22 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           { name: "minimal: four ghost notes", response: { code: make(SNARE) }, expect: "pass" },
+          {
+            name: "the snare sounds in bar one only",
+            response: { code: make(`${SNARE}.mask("<1 0!63>")`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "snare accents on 1 and 3",
+            response: {
+              code: make(
+                snare("sd ~ ~ ~ ~ ~ ~ sd sd sd ~ sd ~ ~ ~ sd", "[1 0 0 0 0 0 0 .3 1 .3 0 .3 0 0 0 .3]"),
+              ),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           { name: "the whole pocket of the opening groove", response: { code: GROOVE }, expect: "pass" },
           {
             name: "beyond the brief: two bars of bass, a drum machine, faster",

@@ -97,7 +97,7 @@ const PAD = ["4", "#4", "5", "6", "b7", "7", "1"] as const;
 const earPart = (n: number): IdentifyEx => ({
   kind: "identify",
   id: `bent-or-not-${n}`,
-  version: 1,
+  version: 2,
   role: "check",
   prompt: `Note ${n}. Which degree?`,
   skills: [{ skill: "E12a", w: 1 }],

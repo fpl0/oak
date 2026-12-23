@@ -112,3 +112,29 @@ test("CF-A can stop the single without marking it played or moving the Master st
   await expect(page.getByTestId("master-progress")).toHaveText("0 of 4 · never required");
   expect(errors).toEqual([]);
 });
+
+test("the first drum project can be revised by ear before submitting anything", async ({ page }) => {
+  await seedFirst(page, ["C0 ready"]);
+  await page.goto("/capstone/C0");
+  await page.getByRole("radio", { name: "From scratch" }).click();
+  await page.getByRole("button", { name: "Start session 1 of 1" }).click();
+  await editor(page, "C0");
+  const groove =
+    'setcpm(101/4)\nkick: s("bd ~ [~ bd] ~")\nsnare: s("<[~ sd ~ sd]!3 [sd sd ~ sd]>")\nhats: s("hh*8")';
+  await setCode(page, "C0", groove);
+  const card = page.getByTestId("final-listen");
+  await card.getByRole("button", { name: /Your intention/ }).click({ timeout: 30000 });
+  await expect(card).toContainText("Tap the next downbeat after the fill");
+  await card.getByLabel(/listener to notice/).fill("Leave the last eighth free.");
+  const history = () => api(page, "GET", "/capstones/C0/check-history");
+  const before = await history();
+  await card.getByRole("button", { name: "Listen without guides" }).click();
+  const dialog = page.getByRole("dialog", { name: "Final listen" });
+  await dialog.getByRole("button", { name: "Mark this moment" }).click({ timeout: 30000 });
+  await expect(card).toContainText("Played to the end", { timeout: 30000 });
+  expect(await history()).toEqual(before);
+  await page.reload();
+  await editor(page, "C0");
+  await card.getByRole("button", { name: /Your intention/ }).click();
+  await expect(card.getByLabel(/listener to notice/)).toHaveValue("Leave the last eighth free.");
+});

@@ -101,7 +101,7 @@ const DRUMS_BASS = { band: "band.two-five-one", tracks: ["drums", "bass"] } as c
 
 export default defineLesson({
   id: "J1.L05",
-  version: 6,
+  version: 7,
   title: "Shells",
   objective: "I can voice a ii–V–I in shells, root, 3rd and 7th, and comp it in a swinging trio.",
   key: { tonic: "C", mode: "major" },

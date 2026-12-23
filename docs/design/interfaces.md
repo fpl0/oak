@@ -1075,10 +1075,10 @@ section and §14 disagree, this section is current; the code beats both.
 **Grader (`@oak/grader`)**
 
 - `code-make` (lesson and checkpoint Makes): **the starter as it came never passes.** When the rubric would pass
-  the unchanged starter (markers stripped, line-end whitespace ignored), the result is `fail` with the new error
+  the unchanged starter (markers, comments and formatting outside patterns ignored), the result is `fail` with the new error
   `make.unchanged` ("This is still the starter as it came. Change it to make it yours, then save."), the rubric rows
-  still attached. A preview context (`ctx.lint.allowPreview`, the onboarding lessons) is exempt: Sketch 001 is the
-  loop as heard. `isUnchangedStarter(starter, code)` is exported from `grade/index.ts`. `compose-brief` is unchanged.
+  still attached. Tool previews leave this rule in force. The separate onboarding player still lets a learner
+  keep the original loop. `isUnchangedStarter(starter, code)` is exported from `grade/index.ts`. `compose-brief` is unchanged.
 - Catalog text: `tap.missed` "No tap for note {i} of the rhythm.", `tap.extra` "Tap {j} was one too many." (the tap
   grader sends `i`/`j`, never bar or beat labels); `code.setcpm-form` "Tempo line: {detail}." (both the lint and the
   runtime send `detail`); `investigate.wrong` "Not quite. Listen again and compare." (it no longer prints the answer

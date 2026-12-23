@@ -10,7 +10,7 @@
 // How it is graded: S4 lands the riff on home (`events`, octave-free, so n 0 and n 5 both pass); writing home
 // as n 1 plays C, ♭3, and earns `melody.wrong-degree`. S5 is four fixed riffs and tunes in four keys, each over
 // a drone on its home note. The Make checks that the riff moves within A minor pentatonic.
-// The starter on A natural minor leans on B and F.
+// The starter leaves all but the first note to the learner.
 // The riff needs no chords: the Band's drums keep time and the rule reads only the riff.
 import { defineLesson, type HintLadder, SCALE_COLOUR_OPTIONS } from "@oak/content-kit";
 
@@ -63,9 +63,9 @@ const COLOUR_WRONG = {
 /** S6: sung up and down, do me fa sol te do, and back. */
 const SING = code(gtr("<[0 1 2 3] [4 5 5 4] [3 2 1 0]>", `A3:${PENTA}`), bass("0"));
 
-/** The Make starts with a riff on A natural minor: A B C D F E | D C B A. B and F are not in the pentatonic. */
+/** A two-bar example, reserved for the grader. Give the player just one A and the guitar sound. */
 const MAKE_RIFF = "<[0 ~ 1 2 3 ~ 5 4] [3 2 1 ~ 0 ~ ~ ~]>";
-const MAKE_STARTER = code(gtr(MAKE_RIFF, "A2:minor"));
+const MAKE_STARTER = code(gtr("0 ~ ~ ~", "A2:minor"));
 
 /** The learner's riff opens the song. The Band keeps time in the editor. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
@@ -74,7 +74,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U11.L02",
-  version: 10,
+  version: 11,
   title: "The Minor Pentatonic Riff",
   objective: "I can write a riff on the minor pentatonic, 1 ♭3 4 5 ♭7, and sing it as do me fa sol te.",
   key: { tonic: "A", mode: "minor pentatonic" },
@@ -545,9 +545,9 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "Look at the scale in the gtr line: it says `A2:minor`. Which two of its notes are not in the minor pentatonic?",
+          "Which sound would you like after A? Try singing up to C or down to G before you type.",
           "The scale word decides which notes the numbers reach. On the minor pentatonic every number lands on A, C, D, E or G.",
-          "Write `:pentatonic` after `minor` in the scale. Then change numbers and rests until the riff is yours.",
+          "Write `:pentatonic` after `minor`. Try `1` for C or `-1` for G below A. Place it before a rest.",
         ),
         tests: [
           {
@@ -563,13 +563,19 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
+            name: "the scale changed but the riff still has one note",
+            response: { code: code(gtr("0 ~ ~ ~")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "one note in two octaves",
             response: { code: code(gtr("0 0 ~ 5")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
-            name: "minimal: the starter's numbers on the pentatonic",
+            name: "two bars on the pentatonic",
             response: { code: code(gtr(MAKE_RIFF)) },
             expect: "pass",
           },

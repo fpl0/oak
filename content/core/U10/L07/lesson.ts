@@ -84,7 +84,7 @@ const MINOR = { tonic: "A", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L07",
-  version: 9,
+  version: 10,
   title: "The Andalusian Cadence",
   objective:
     "I can hear and write the Andalusian cadence, i–VII–VI–V: a minor key walking down to its major V.",

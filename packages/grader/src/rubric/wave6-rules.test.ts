@@ -433,7 +433,61 @@ mel: note("<f4 f4 e4 e4>").s("piano")`;
   });
 });
 
+test("R1.L03 two pushes in each bar on the kick, even if another drum carries the beat", async () => {
+  const rule = { rule: "syncopation", track: "kick", drum: "kick", min: 2, perBar: true };
+  const bar = "bd ~ ~ bd ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~";
+  expect((await run(rule, `kick: s("${bar}").bank("RolandTR909")`, C, 4)).ok).toBe(true);
+  const intro = await run(rule, `kick: s("<[${bar}]!3 bd>")`, C, 4);
+  expect(intro.ok).toBe(false);
+  expect(intro.where).toMatchObject({ bar: 4, track: "kick" });
+  const snare = await run(rule, 'kick: s("bd ~ ~ sd ~ ~ sd ~ ~ ~ sd ~ ~ ~ ~ ~")', C, 4);
+  expect(snare.ok).toBe(false);
+  expect(snare.value).toBe(0);
+});
+
 describe("velocity-ghosts: one drum, with accents beside the ghost notes (U13.L02)", () => {
+  test("R1.L03 locates the actual backbeats, even when the drum machine changes", async () => {
+    const rule = { rule: "velocity-ghosts", track: "snare", min: 4, ghostPhrase: { part: "snare", bars: 4 } };
+    const line =
+      'snare: s("~ ~ ~ sd sd ~ ~ sd ~ ~ ~ sd sd ~ ~ sd").velocity("[0 0 0 .25 1 0 0 .25 0 0 0 .25 1 0 0 .25]")';
+    expect((await run(rule, line, C, 4)).ok).toBe(true);
+    expect((await run(rule, line.replaceAll("sd", "cb"), C, 4)).ok).toBe(false);
+    const levelBars = `${line.split(".velocity")[0]}.gain("<1 .25>")`;
+    expect((await run(rule, levelBars, C, 4)).ok).toBe(false);
+    expect((await run(rule, `${line}.gain("<1 .25>")`, C, 4)).ok).toBe(true);
+    expect((await run(rule, `${line}.mask("<1 0>")`, C, 4)).detail).toContain("Bar 2");
+    expect(
+      (
+        await run(
+          rule,
+          line.replace("~ ~ ~ sd sd", "sd ~ ~ sd ~").replace("[0 0 0 .25 1", "[1 0 0 .25 0"),
+          C,
+          4,
+        )
+      ).detail,
+    ).toContain("beat 2");
+  });
+  test("R.CP checks the hats against the beat in each bar, including the return", async () => {
+    const hats = {
+      rule: "velocity-ghosts",
+      track: "hats",
+      min: 4,
+      on: "16th-offbeat",
+      ghostPhrase: { part: "hats", bars: 4 },
+    };
+    const groove = 'hats: s("hh*16").velocity("[1 .3 .7 .3]*4").gain(.5)';
+    expect((await run(hats, groove, C, 4)).ok).toBe(true);
+    const missing = await run(hats, `${groove}.mask("<1 0!63>")`, C, 4);
+    expect(missing.ok).toBe(false);
+    expect(missing.where).toMatchObject({ bar: 2, beat: 1 });
+    for (const code of [
+      groove.replace("hh", "rim"),
+      groove.replace("1 .3 .7", ".7 .3 1"),
+      groove.replace("1 .3 .7 .3", "1 .7 .7 .7"),
+      'hats: s("[hh,hh]*16").velocity("[1 .8 .6 .3 1 .8 .6 .8]*2").gain(.5)',
+    ])
+      expect((await run(hats, code, C, 4)).ok).toBe(false);
+  });
   const r = { rule: "velocity-ghosts", track: "snare", min: 3, on: "16th-offbeat", accents: 2 };
   const SNARE = `snare: s("[~ ~ ~ ~] [sd ~ ~ sd] [~ sd ~ ~] [sd ~ ~ sd]").velocity("[1 1 1 1] [1 1 1 .3] [1 .3 1 1] [1 1 1 .3]")`;
   test("three ghost notes between two loud backbeats, counted on one pass of the loop", async () => {
@@ -579,6 +633,21 @@ mel: arrange([8, melVerse], [8, melChorus], [8, melVerse], [8, melChorus], [8, m
       "[8, melChorus], [8, melChorus], [8, melChorus]).scale",
     );
     expect((await run({ rule: "duration-sec", min: 120 }, long, C)).ok).toBe(true);
+  });
+  test("a gap inside the verse leaves space, a completely silent verse shows no orchestration", async () => {
+    const body = {
+      rule: "contrast",
+      a: { section: "verse" },
+      b: { section: "chorus" },
+      axes: ["density"],
+      minAxes: 1,
+      sectionSound: "pitched",
+    };
+    const code = `const melVerse = note("<~ e4>")
+const melChorus = note("g4 a4 c5")
+mel: arrange([4, melVerse], [4, melChorus]).s("piano")`;
+    expect((await run(body, code, C, 8)).ok).toBe(true);
+    expect((await run(body, `${code}.mask("<0!4 1!4>")`, C, 8)).detail).toContain("verse, bars 1–2");
   });
   test("short phrases allow a rest and the sound check reads only complete windows", async () => {
     const body = { rule: "bars", min: 10, sectionSound: "pitched" };

@@ -14,12 +14,15 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
+      // Oak talks to the local server and workers. A browser offline event
+      // must not suspend loading a lesson or saving a take on this machine.
       queries: {
+        networkMode: "always",
         retry: shouldRetry,
         staleTime: 10_000,
         refetchOnWindowFocus: true,
       },
-      mutations: { retry: false },
+      mutations: { networkMode: "always", retry: false },
     },
   });
 }

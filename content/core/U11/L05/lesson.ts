@@ -7,10 +7,9 @@
 // (U06.L02), `const` and `.rootNotes()` (U08). Not yet: the quick change and the turnaround as named devices
 // (U11.L06), swing (U11.L07: this blues is straight, like a rock-and-roll blues). Spec: content/specs/U11.md.
 //
-// How it is graded (AUTHORING §17–§18): chords are compared as Roman numerals at seventh depth (`harmony`
-// matcher, level `rn`, `qualityDepth: "seventh"`), so C7 counts as I7 while plain triads or Cmaj7 fail. The Make's
-// required rule is `matches` against the standard form at `min: 0.9`: eleven bars of twelve, so the quick change
-// (IV in bar 2) and a last bar on I, both real blues, pass; twelve bars of I fail.
+// S4 checks numerals at seventh depth. The Make compares sounding chords only. The shared changes on
+// the bass keep their chord symbols even when the pianist is silent, so those cannot be the evidence.
+// Count one vote per bar. Either a quick change or a last bar on I can still fit eleven of twelve.
 // `blues-form`, the `bar-grid` chart answer and the 12-bar Band are planned (Build), so the exemplar uses
 // none of them. The key is C blues (contracts §6.6 C5): numerals read I7 IV7 V7, never V7/IV.
 import { type Degree, defineLesson, type HintLadder } from "@oak/content-kit";
@@ -60,7 +59,7 @@ const NUMERALS = {
 
 export default defineLesson({
   id: "U11.L05",
-  version: 9,
+  version: 10,
   title: "Twelve Bars",
   objective: "I can play and write the 12-bar blues: I, IV and V in their twelve-bar order.",
   key: { tonic: "C", mode: "blues" },
@@ -355,10 +354,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-first-blues",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the twelve bars of your song's first chorus. Change the `changes` string so they follow the blues: four bars of I, two of IV, two of I, then V, IV, I, V. Then make the riff yours: change its notes, its rhythm or its sound. Done when at least 11 of the 12 bars match the blues.",
+          "On `chords:`, play the twelve-bar blues in C. Start each bar with its dominant seventh chord. Aim for at least 11 of the 12 bars in order. If you have a `changes` string, change it there. Try giving your riff a different rhythm on the last line.",
         skills: [{ skill: "H10", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [12, 24],
@@ -366,13 +365,13 @@ export default defineLesson({
         rubric: [
           {
             id: "twelve-bar-changes",
-            label: "At least 11 of the 12 bars play the blues chord for that bar: I, IV or V",
+            label: "The chords part plays the blues in order for at least 11 of 12 bars, using C7, F7 and G7",
             required: true,
             skills: ["H10", "F04"],
             rule: "matches",
             reference: { solutions: [piece(FORM)], bars: 12 },
-            matcher: NUMERALS,
-            min: 0.9,
+            matcher: { m: "pcset", perOnset: true, tracks: ["chords"], bass: false, allOnsets: "perChord" },
+            min: 11 / 12,
           },
           {
             id: "a-riff",
@@ -398,6 +397,10 @@ export default defineLesson({
           "Bars 5–6 are IV (F7), bars 9 and 10 are V and IV (G7 F7), bar 12 is V (G7).",
           'Write it as `"<C7!4 F7!2 C7!2 G7 F7 C7 G7>"`: twelve bars in one string.',
         ),
+        feedbackText: {
+          "harmony.pcset":
+            "In bar {bar} you played {got}. The model uses {exp}. One bar can differ. Check the first chord of each four-bar line.",
+        },
         tests: [
           {
             name: "the starter as it is",
@@ -419,6 +422,34 @@ export default defineLesson({
                 'gtr: n("<[4 3 2 0] [~ 0 1 0]>").scale("C5:minor:pentatonic").s("crunch")',
               ),
             },
+            expect: "pass",
+          },
+          {
+            name: "only the roots play even though their line has every symbol",
+            response: { code: HOOK.replace(CHORDS, `${CHORDS}.gain(0)`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bass has the changes, but a drum takes the place of the piano",
+            response: { code: HOOK.replace(CHORDS, 'chords: s("bd*4")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "right downbeats, but a different chord after each of them",
+            response: {
+              code: HOOK.replace("chord(changes).anchor", 'chord(changes).struct("x x").anchor').replace(
+                "C7!4",
+                "[C7 G7]!4",
+              ),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "different keyboard register and extra stabs of the same chord",
+            response: { code: HOOK.replace('anchor("a4")', 'struct("x ~ x x").anchor("d5")') },
             expect: "pass",
           },
           {

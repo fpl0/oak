@@ -114,7 +114,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J1.L04",
-  version: 9,
+  version: 10,
   title: "Guide-Tone Lines",
   objective:
     "I can sing and write the guide-tone lines of a ii–V–I, play them with the guide-tone dictionary, and land a tune on them.",

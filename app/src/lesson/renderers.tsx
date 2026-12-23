@@ -31,7 +31,7 @@ import { Dialog } from "../ui/kit/Dialog.tsx";
 import { LoadingState } from "../ui/kit/QueryState.tsx";
 import type { LoopRegion } from "../workbench/loop-math.ts";
 import type { WorkbenchModel } from "../workbench/model.ts";
-import { Workbench } from "../workbench/Workbench.tsx";
+import { Workbench, type WorkbenchListening } from "../workbench/Workbench.tsx";
 import { savedPart } from "./answer-response.ts";
 import { ByEarPanel } from "./byear.tsx";
 import { CheckButton, quietIn, StepFeedback, useCheck } from "./check.tsx";
@@ -939,6 +939,7 @@ function MakeRenderer() {
   const fromTitle =
     content.data?.syllabus?.units.flatMap((u) => u.lessons).find((l) => l.id === from)?.title ?? null;
   const editorId = `l-${h.step.id.toLowerCase()}-make`;
+  const listening = useRef<WorkbenchListening>(null);
   const ending = lessonId.startsWith("U00.") && !ear ? pianoEnding(code) : null;
   // The starter's marked spot (`⟪4⟫`: "change the highlighted number") gets the dashed target box until the
   // learner edits; the whole Make stays editable. Without it the prompt pointed at a highlight nobody could see.
@@ -1131,6 +1132,7 @@ function MakeRenderer() {
             ) : null}
             <Workbench
               {...workbench}
+              listeningRef={listening}
               key={ear ? "ear" : "working"}
               id={editorId}
               tutorBars
@@ -1233,6 +1235,7 @@ function MakeRenderer() {
             <MakePractice
               code={code}
               pair={pair}
+              listening={listening}
               onFocus={(range) => focusDraft(code, range)}
               onStart={(blank) => changeDraft(startPair(side, { code, assisted }, blank))}
               onSwitch={() => {
@@ -1304,6 +1307,15 @@ function MakeRenderer() {
                   : `${songSaveLine(song.view)} It is kept in Studio as a sketch too.`}
             </p>
           ) : null}
+          {practice &&
+            !song &&
+            ex.kind === "code-make" &&
+            workbench.lessonCtx.loopBars === 2 * ex.bars[0] && (
+              <p className="text-sm text-text-2" data-testid="make-length-note">
+                This {workbench.lessonCtx.loopBars}-bar view fits two passes of a {ex.bars[0]}-bar phrase.
+                Studio can show one pass. Use Length there to see both.
+              </p>
+            )}
           {replay && song && (
             <Dialog
               open={confirmStarter}

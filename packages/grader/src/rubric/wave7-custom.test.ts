@@ -103,6 +103,15 @@ describe("jazz harmony", () => {
       { key: F },
     );
   });
+  test("walking-bass: a single moving bar does not walk through four changes", async () => {
+    await fails(
+      "walking-bass",
+      { changes: ["F7", "Bb7", "F7", "C7"] },
+      'bass: note("f2 a2 c3 a2").s("upright").mask("<1 0!3>")',
+      /bar 2/,
+      { key: F },
+    );
+  });
   test("walking-bass: four attacks crowded into beat 1 do not walk (w7plan A3)", async () => {
     await fails(
       "walking-bass",
@@ -592,6 +601,15 @@ describe("rhythm", () => {
     // The whole line moved late is still no copy, whatever its chords.
     await fails("displaced-copy", {}, `${clav}.late(.125)`, /no figure comes back moved/, { bars: 4 });
   });
+  test("displaced-copy: a single late bar can go straight back to beat 1 (R1.L05)", async () => {
+    const p = { track: "perc", by: [[1, 8]] };
+    const rhythm = (answer: string) => `perc: s("<[cb ~ cb cb ~ ~ ~ ~] [${answer}] [cb ~ ~ cb ~ ~ cb ~]>")`;
+    await passes("displaced-copy", p, [rhythm("~ cb ~ cb cb ~ ~ ~")], { bars: 3 });
+    await fails("displaced-copy", p, rhythm("cb cb ~ cb cb ~ ~ ~"), /no figure comes back moved/, {
+      bars: 3,
+    });
+    await fails("displaced-copy", p, rhythm("~ cb ~ cb ~ ~ ~ ~"), /no figure comes back moved/, { bars: 3 });
+  });
   test("displaced-copy: moving a later copy earlier does not match backward as later", async () => {
     const riff = 'const riff = note("<[c4 e4 g4 ~ ~ bb4 ~ ~] [a4 ~ ~ c5 a4 ~ f4 ~]>")';
     await passes(
@@ -715,6 +733,22 @@ describe("rhythm", () => {
     );
     // The right function, one grouping only: every bar 3+3.
     await fails("regrouped", {}, `${chords}.velocity("[1 0 0 .8 0 0]")`, /grouped one way only/, o);
+  });
+  test("R2.L03 needs actual chords for both groupings, including two-note voicings", async () => {
+    const o = { meter: "6/8" as MeterId, bars: 4, key: null };
+    const p = { track: "chords", minPitchClasses: 2 };
+    const line = 'chords: note("<[d4,f4] [e4,g4]>").struct("<[x ~ ~ x ~ ~] [x ~ x ~ x ~]>").s("rhodes")';
+    await passes("regrouped", p, [line], o);
+    await fails("regrouped", p, line.replace("g4", "e5"), /grouped one way/, o);
+    await fails("regrouped", p, 'chords: s("<[sd ~ ~ sd ~ ~] [sd ~ sd ~ sd ~]>")', /chords/, o);
+  });
+  test("R2.L05 listens for a drifting kick and a snare that keeps the bar", async () => {
+    const o = { bars: 6, key: null };
+    const p = { a: "kick", b: "snare", kickAndSnare: true };
+    const line = 'kick: s("{bd ~ ~}%4")\nsnare: s("~ sd ~ sd")';
+    await passes("polymeter-cycle", p, [line], o);
+    await fails("polymeter-cycle", p, line.replace("bd", "sd"), /kick/, o);
+    await fails("polymeter-cycle", p, line.replaceAll("sd", "hh"), /snare/, o);
   });
   test("polymeter-cycle: a cycle across the bar line over a part that keeps the bar (R2.L05)", async () => {
     const o = { bars: 6, key: null };
@@ -989,6 +1023,15 @@ describe("sound and arrangement", () => {
       o,
     );
   });
+  test("A2.L04 reads the order on a recorded break even when a kick plays on the same line", async () => {
+    const p = { track: "drums", samples: ["brk", "brkboombap"] };
+    const chop = (source: string, order: string) => `s("${source}").slice(4, "${order}")`;
+    const mix = (a: string, b: string) => `drums: stack(${chop("brk", a)}, ${chop("bd", b)})`;
+    await passes("slices-reordered", p, [mix("0 2 1 3", "0 1 2 3")]);
+    await fails("slices-reordered", p, mix("0 1 2 3", "0 2 1 3"), /own order/);
+    await fails("slices-reordered", p, `drums: ${chop("bd", "0 2 1 3")}`, /recorded drum break/);
+    await fails("slices-reordered", p, `drums: ${chop("brkboombap", "0 0 0 0")}`, /one piece/);
+  });
   test("level-balance: a part 3–18 dB under another where they sound together (A2.L05)", async () => {
     const o = { bars: 1, key: null };
     const p = { louder: "keys", quieter: "pad" };
@@ -1024,6 +1067,20 @@ describe("sound and arrangement", () => {
       o,
     );
   });
+  test("A2.L05 balances heard pitched parts, including held chord tones and a single-note pad", async () => {
+    const fn = "level-balance";
+    const p = { louder: "mel", quieter: "chords", background: "pad", pitchedParts: true };
+    const mix = (tune: string, chords: string, pad: string, level = 0.5) =>
+      `mel: note("${tune}").gain(${level})\nchords: note("${chords}").gain(.25)\npad: ${pad}`;
+    const lead = "~ d5 eb5 f5",
+      dyad = "[g3,bb3]",
+      bed = 'note("d4").gain(.032)';
+    await passes(fn, p, [mix(lead, dyad, bed)]);
+    await fails(fn, p, mix(lead, dyad, bed, 1), /24 dB.*12–18 dB/);
+    await fails(fn, p, mix(lead, "[g3,g4]", bed), /chord tones together/);
+    await fails(fn, p, mix("g4*2", dyad, bed), /two different pitches/);
+    await fails(fn, p, mix(lead, dyad, 's("bd").gain(.1)'), /pitched notes.*pad/);
+  });
   test("the last chorus balances all three layers at the same time, with room for an accent", async () => {
     const fn = "level-balance";
     const p = { louder: "mel", quieter: "chords", background: "pad" };
@@ -1034,6 +1091,8 @@ describe("sound and arrangement", () => {
       mix('note("g3*4").gain(".2 .2 .5 .2")'),
       mix('note("g3").gain(.5).postgain(.5)'),
     ]);
+    await fails(fn, p, mix('note("g3").gain(.2).mask("<1 0!3>")'), /at least two bars/);
+    await passes(fn, p, [mix('note("g3").gain(.2).mask("<1 0>")')]);
     const balance = await fails(fn, p, mix('note("g3").gain(.8)'), /pad.*above.*chords/);
     expect(balance.where).toMatchObject({ track: "pad", bar: 1 });
     await fails(fn, p, mix('note("g3*4").gain(".2 .5 .2 .5")'), /pad.*above/);

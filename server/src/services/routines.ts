@@ -204,8 +204,8 @@ export class RoutinesService {
     this.time = new LearnerTime(ctx);
   }
 
-  list(now: Date = this.ctx.clock.now()): PracticeRoutinesResponse {
-    const day = this.time.day(now);
+  list(): PracticeRoutinesResponse {
+    const day = this.time.day();
     return {
       items: this.ctx.repos.adaptive.listRoutines(),
       presets: [...ROUTINE_PRESETS],

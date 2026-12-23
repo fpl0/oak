@@ -92,7 +92,7 @@ const earHints = (): HintLadder =>
 const earPart = (id: string, prompt: string, notes: string, answer: "m7" | "m7b5"): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 2,
+  version: 3,
   role: "check",
   prompt,
   skills: [{ skill: "E11", w: 1 }],

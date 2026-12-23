@@ -53,18 +53,19 @@ describe("the book's moves on the capstones (F1)", () => {
   });
 
   test("versions", () => {
-    const bumped = ["C1", "C5", "JC1", "X1", "X2", "AC1"];
+    // A clipped melody (AC1), walk (JC2) or bell (RC2) now faces the full requested span.
+    const bumped = ["C1", "C5", "JC1", "X1", "X2"];
     for (const c of capstones) {
       const want =
         c.id === "CF-A"
           ? 7
           : ["C3", "C7", "JC3"].includes(c.id)
             ? 6
-            : c.id === "C4"
+            : ["C4", "RC2"].includes(c.id)
               ? 5
-              : ["CF-T", "RC2"].includes(c.id)
+              : ["CF-T", "JC2"].includes(c.id)
                 ? 4
-                : ["C0", "C2", "C6", "JC2", "JC4", "RC1", "AC2"].includes(c.id)
+                : ["C0", "C2", "C6", "AC1", "JC4", "RC1", "AC2"].includes(c.id)
                   ? 3
                   : bumped.includes(c.id)
                     ? 2
@@ -75,13 +76,13 @@ describe("the book's moves on the capstones (F1)", () => {
   });
 
   test("AC1 and AC2 keep the same required and suggested lines", () => {
-    // The values at the W4 base commit (71e1916), read from content/capstones.ts before W4 edited it.
+    // Keep the lines at the W4 base commit (71e1916), with current grading versions.
     const shape = (id: string) => {
       const c = capstoneById.get(id as never) as CapstoneDef;
       return { version: c.version, rubric: rules(c).map((r) => [r.id, r.required]) };
     };
     expect(shape("AC1")).toEqual({
-      version: 2,
+      version: 3,
       rubric: [
         ["melody", true],
         ["sound", true],

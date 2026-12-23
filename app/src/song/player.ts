@@ -5,12 +5,14 @@
 // section on loop. A Workbench or another player that starts takes the sound (the runtime's coordinator); this module
 // notices and shows the song stopped. The playhead reads `subscribeFrames` (one callback per frame, no re-render);
 // the rest is a small store read with `useSongPlay`.
+import type { SongPartId } from "@oak/api";
 import type { MuteMap, OakStrudel, PatternPlayer } from "@oak/strudel";
 import { type SongBand, songLengthBars } from "@oak/strudel/song-compose";
 import { useSyncExternalStore } from "react";
 import { songBandSetupOf } from "../lesson/band.ts";
 import { getOak } from "../lib/oak.ts";
 import { type NowPlaying, useShell } from "../lib/shell-store.ts";
+import type { SoloSelection } from "../lib/solo.ts";
 import { loopPosition } from "../workbench/loop-math.ts";
 import { ReleaseReviewError } from "./release-error.ts";
 
@@ -19,7 +21,13 @@ export interface SongLoop {
   bars: number;
 }
 
+export interface PartState extends SoloSelection<SongPartId> {
+  muted: ReadonlySet<SongPartId>;
+}
+
 export interface SongPlayState {
+  /** The row choices behind the live mix, including mutes hidden by a solo. */
+  parts: PartState | null;
   /** What plays (or loads): the caller's id for this song and version, `null` when nothing does. */
   id: string | null;
   phase: "idle" | "loading" | "playing";
@@ -36,6 +44,7 @@ export interface SongPlayState {
 }
 
 const IDLE: SongPlayState = {
+  parts: null,
   id: null,
   phase: "idle",
   bar: null,
@@ -99,6 +108,7 @@ export function useSongPlay(id: string | null) {
     bar: mine ? s.bar : null,
     loop: mine ? s.loop : null,
     tracks: mine ? s.tracks : [],
+    parts: mine ? s.parts : null,
     error: s.error && s.error.id === id ? s.error.message : null,
   };
 }
@@ -156,6 +166,7 @@ function pauseAudioElements(): void {
 }
 
 export interface PlaySongOptions {
+  parts?: PartState;
   loop?: SongLoop | null;
   /** The song's title for the shell's Now playing (the learner's title; Oak's working title when not given). */
   title?: string;
@@ -203,6 +214,7 @@ async function startSong(id: string, source: SongBand | ReadSong, opts: PlaySong
     bar: null,
     lengthBars,
     loop: opts.loop ?? null,
+    parts: opts.parts ?? null,
     tracks: [],
     endedId: null,
     error: null,
@@ -302,7 +314,15 @@ function finishSong(interrupted: boolean, ended = false): void {
   playOn = null;
   const was = state.id;
   pendingMutes = undefined;
-  set({ id: null, phase: "idle", bar: null, loop: null, tracks: [], endedId: ended ? was : null });
+  set({
+    id: null,
+    phase: "idle",
+    bar: null,
+    loop: null,
+    parts: null,
+    tracks: [],
+    endedId: ended ? was : null,
+  });
   clearSongTitle();
   if (was !== null) for (const l of frameListeners) l(null, null);
 }
@@ -346,8 +366,13 @@ export function playOnWindow(bar: number, cycle: number, lengthBars: number): So
 }
 
 /** Applies mutes to the song playing now. */
-export function setSongMutes(id: string, mutes: (tracks: readonly string[]) => MuteMap): void {
+export function setSongMutes(
+  id: string,
+  mutes: (tracks: readonly string[]) => MuteMap,
+  parts: PartState | null = null,
+): void {
   if (state.id !== id) return;
+  set({ parts });
   if (state.phase === "loading") pendingMutes = mutes;
   else player?.setMutes(mutes(state.tracks));
 }

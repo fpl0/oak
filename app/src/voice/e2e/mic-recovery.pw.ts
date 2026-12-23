@@ -383,3 +383,92 @@ for (const part of ["noise", "bleed", "match"]) {
     expect(await page.locator("html").getAttribute("data-opens")).toBe(attempts);
   });
 }
+
+for (const part of ["range", "match", "first-sing", "capture", "mic", "noise", "bleed"]) {
+  test(`Quiet mode in a second tab closes an active ${part} take`, async ({ page }) => {
+    const settings = await page.context().newPage();
+    await noHmr(settings);
+    await settings.goto("/settings/voice");
+    const control = settings.getByTestId("quiet-control");
+    await expect(control).toHaveAttribute("data-quiet", "0");
+    if (part === "capture") {
+      await page.goto("/settings/audio");
+      await page.getByTestId("capture-button").first().click();
+      await page.getByTestId("capture-hum-start").click();
+      await page.getByTestId("hum-start").click();
+    } else {
+      await page.goto(`/settings/voice/setup?part=${part}`);
+      await page.getByTestId(part === "mic" ? "mic-allow" : `${part}-start`).click();
+    }
+    await expect(page.getByRole("button", { name: /Microphone is live/ })).toBeVisible({ timeout: 10000 });
+    const toggle = control.getByRole("switch");
+    await toggle.click();
+    await expect(control).toHaveAttribute("data-quiet", "1");
+    await expect(page.locator("html")).toHaveAttribute("data-closed", "1", { timeout: 1800 });
+    await expect(page.getByText(/Quiet mode is on/).first()).toBeVisible({ timeout: 2000 });
+    await expect(page.getByRole("button", { name: /Microphone is live/ })).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("data-opens", "1");
+    await toggle.click();
+    await expect(control).toHaveAttribute("data-quiet", "0");
+    const start = page.getByTestId(
+      part === "capture" ? "hum-start" : part === "mic" ? "mic-allow" : `${part}-start`,
+    );
+    await expect(start).toBeEnabled();
+    await expect(page.locator("html")).toHaveAttribute("data-opens", "1");
+    await settings.close();
+  });
+}
+
+test("capture waits for the Quiet mode check before offering the microphone", async ({ page, request }) => {
+  const response = await request.put(`${stack.apiURL}/api/voice/quiet`, {
+    headers: { "x-oak": "1", origin: stack.apiURL },
+    data: { quiet: true, scope: "today" },
+  });
+  expect(response.ok()).toBe(true);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/voice", async (route) => {
+    await wait;
+    await route.continue();
+  });
+  try {
+    await page.goto("/settings/audio");
+    await page.getByTestId("capture-button").first().click();
+    const hum = page.getByTestId("capture-hum-start");
+    await expect(hum).toBeVisible();
+    await expect(hum).toBeDisabled({ timeout: 900 });
+    await page.getByTestId("capture-dialog").getByRole("radio", { name: "Tap" }).click();
+    await expect(page.getByTestId("capture-tap-start")).toBeVisible();
+  } finally {
+    release();
+  }
+  await page.getByTestId("capture-dialog").getByRole("radio", { name: "Hum" }).click();
+  await expect(page.getByText(/Quiet mode is on/)).toBeVisible();
+  await expect(page.getByTestId("capture-hum-start")).toBeDisabled();
+  await expect(page.locator("html")).not.toHaveAttribute("data-opens", /./);
+});
+
+test("calibrating a new microphone refreshes Quiet mode before returning to Settings", async ({
+  page,
+  request,
+}) => {
+  await patchProfile(request, stack.apiURL, { inputKind: "none", quiet: true });
+  await page.goto("/settings/voice");
+  await page.getByTestId("quiet-setup-mic").click();
+  await page.getByTestId("mic-allow").click();
+  const next = page.getByTestId("result-continue");
+  await next.click();
+  await page.evaluate(() => {
+    document.documentElement.dataset.silent = "yes";
+  });
+  await page.getByTestId("noise-start").click();
+  await expect(page.getByTestId("noise-result")).toBeVisible({ timeout: 8000 });
+  await next.click();
+  await page.getByTestId("bleed-start").click();
+  await expect(page.getByTestId("bleed-result")).toBeVisible({ timeout: 8000 });
+  await next.click();
+  await page.getByTestId("setup-done").getByRole("link").click();
+  await expect(page.getByTestId("quiet-control")).toHaveAttribute("data-quiet", "0", { timeout: 1000 });
+});

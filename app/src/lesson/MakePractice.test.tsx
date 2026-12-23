@@ -59,6 +59,7 @@ test("Make offers a solo reference and keeps the selected chord part reachable a
     renderToStaticMarkup(
       <StepHostContext value={host}>
         <MakePractice
+          listening={{ current: null }}
           pair={pair}
           code={pair ? pair[pair.active].code : code}
           onStart={() => {}}

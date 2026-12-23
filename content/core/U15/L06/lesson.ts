@@ -101,7 +101,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const findPart = (n: number): IdentifyEx => ({
   kind: "identify",
   id: `find-it-${n}`,
-  version: 1,
+  version: 2,
   role: "check",
   prompt: `Loop ${n}.`,
   skills: [
@@ -443,7 +443,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Open two doors in the staircase: in `changes`, pick two target chords and turn the chord in front of each into the target's V7. Try a door before each chord in turn and keep the two that land best. Done when two secondary dominants each move straight into their target. Your loop plays your song's solo.",
+          "Choose two targets other than home. In `changes`, lead straight into each with its own dominant seventh lasting at least a beat. Keep both arrivals inside eight bars. Try a different pair and keep the version that suits the tune.",
         skills: [{ skill: "H12", w: 1 }],
         fromSketch: "U12.L04",
         code: { starter: MAKE_STARTER },

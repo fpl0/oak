@@ -137,7 +137,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L02",
-  version: 7,
+  version: 8,
   title: "Backdoor",
   objective: "I can bring a tune home through the backdoor: the minor iv, the dominant on ♭7, then home.",
   key: C,

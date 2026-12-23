@@ -573,6 +573,22 @@ describe("releases (spec §5.4)", () => {
     expect((await song(h)).releases.length).toBe(1);
   });
 
+  test("a stale release cannot overwrite a more recent title, even when the music still matches", async () => {
+    const h = await server();
+    await songWithTakes(h);
+    passCheckpoint(h, U01.releaseAfter);
+    const post = (title: string) =>
+      h.json<{ releaseId: number }>("POST", "/api/songs/U01/release", { title });
+    const first = await post("Original");
+    expect(first.status).toBe(200);
+    expect((await h.json("POST", "/api/songs/U01/title", { title: "New live title" })).status).toBe(200);
+    const stale = await post("Old tab");
+    expect(stale.body.releaseId).toBe(first.body.releaseId);
+    const current = await song(h);
+    expect(current.title).toBe("New live title");
+    expect(current.releases.map((r) => r.title)).toEqual(["Original"]);
+  });
+
   test("a take after release leaves the snapshot and marks the song changed", async () => {
     const h = await server();
     await songWithTakes(h);

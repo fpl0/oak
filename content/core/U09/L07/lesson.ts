@@ -85,7 +85,16 @@ const CARVE = {
 } satisfies Parameters<typeof carved>[0];
 const CARVED = carved(CARVE);
 /** The hook's carve, with drums in its own code: the drums wait for the verse and leave for the outro. */
-const HOOK_FULL = carved({ drums: {} });
+// The four-bar comparison should still be four bars in a form-aware player.
+const HOOK_FULL = song(
+  [],
+  [
+    'drums: s("bd ~ sd ~ bd ~ sd ~").gain(.8)',
+    `chords: ${LOOP}.s("piano").gain(.6)`,
+    `bass: ${ROOTS}.s("ebass").lpf(600)`,
+    `mel: ${TUNE}.s("piano")`,
+  ],
+);
 const HOOK = carved({ ...CARVE, drums: { Intro: null, Outro: null } });
 
 /** S4: every section of the starter names its own const, all the loop: the places to carve. */
@@ -161,7 +170,7 @@ const CARVED_RULE = (required: boolean, song = false) =>
 
 export default defineLesson({
   id: "U09.L07",
-  version: 5,
+  version: 6,
   title: "Carve It",
   objective:
     "I can arrange by taking parts away from a loop where everything plays, blur one seam and let one moment happen once.",
@@ -195,6 +204,9 @@ export default defineLesson({
         skills: [{ skill: "F06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Name the four players from memory. Count the sections and bring each player in with a tap.",
+        showObservationByEar: true,
         items: [
           { code: HOOK_FULL, caption: "Four bars with drums, chords, bass and tune.", bars: 4 },
           { code: HOOK, caption: "Sixteen bars built from that loop.", bars: 16 },

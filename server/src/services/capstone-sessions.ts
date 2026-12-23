@@ -80,6 +80,49 @@ export function checkSlots(
   return out;
 }
 
+/** Older checks store only the latest take and a sticky pass flag.
+ * A later miss cannot prove who played the earlier successful version. */
+function byEarVersion(ctx: ServiceContext, row: CapstoneCheckRow | null, threshold: number) {
+  if (!row?.passed || row.revealed) return null;
+  if (row.byEar !== undefined) return row.byEar;
+  const last = row.lastResult;
+  if (
+    last
+      ? last.status !== "pass" ||
+        last.score < threshold - 1e-9 ||
+        last.assist.revealed ||
+        last.assist.rung >= 4
+      : row.attempts !== 1
+  )
+    return null;
+  if (row.sketchId === null || row.sketchVersion === null) return null;
+  return ctx.repos.sketches.version(row.sketchId, row.sketchVersion)?.tutorAssisted === false
+    ? { sketchId: row.sketchId, sketchVersion: row.sketchVersion }
+    : null;
+}
+
+/** Date the work at the first qualifying pass on the last outstanding check.
+ * A release or a retry can be days away from that performance. */
+export function transcriptionCredit(ctx: ServiceContext, id: string) {
+  const slots = ctx.content.capstoneDef(id)?.sessionDefs.flatMap((s) => checkSlots(s));
+  if (!slots?.length) return null;
+  const rows = ctx.repos.capstoneSessions.checks(id);
+  let completedAt: string | null = null;
+  for (const { check, stage } of slots) {
+    const row = rows.find((r) => r.checkId === check.id && r.stage === stage);
+    const proof = byEarVersion(ctx, row ?? null, check.pass);
+    if (!proof) return null;
+    if (proof.passedAt && (!completedAt || proof.passedAt > completedAt)) completedAt = proof.passedAt;
+  }
+  return { completedAt };
+}
+
+/** Release admits a revealed answer. Only complete checks with a
+ * recorded pass and no reveal or tutor code count toward a hearing claim. */
+export function transcribedByEar(ctx: ServiceContext, id: string): boolean {
+  return transcriptionCredit(ctx, id) !== null;
+}
+
 export class CapstoneSessionsService {
   readonly time: LearnerTime;
   constructor(
@@ -397,8 +440,15 @@ export class CapstoneSessionsService {
       const revealed = result.assist.revealed === true || result.assist.rung >= 4;
       const assisted = revealed || prev?.revealed === true;
       const passedNow = graded && !assisted && result.status === "pass" && result.score >= check.pass - 1e-9;
+      const priorProof = byEarVersion(this.ctx, prev, check.pass);
+      const independent = passedNow && !version.tutorAssisted;
       this.#repos.capstoneSessions.saveCheck({
         capstoneId: id,
+        byEar:
+          priorProof ??
+          (independent
+            ? { sketchId: body.sketchId, sketchVersion: body.sketchVersion, passedAt: now }
+            : null),
         checkId,
         stage: body.stage,
         capstoneSessionId: body.capstoneSessionId,
@@ -413,7 +463,7 @@ export class CapstoneSessionsService {
       });
       // Evidence once on the first graded attempt and once on the first pass, never for a reveal or tutor code.
       const firstAttempt = graded && (prev?.attempts ?? 0) === 0;
-      const firstPass = passedNow && !(prev?.passed ?? false);
+      const firstPass = independent && !priorProof;
       if (graded && !assisted && !version.tutorAssisted && (firstAttempt || firstPass)) {
         // The form map has no drill family of its own: its evidence is the capstone's release and the form lessons'.
         const fam = check.layer === "form" ? null : familyForLayer(this.#content, check.layer);

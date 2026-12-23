@@ -86,7 +86,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U16.L01",
-  version: 9,
+  version: 10,
   title: "The Sad IV",
   objective: "I can turn IV into the minor iv in a major key, name it, and hear the note that falls.",
   key: C,
@@ -103,7 +103,7 @@ export default defineLesson({
       kind: "listen",
       title: "One chord turns",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: false },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",

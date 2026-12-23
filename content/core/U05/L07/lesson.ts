@@ -449,7 +449,7 @@ export default defineLesson({
         version: 3,
         role: "practice",
         prompt:
-          "Keep C, G, Am and F in that order, one chord per bar. Rearrange each stack of three notes by hand for the first loud part of your song. Move each voice by a step or a third at most, holding shared notes where you can. Listen to the turn from F back to C, too.",
+          "Keep C, G, Am and F in that order, one chord per bar. Rearrange each stack of three notes by hand for the first loud part of your song. Move each voice at most three half steps between bars. On the way from F back to C you can use four.",
         skills: [{ skill: "C05", w: 1 }],
         feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
@@ -458,7 +458,7 @@ export default defineLesson({
         rubric: [
           {
             id: "smooth",
-            label: "C, G, Am and F in three voices, moving by step or a third at most, even on the repeat",
+            label: "C, G, Am and F in three voices. Move up to three half steps, or four back to C",
             required: true,
             skills: ["C05"],
             rule: "custom",

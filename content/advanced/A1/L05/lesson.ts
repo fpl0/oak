@@ -106,7 +106,7 @@ const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straigh
 
 export default defineLesson({
   id: "A1.L05",
-  version: 7,
+  version: 8,
   title: "Grit",
   objective:
     "I can add warmth or grit to a part with saturation and a bitcrusher, and keep it in proportion.",

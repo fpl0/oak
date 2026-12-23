@@ -331,8 +331,20 @@ describe("feedback words for the Wave 5 answers", () => {
     const r = fail([{ slot: 1 }, { slot: 3 }], ["tap.missed", "tap.missed"]);
     const view = viewFor(r, 2, false, () => "No tap for this note of the rhythm.");
     const said = summaryOf(view, r, tap);
-    expect(said).toBe("Not in time yet: 2 taps to look at. Listen, then tap along again.");
+    expect(said).toBe("Not in time yet. 2 missed hits. Listen, then tap along again.");
     expect(said).not.toMatch(/Answer/);
+    const mixed = fail(
+      [{ slot: 1 }, { slot: 2 }, {}, {}],
+      ["tap.missed", "tap.missed", "tap.extra", "tap.extra"],
+    );
+    const answer = summaryOf(
+      viewFor(mixed, 2, false, () => "Try it again"),
+      mixed,
+      { ...tap, backbeat: true },
+    );
+    expect(answer).toContain("2 missed hits and 2 extra taps.");
+    expect(answer).toContain("tap on two");
+    expect(answer).not.toContain("4 taps");
     expect(issueLines(view, tap).every((l) => l.where === "")).toBe(true);
   });
 });

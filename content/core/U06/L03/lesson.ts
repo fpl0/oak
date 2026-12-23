@@ -59,7 +59,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L03",
-  version: 8,
+  version: 9,
   title: "Home, Away, Tension",
   objective:
     "I can hear whether a chord sounds like home, away or tension, and write a phrase that goes away and comes home through tension.",

@@ -9,7 +9,7 @@
 // walking bass, comping rhythm, reharmonisation, contrafact, interlock, odd-meter grouping, hemiola, simultaneous
 // polyrhythm, polymeter, clave alignment, sound-control effect, counter-melody, sample chopping, the same tune in
 // another idiom.
-import type { MeterId, NEvent, Rat, TrackRef, VoicedChord } from "@oak/content-kit";
+import type { DrumRole, MeterId, NEvent, Rat, TrackRef, VoicedChord } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import {
   belowLowIntervalLimit,
@@ -897,11 +897,24 @@ function evenCount(xs: readonly number[], span: number): number {
 /** Simultaneous polyrhythm (R2.L04, RC2): both pulses in the SAME bars, evenly spaced (w7plan A6). */
 export function polyrhythmView(
   n: Normalized,
-  ctx: Ctx & { a: TrackRef; b: TrackRef; ratio?: readonly [number, number]; span?: number },
+  ctx: Ctx & {
+    a: TrackRef;
+    b: TrackRef;
+    aDrums?: readonly DrumRole[];
+    bDrums?: readonly DrumRole[];
+    ratio?: readonly [number, number];
+    span?: number;
+  },
 ): PolyrhythmBar[] | NotBuilt {
   const span = Math.max(1, ctx.span ?? 1);
-  const A = uniqSorted(selectTrack(n, ctx.a).map(at));
-  const B = uniqSorted(selectTrack(n, ctx.b).map(at));
+  const pulse = (ref: TrackRef, drums?: readonly DrumRole[]) =>
+    uniqSorted(
+      selectTrack(n, ref)
+        .filter((e) => !drums || (e.drum && drums.includes(e.drum)))
+        .map(at),
+    );
+  const A = pulse(ctx.a, ctx.aDrums);
+  const B = pulse(ctx.b, ctx.bDrums);
   const out: PolyrhythmBar[] = [];
   for (let b = 0; b + span <= barCount(n, ctx) + EPS; b += span) {
     const xa = A.filter((x) => x >= b - EPS && x < b + span - EPS).map((x) => x - b);
@@ -1107,10 +1120,10 @@ export function counterMelodyView(
 /** Sample chopping (A2.L04): the slices played (by `begin`) and their order over one pass. */
 export function sampleChopView(
   n: Normalized,
-  ctx: Ctx & { track?: TrackRef },
+  ctx: Ctx & { track?: TrackRef; samples?: readonly string[] },
 ): { slices: number; order: number[]; reordered: boolean } | NotBuilt {
   const events = (ctx.track ? selectTrack(n, ctx.track) : n.all)
-    .filter((e) => typeof e.controls?.begin === "number")
+    .filter((e) => typeof e.controls?.begin === "number" && (!ctx.samples || ctx.samples.includes(e.s ?? "")))
     .sort((a, b) => R.cmp(a.onset, b.onset));
   const begins = uniqSorted(events.map((e) => e.controls?.begin as number));
   const order = events.map((e) => begins.findIndex((b) => Math.abs(b - (e.controls?.begin as number)) < EPS));

@@ -8,8 +8,7 @@
 // Euclid) are not used. Felt, then coded, then read: the learner taps the three over the two (S2) before reading
 // the two pulses on the roll (S3).
 //
-// The two-hand tap of the spec (`tap.lanes`) is graded by the grader but no lesson host renders it yet
-// (`GRADER_READY`), so S2 is the spec's fallback: one lane, the three only, over the two. The spec's say-it guide
+// S2 uses two tap lanes, one for each pulse. The spec's say-it guide
 // "pass the bread and butter" has six syllables, the six places of FOUR against three; the guide for three against
 // two is "nice cup of tea": nice (both), cup (the three), of (the two), tea (the three), at 0, 1/3, 1/2 and 2/3 of
 // the bar (evaluated: the hook's kick at 0 and 1/2, its cowbell at 0, 1/3 and 2/3).
@@ -18,7 +17,7 @@
 //
 // The corrections-pass standard (AUTHORING §20.2):
 // - every required rule checks what is HEARD: the cowbell's three in EVERY bar and on no place of the kick's two
-//   or of a four (`onsets` with `contains`, `excludes` and `perBar`), the kick's two kept; the Make's `polyrhythm`
+//   or of a four (`onsets` with `equals` and `perBar`), the kick's two kept; the Make's `polyrhythm`
 //   with `minBars` asks for both pulses evenly spaced and audible in the SAME bars (normalize drops a part more
 //   than 24 dB under the loudest);
 // - each graded step pins a WRONG answer that uses the right function: `<cb*3 ~>` (three in alternate bars),
@@ -27,7 +26,14 @@
 //   the mirror image (2:3 for 3:2);
 // - at least three other right answers per graded step.
 // Feedback below rung 4 never names the answer.
-import { defineLesson, type HintLadder, type IdentifyEx, type Rat, type RubricRule } from "@oak/content-kit";
+import {
+  type DrumRole,
+  defineLesson,
+  type HintLadder,
+  type IdentifyEx,
+  type Rat,
+  type RubricRule,
+} from "@oak/content-kit";
 
 const BPM = 80;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
@@ -81,21 +87,16 @@ const THREE: Rat[] = [
   [1, 3],
   [2, 3],
 ];
-/** The places of the two and of a four that are not the downbeat: a three plays none of them. */
-const NOT_THREE: Rat[] = [
-  [1, 4],
-  [1, 2],
-  [3, 4],
-];
+const BELL_OR_RIM: DrumRole[] = ["perc", "rim"];
 const PERC_THREE: RubricRule = {
   id: "cowbell-three",
-  label: "The cowbell plays three even notes in every bar, none on beats 2, 3 or 4",
+  label: "Three even cowbell or rim hits in each bar, none on beats 2, 3 or 4",
   required: true,
   skills: ["R17"],
   rule: "onsets",
   track: "perc",
-  contains: THREE,
-  excludes: NOT_THREE,
+  drums: BELL_OR_RIM,
+  equals: THREE,
   perBar: true,
 };
 const KICK_TWO: RubricRule = {
@@ -105,7 +106,8 @@ const KICK_TWO: RubricRule = {
   skills: ["R17"],
   rule: "onsets",
   track: "kick",
-  contains: [
+  drum: "kick",
+  equals: [
     [0, 1],
     [1, 2],
   ],
@@ -164,17 +166,20 @@ const earPart = (id: string, prompt: string, high: number, low: number, answer: 
 
 // --- S6: the Make --------------------------------------------------------------------------------------------------
 
-const MAKE_STARTER = code(KICK, 'perc: s("cb cb").gain(.6)', BASS_TWO, chords("x x"));
+// The learner builds both pulse lines from memory, with the pitched backing as a count.
+const MAKE_STARTER = code(BASS_TWO, chords("x x"));
 const make = (...lines: string[]) => code(...lines);
 /** The Make's one rule: three against two, evenly spaced and heard, in the same bars, four bars or more. */
 const THREE_AGAINST_TWO: RubricRule = {
   id: "three-against-two",
-  label: "For 4 bars or more, the cowbell plays three even notes a bar while the kick plays two",
+  label: "At least four bars with three even percussion hits against two even kicks",
   required: true,
   skills: ["R17"],
   rule: "polyrhythm",
   a: "perc",
   b: "kick",
+  aDrums: BELL_OR_RIM,
+  bDrums: ["kick"],
   ratio: [3, 2],
   // Four bars, as the spec asks: the rule counts a loop as repeating up to `minBars`, so a two-bar loop of 3 against
   // 2 in every bar passes and two parts that take turns still never meet.
@@ -186,7 +191,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L04",
-  version: 6,
+  version: 8,
   title: "Polyrhythm 3:2, 4:3",
   objective: "I can play three even notes against two in the same bar, and hear four against three.",
   key: { tonic: "C", mode: "minor" },
@@ -358,10 +363,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "write-the-three",
-        version: 1,
+        version: 3,
         role: "check",
         prompt:
-          "Change only the cowbell's string so it plays three even notes in every bar, against the kick's two. It now doubles the kick. Keep the kick, the bass and the chords. Done when every bar has three evenly spaced cowbell notes.",
+          "The cowbell now doubles the kick. Change the percussion line so you hear three even cowbell hits against two kicks in every bar. A rimshot works too. Keep the kick, bass and chords.",
         skills: [{ skill: "R17", w: 1 }],
         code: { starter: S4_STARTER },
         reference: { solutions: [S4_SOLUTION], bars: 4 },
@@ -397,6 +402,12 @@ export default defineLesson({
             expect: "pass",
           },
           {
+            name: "a second kick line hides the three",
+            response: { code: s4('perc: s("bd*3").gain(.6)') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "unchanged",
             response: { code: plain(S4_STARTER) },
             expect: "fail",
@@ -405,6 +416,12 @@ export default defineLesson({
           {
             name: "the right three in alternate bars: <cb*3 ~>",
             response: { code: s4('perc: s("<cb*3 ~>").gain(.6)') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "three starts plus a fourth hidden in the last third",
+            response: { code: s4('perc: s("cb cb [cb ~ cb]").gain(.6)') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
@@ -470,11 +487,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-three-against-two",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Three against two",
         prompt:
-          "Change the cowbell's string (`perc:`) so it plays three even notes a bar against the kick's two; every part of the starter plays the two. Keep the kick as it is. Done when the three and the two sound in the same bars for four bars or more. Your loop then plays both verses of your song.",
+          "Write two drum lines above the bass and chords. Give `kick:` two even hits per bar and `perc:` three even hits on a cowbell, rim or similar percussion. Keep both pulses going together for at least four bars. Decide which pulse the chords should follow in your verses.",
         skills: [{ skill: "R17", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -490,6 +507,8 @@ export default defineLesson({
             rule: "polyrhythm",
             a: "hats",
             b: "perc",
+            aDrums: ["hatClosed", "hatOpen"],
+            bDrums: BELL_OR_RIM,
             ratio: [4, 3],
             minBars: 2,
           },
@@ -508,9 +527,9 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "Start with the cowbell's string: it plays two notes a bar now, like the kick.",
-          "The cowbell's string divides the bar into equal steps; it needs a number of them that the kick's two does not share, in every bar.",
-          "You wrote the same thing in step 4: the kick's line stays as it is, and only the cowbell's string changes.",
+          "Play the bass and clap along. Give that pulse to the kick. Now sing three equal notes in the same time.",
+          "Use a separate `s()` pattern for each pulse. The kick uses `bd`, the bell uses `cb`. Each pattern gets the whole bar.",
+          "Write one word for every hit inside each pair of quotes. Beat 1 is the only time the two lines strike together.",
         ),
         tests: [
           {
@@ -525,6 +544,31 @@ export default defineLesson({
             expect: "pass",
           },
           { name: "the hook", response: { code: HOOK }, expect: "pass" },
+          {
+            name: "a rim answers a banked kick",
+            response: {
+              code: make('kick: s("bd*2").bank("RolandTR909")', 'perc: s("rim*3")', BASS_TWO, CHORDS_THREE),
+            },
+            expect: "pass",
+          },
+          {
+            name: "the same kick on both pulses",
+            response: { code: make(KICK, 'perc: s("bd*3")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one piano key on both lines",
+            response: { code: make('kick: note("c3*2")', 'perc: note("c3*3")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the kick and cowbell trade sounds",
+            response: { code: make('kick: s("cb*2")', 'perc: s("bd*3")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "the kick written with rests: bd ~ bd ~, the cowbell cb cb cb",
             response: {

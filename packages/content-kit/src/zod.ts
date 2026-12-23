@@ -459,6 +459,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       degrees: z.array(degree).min(1),
       track: trackRef,
       over: z.string().min(1).exactOptional(),
+      homeNoteWords: z.boolean().exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
@@ -530,8 +531,11 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       rule: z.literal("syncopation"),
       track: trackRef,
       min: z.number(),
+      drum: drumRole.exactOptional(),
+      perBar: z.boolean().exactOptional(),
       overDrumsBars: z.number().int().positive().max(64).exactOptional(),
       heldAcrossBeatBars: z.number().int().positive().max(64).exactOptional(),
+      heldChordBars: z.number().int().positive().max(64).exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
@@ -614,6 +618,8 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       rule: z.literal("polyrhythm"),
       a: trackRef,
       b: trackRef,
+      aDrums: z.array(drumRole).min(1).exactOptional(),
+      bDrums: z.array(drumRole).min(1).exactOptional(),
       ratio: ratio2,
       minBars: z.number().int().positive().exactOptional(),
       span: z.number().int().positive().exactOptional(),
@@ -657,6 +663,8 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       b: sectionRef,
       axes: z.array(z.enum(["pitch", "density", "harmony", "register", "energy"])).min(1),
       minAxes: z.number().int().positive(),
+      requireRhythmSection: z.boolean().exactOptional(),
+      sectionSound,
       harmonyLoops: z.boolean().exactOptional(),
       densityDirection: z.enum(["a-lower", "b-lower"]).exactOptional(),
       thresholds: z
@@ -687,12 +695,17 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       on: z.enum(["16th-offbeat", "any"]).exactOptional(),
       drum: drumRole.exactOptional(),
       accents: z.number().int().positive().exactOptional(),
+      ghostPhrase: z
+        .strictObject({ bars: z.number().int().min(1).max(64), part: z.enum(["hats", "snare"]) })
+        .exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
       rule: z.literal("onsets"),
       track: trackRef,
       drum: drumRole.exactOptional(),
+      drums: z.array(drumRole).min(1).exactOptional(),
+      minPitchClasses: z.number().int().min(1).max(12).exactOptional(),
       minDrumLines: z.number().int().positive().exactOptional(),
       contains: z.array(RatSchema).exactOptional(),
       equals: z.array(RatSchema).exactOptional(),
@@ -1186,6 +1199,7 @@ const codeMakeEx = z.strictObject({
   bars: bars2,
   rubric: z.array(RubricRuleSchema).min(1),
   saveAs: z.literal("sketch"),
+  hearChange: z.boolean().exactOptional(),
   fromSketch: lessonId.exactOptional(),
 });
 const identifyEx = z.strictObject({

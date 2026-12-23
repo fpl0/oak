@@ -89,7 +89,7 @@ const WHERE_WRONG = {
 const pair = (n: number, a: string, b: string, home: "a" | "b"): IdentifyEx => ({
   kind: "identify",
   id: `pair-${n}`,
-  version: 2,
+  version: 3,
   role: "check",
   prompt: `Pair ${n}. Which tune lands on A in both bars 1 and 2?`,
   skills: [{ skill: "H08", w: 1 }],

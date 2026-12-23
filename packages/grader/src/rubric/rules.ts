@@ -56,7 +56,17 @@ import {
   voiceLeadingOfSlots,
   withBrokenBars,
 } from "../analyze/chords.ts";
-import { locAt, mean, mod12, onsets, pitched, ratKey, sounding } from "../analyze/events.ts";
+import {
+  effectiveDur,
+  locAt,
+  mean,
+  mod12,
+  onsets,
+  pitched,
+  ratKey,
+  simultaneities,
+  sounding,
+} from "../analyze/events.ts";
 import { energyCurve, formMatches, spanStats } from "../analyze/form.ts";
 import { grooveLock } from "../analyze/groove.ts";
 import { instrumentMidi, soundingNotes } from "../analyze/instrument-pitch.ts";
@@ -574,6 +584,27 @@ const endsOnDegree: Impl<"ends-on-degree"> = (r, n, ctx) => {
   const ok = degreeOk && (over?.ok ?? true);
   const shown = (x: string) => x.replace(/^b/, "♭").replace(/^#/, "♯");
   const landed = shown(matchedDeg ?? d);
+  // Before degrees and Roman numerals, use the sounding note's name. In
+  // particular, a Strudel index of 1 is the *second* note of a scale.
+  if (r.homeNoteWords && r.degrees.length === 1 && r.degrees[0] === "1") {
+    const got = spellMidi(last.midi, { key }).name.replace(/-?\d+$/, "");
+    const home = key.tonic;
+    const detail = !degreeOk
+      ? `The tune ends on ${got}. Listen for ${home} again. In this pattern the numbers count from zero.`
+      : !ok
+        ? `The tune reaches ${home}. Bring the home chord back under it.`
+        : `The tune comes home to ${home}.`;
+    return {
+      ok,
+      detail,
+      where,
+      ...(!degreeOk
+        ? { extra: [diag("melody.ends-on", { got, expected: home }, where, "pitch")] }
+        : !ok
+          ? { extra: [diag("harmony.ends-over", { detail }, where, "rn")] }
+          : {}),
+    };
+  }
   return {
     ok,
     detail: !degreeOk
@@ -1628,6 +1659,45 @@ const swingRule: Impl<"swing"> = (r, n, ctx) => {
 };
 const syncopationRule: Impl<"syncopation"> = (r, n, ctx) => {
   const selected = selectTrack(n, r.track);
+  if (r.heldChordBars) {
+    // Count attacks in the written groove, not every note in the chord or every query repeat.
+    // Two distinct pitches can carry the harmony (for example just the 3rd and 7th).
+    const units = METERS[ctx.meter].unitsPerBar;
+    const feelWindow = Math.min(0.045 * n.cps, 1 / (units * 8));
+    const attacks = simultaneities(pitched(selected).filter((e) => !e.drum));
+    let firstShort: Rat | undefined;
+    let count = 0;
+    for (const [i, { onset, events }] of attacks.entries()) {
+      if (R.floor(onset) < 0 || R.floor(onset) >= r.heldChordBars) continue;
+      const beat = R.mul(onset, rat(units));
+      const current = R.floor(beat);
+      const next = rat(current + 1, units);
+      const after = R.toNum(R.sub(onset, rat(current, units)));
+      const before = R.toNum(R.sub(next, onset));
+      // A whole beat early still pushes into the next bar. Keep an ordinary beat-1 attack out.
+      const lastBeat = R.eq(beat, rat(current)) && (current + 1) % units === 0;
+      if (!lastBeat && Math.min(after, before) <= feelWindow) continue;
+      const sustained = pitched(events).filter(
+        (e) => R.toNum(R.sub(R.add(onset, effectiveDur(e, attacks[i + 1]?.onset)), next)) > feelWindow,
+      );
+      if (new Set(sustained.map((e) => mod12(e.midi))).size >= 2) count++;
+      else firstShort ??= onset;
+    }
+    const ok = count >= r.min;
+    const where = locAt(firstShort ?? rat(0), ctx, { track: r.track });
+    const detail = `${count} of ${r.min} chords carry over a beat`;
+    return {
+      ok,
+      value: count,
+      target: r.min,
+      detail: ok
+        ? `${count} chords carry over a beat`
+        : firstShort
+          ? `${detail}. In bar ${where.bar}, ${where.beatLabel}, hold two different chord tones past the beat. Check for rests, new attacks or a short clip`
+          : `${detail}. Start a chord between beats and let it ring past the next beat`,
+      ...(!ok ? { where } : {}),
+    };
+  }
   if (r.heldAcrossBeatBars) {
     // A rest on the following beat also creates syncopation. A tie needs an audible
     // continuation. melodyLine respects clip and stops a note at any new attack,
@@ -1668,13 +1738,37 @@ const syncopationRule: Impl<"syncopation"> = (r, n, ctx) => {
   // chord they play beside. A push two lines play together counts once.
   const at = new Set<string>();
   const bars = r.overDrumsBars;
-  const events = bars ? pitched(selected).filter((e) => !e.drum) : selected;
+  const events = bars
+    ? pitched(selected).filter((e) => !e.drum)
+    : r.drum
+      ? selected.filter((e) => e.drum === r.drum)
+      : selected;
+  const byBar = r.perBar ? Array<number>(Math.max(1, ctx.bars ?? pieceBars(n, ctx))).fill(0) : [];
   // Keep the following bar in the analysis so a push into a silent downbeat still counts.
   // The evaluator may query twice the length of the verse. Only count the first pass.
   for (const line of linesOf(events))
     for (const x of syncopation(line, ctx.meter).at) {
-      if (!bars || (R.floor(x) >= 0 && R.floor(x) < bars)) at.add(ratKey(x));
+      const bar = R.floor(x);
+      if (bars && (bar < 0 || bar >= bars)) continue;
+      const key = ratKey(x);
+      if (byBar[bar] !== undefined && !at.has(key)) byBar[bar]++;
+      at.add(key);
     }
+  if (byBar.length) {
+    const least = Math.min(...byBar);
+    const first = byBar.findIndex((value) => value < r.min);
+    const part = r.drum === "kick" ? "kick" : "part";
+    return {
+      ok: first < 0,
+      value: least,
+      target: r.min,
+      detail:
+        first < 0
+          ? `At least ${least} pushes in every bar`
+          : `Bar ${first + 1}. The ${part} has ${byBar[first]} of ${r.min} pushes. Try a hit just before a beat and leave the beat empty`,
+      ...(first < 0 ? {} : { where: locAt(rat(first), ctx, { track: r.track }) }),
+    };
+  }
   const count = at.size;
   if (bars) {
     const pulse = new Set<number>();
@@ -2069,6 +2163,41 @@ const contrast: Impl<"contrast"> = (r, n, ctx) => {
   const a = resolveSection(r.a, s.sections, s.totalBars);
   const b = resolveSection(r.b, s.sections, s.totalBars);
   if (!a || !b) return { ok: false, detail: `no section ${!a ? refText(r.a) : refText(r.b)}` };
+  if (r.sectionSound) {
+    const phrase = checkSectionSound(r.sectionSound, n, ctx, { ok: true, detail: "" });
+    if (!phrase.ok) return phrase;
+  }
+  // A silent chorus can be a deliberate arrangement. In a groove comparison, though,
+  // both parts need to be present in both excerpts. Allow rests, holds and sparse returns.
+  if (r.requireRhythmSection) {
+    const bass = pitched(selectTrack(soundingNotes(n), "@bass")).filter((e) => !isDrumSound(e));
+    const drums = selectTrack(n, "@drums").filter(isDrumSound);
+    for (const [ref, [start, end]] of [
+      [r.a, a],
+      [r.b, b],
+    ] as const) {
+      for (const [track, part] of [
+        ["bass", bass],
+        ["drums", drums],
+      ] as const) {
+        const bars = new Set<number>();
+        for (const e of part) {
+          if (e.gain <= 0 || !R.lt(rat(0), e.clipDur ?? e.dur)) continue;
+          const first = Math.max(start, R.floor(e.onset));
+          // A drum hit counts at the attack. A sustained bass note can span a bar line.
+          const last =
+            track === "drums" ? R.floor(e.onset) + 1 : Math.ceil(R.toNum(R.add(e.onset, e.clipDur ?? e.dur)));
+          for (let bar = first; bar < Math.min(end, last); bar++) bars.add(bar);
+        }
+        if (bars.size < 2)
+          return {
+            ok: false,
+            detail: `Let the ${track} sound in at least two bars of the ${refText(ref)} (bars ${start + 1}–${end}) before comparing the grooves`,
+            where: locAt(rat(start), ctx, { track }),
+          };
+      }
+    }
+  }
   const th = { pitchSemis: 3, densityRatio: 0.25, registerSemis: 5, energyDelta: 0.15, ...r.thresholds };
   const mel = selectTrack(n, "@melody");
   const sa = spanStats(n.all, mel, a);
@@ -2347,14 +2476,44 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
     if (!lines.ok) return lines;
   }
   let ev = selectTrack(soundingNotes(n), r.track);
+  if (r.drum === "hatClosed" && !ev.some((e) => e.drum === "hatClosed")) {
+    const open = ev.find((e) => e.drum === "hatOpen");
+    if (open)
+      return {
+        ok: false,
+        detail:
+          "I hear an open hi-hat. Listen to its long ring. For a short closed sound, change `oh` to `hh` and check the timing again.",
+        where: locAt(open.onset, ctx, { track: open.track }),
+      };
+  }
   if (r.drum) ev = ev.filter((e) => e.drum === r.drum);
-  else if (r.track === "@bass" && ev.length) {
+  else if (r.drums) {
+    const other = ev.find((e) => !e.drum || !r.drums?.includes(e.drum));
+    if (other)
+      return {
+        ok: false,
+        detail: "Keep just the requested percussion sounds on this line. Listen for a different attack",
+        where: locAt(other.onset, ctx, { track: other.track }),
+      };
+  } else if (r.track === "@bass" && ev.length) {
     ev = pitched(ev).filter((e) => !e.drum);
     if (!ev.length)
       return {
         ok: false,
         detail: "Play the rhythm on pitched bass notes. Listen for the low line underneath the drums",
       };
+  }
+  if (r.minPitchClasses) {
+    const min = r.minPitchClasses;
+    const starts = simultaneities(ev.filter((e) => !e.drum));
+    const thin = starts.find((s) => new Set(s.midis.map(mod12)).size < min);
+    if (thin || !starts.length)
+      return {
+        ok: false,
+        detail: `Play ${min} different notes together at each chord attack. Octaves of the same note count once`,
+        where: locAt(thin?.onset ?? rat(0), ctx, { track: r.track }),
+      };
+    ev = starts.flatMap((s) => s.events);
   }
   const want = (xs: readonly Rat[] | undefined): string[] =>
     (xs ?? []).map((x) => ratKey(r.perBar ? R.frac(x) : x)).sort();

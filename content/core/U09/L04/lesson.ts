@@ -220,7 +220,7 @@ const FREEZE_STARTER = randomBar(`⟪${RANDOM_LINE}⟫`);
 
 export default defineLesson({
   id: "U09.L04",
-  version: 12,
+  version: 13,
   title: "The Energy Curve",
   objective: "I can draw a build-up with a signal so the chorus lands with more energy than the verse.",
   key: { tonic: "C", mode: "major" },

@@ -137,7 +137,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L06",
-  version: 6,
+  version: 7,
   title: "One Drummer, One Line",
   objective: "I can write a beat where no two drums hit together, one line handed from drum to drum.",
   key: { tonic: "E", mode: "minor" },

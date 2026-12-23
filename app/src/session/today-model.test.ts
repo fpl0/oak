@@ -83,6 +83,18 @@ describe("Today states (ux §1.4)", () => {
       total: 13,
       label: STEP_META.welcome.label,
     });
+    expect(
+      onboardingPlace({
+        step: "first-sing",
+        completed: ["welcome", "loop", "edit", "react", "prefs", "mic"],
+        skipped: ["tutor", "headphones", "range", "latency"],
+        quiet: true,
+      }),
+    ).toEqual({ n: 6, total: 8, label: "Your first note" });
+    expect(onboardingPlace({ step: "first-sing", completed: ["mic"], quiet: true })).toMatchObject({
+      n: 10,
+      total: 12,
+    });
     expect(onboardingPlace(null)).toBeNull();
   });
 

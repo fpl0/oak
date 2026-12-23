@@ -375,7 +375,6 @@
   box-shadow: inset 0 -2px var(--wb-accent);
 }
 [data-studio-workbench] .cm-scroller {
-  font-size: clamp(1rem, 1.24vw, 1.16rem);
   line-height: 1.64;
   min-height: clamp(15rem, 100dvh - 32rem, 26rem);
   max-height: clamp(15rem, 100dvh - 30rem, 56rem);
@@ -573,9 +572,6 @@
 }
 [data-studio-workbench] .oak-editor-root .cm-editor {
   height: 100%;
-}
-[data-studio-workbench="compose"] .cm-scroller {
-  font-size: clamp(1.05rem, 1.35vw, 1.26rem);
 }
 [data-studio-workbench]:has(.oak-phrase-preview) .cm-scroller {
   min-height: clamp(10rem, 100dvh - 37rem, 21rem);

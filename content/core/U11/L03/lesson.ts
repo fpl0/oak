@@ -83,7 +83,7 @@ const COLOURS = [...SCALE_COLOUR_OPTIONS];
 
 export default defineLesson({
   id: "U11.L03",
-  version: 9,
+  version: 10,
   title: "Blue Notes",
   objective: "I can give a line its bite with ♭3, ♭5 and ♭7, the notes of the blues scale.",
   key: { tonic: "C", mode: "blues" },
@@ -474,7 +474,7 @@ export default defineLesson({
         // The starter sits on the major pentatonic of C; the rules read degrees against C either way.
         key: { tonic: "C", mode: "major pentatonic" },
         prompt:
-          "Write a moving riff on `gtr:` for the four bars after the opening. Keep the C–F vamp and its bass roots. Let the riff sound in both halves and include a blue note, ♭3, ♭5 or ♭7. Try the blues scale or write `eb4` by hand. For a bend, slide from E♭ up to E.",
+          "Write a moving riff on `gtr:` for the four bars after the opening. Keep the C–F vamp and its bass roots. Let the riff sound in both halves and include a blue note, ♭3, ♭5 or ♭7. Try the blues scale or write `eb4` by hand. To suggest a bend, play E♭ just before E.",
         skills: [{ skill: "S11", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],

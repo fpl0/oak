@@ -83,7 +83,7 @@ const sameShape = (minShifts: number) =>
 
 export default defineLesson({
   id: "U06.L13",
-  version: 4,
+  version: 5,
   title: "Parallel Chords",
   objective:
     "I can move one chord shape by half steps, so every chord keeps its colour and the loop leaves the key.",
@@ -109,10 +109,13 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Every chord you have written so far changed colour as it moved: major on 1, minor on 6. Listen for the colour of these four chords: does it change from bar to bar, or does one colour slide to new heights?",
+          "Listen to the four chords between the beats. As the bass changes, does the gap between the top two notes open and close or stay the same?",
         skills: [{ skill: "H01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the space between the beats. Hum the lowest note of each chord in time with your taps.",
+        showObservationByEar: true,
         items: [{ code: HOOK, caption: "Four bars of chords on every off-beat, over the drums.", bars: 4 }],
       },
     },

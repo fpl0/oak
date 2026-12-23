@@ -116,7 +116,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U09.L03",
-  version: 8,
+  version: 9,
   title: "AABA & Strophic",
   objective:
     "I can name a song's form by ear, verse–chorus, AABA or strophic, and arrange a song A A B A with a bridge of my own.",
@@ -149,6 +149,9 @@ export default defineLesson({
         skills: [{ skill: "F03", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Draw a letter for each four-bar section. Sing the opening of the third section and then the beginning of the fourth.",
+        showObservationByEar: true,
         items: [{ code: SONG, caption: "Sixteen bars, four sections of four.", bars: 16 }],
       },
     },

@@ -159,6 +159,7 @@ export interface AnswerShape {
   compareBrightness?: boolean;
   majorDegree?: "triad" | "five" | "seven" | "syllables";
   echo?: boolean;
+  backbeat?: boolean;
   /** An answer of several slots (a numeral or a function per bar): one wrong slot is named, not "this one". */
   slotted?: boolean;
   /**
@@ -175,7 +176,13 @@ export function shapeOf(ex: Exercise | undefined): AnswerShape {
   if (!ex) return { kind: "code" };
   if (ex.kind === "sing" || (ex.kind === "all" && ex.parts.every((p) => p.kind === "sing")))
     return { kind: "sung" };
-  if (ex.kind === "tap") return { kind: "tapped", listen: true, echo: ex.mode === "echo" };
+  if (ex.kind === "tap")
+    return {
+      kind: "tapped",
+      listen: true,
+      echo: ex.mode === "echo",
+      backbeat: ex.id === "snap-two-and-four",
+    };
   if (ex.kind === "parsons")
     return {
       kind: "order",
@@ -405,9 +412,11 @@ export function summaryOf(
       const { count: n, text } = tapDifferences(result?.diagnostics ?? view.issues);
       if (shape.echo)
         return `${text} Listen for the rhythm after the count-in. Wait for your turn to tap it back.`;
-      return n > 0
-        ? `Not in time yet: ${n} ${n === 1 ? "tap" : "taps"} to look at. Listen, then tap along again.`
-        : "Not in time yet. Listen, then tap along again.";
+      if (!n) return "Not in time yet. Listen, then tap along again.";
+      const cue = shape.backbeat
+        ? "Say one quietly and tap on two. Say three quietly and tap on four."
+        : "Listen, then tap along again.";
+      return `Not in time yet. ${text} ${cue}`;
     }
     const slots = wrongSlots(view);
     if (shape.freePair === "separate") {

@@ -83,7 +83,7 @@ const earHints = (): HintLadder =>
 const earPart = (id: string, prompt: string, notes: string, answer: "maj7" | "m7"): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 2,
+  version: 3,
   role: "check",
   prompt,
   skills: [{ skill: "C07", w: 1 }],
@@ -429,7 +429,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Write your song's chorus: change each of the four triads in `changes` into its seventh by name, two major (`^7`) and two minor (`m7`). Then go further with one earlier tool: reorder the chords, comp them with `.struct()`, or write a new tune from their notes. Done when the chords line has at least one `^7` and one `m7`.",
+          "Give the chorus at least one major seventh chord (`^7`) and one minor seventh chord (`m7`) on `chords:`. Try changing all four triads, then keeping just two new sevenths. Reorder the chords, comp them with `.struct()` or write a new tune from their notes.",
         skills: [
           { skill: "C07", w: 0.6 },
           { skill: "C10", w: 0.4 },

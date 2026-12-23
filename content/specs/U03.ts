@@ -291,7 +291,7 @@ export const U03: UnitSpec = {
     {
       id: "U03.L03",
       author: "U03a",
-      idea: "Degrees 2 and 4 are restless and lean home; numbers below 0 and from 7 up reach under and over the home octave.",
+      idea: "Over the home chord, 2 can lean down to 1 and 4 to 3. Hear 4 again when the chord changes. Numbers below 0 and from 7 up reach outside the home octave.",
       hook: {
         hear: "A line that keeps leaning and settling: 3 4-3 2, then 4 3 2-5(below) 1, over the Band.",
         code: `${T(84)}mel: n("<[2 [3 2] 1 ~] [3 2 [1 -3] 0]>").scale("C4:major").s("piano")`,
@@ -315,7 +315,7 @@ export const U03: UnitSpec = {
           exercise: "run-investigate",
           answer: ["choice", "number"],
           minutes: 1,
-          what: '`n("-3 -1 0 2 4 7")`: which `n` plays 1 an octave up (7); which degree `n` -3 plays (5, below home).',
+          what: 'Play `n("<[-3 -1 0 2] [4 7]>")` over two bars. Which `n` plays 1 an octave up (7)? Which degree does `n` -3 play (5, below home)?',
         },
         {
           kind: "modify",
@@ -339,7 +339,7 @@ export const U03: UnitSpec = {
           answer: ["degree-pad"],
           minutes: 1.5,
           graded: true,
-          what: "2 or 4 after the chords: generator `fam.deg.fet-major` level 2.",
+          what: "After the chords, find 2 and 4 among degrees 1 to 5 in six trials of `fam.deg.fet-major` level 2.",
         },
         {
           kind: "sing",
@@ -347,28 +347,28 @@ export const U03: UnitSpec = {
           answer: ["mic"],
           wave3: ["sing-degrees"],
           minutes: 1,
-          what: 'Sing 2 1, then 4 3 2 1, on numbers; then 1 5 1\' with `octaves: [0, 0, 1]` (the octave above home). `labels: "numbers"`, `fallback: "skip"`.',
+          what: 'Sing 2 1, 4 3, 2 1 on numbers, two beats per note. Sing 1 5 1\' with `octaves: [0, 0, 1]` (the octave above home). `labels: "numbers"`, `fallback: "skip"`.',
         },
         {
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.5,
-          what: "A two-bar line that reaches below home or above it.",
+          what: "Compare a dip below home with a rise into the next octave. Which gives the return to 1 more weight?",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "Write a two-bar line over the band that reaches below home or above it at least once, and let it settle.",
+          "Change the two-bar starter so the tune reaches below home or past degree 7 at least once in the first four bars. Try ending on home.",
         required: {
-          rule: "uses",
-          label: "Reaches below home or above it (an `n` below 0 or above 6)",
-          why: "`uses tb.n.range`: the lesson's new tool. The starter stays between `n` 0 and 6, so it fails with `rubric.unmet`.",
+          rule: "custom",
+          label: "The melody plays an `n` below 0 or above 6 in the first four bars",
+          why: 'The `melody-shape` rule with `part: "reach"` checks that an outlying `n` actually sounds outside the home octave on the melody. A number in a muted part or after bar 4 cannot meet the brief.',
         },
         suggestions: [
           "ends on 1 (`ends-on-degree`)",
-          "uses degree 2 or 4 before home (`degree-set` contains 2)",
+          "uses degree 2 at least once (`degree-set` contains 2)",
         ],
         band: "band.two-chord-vamp",
         flavours:

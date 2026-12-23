@@ -1,6 +1,15 @@
 import type { SketchDetail } from "@oak/api";
 import { expect, type Page, test } from "@playwright/test";
-import { allStudioTools, api, createSketch, openSketch, typeAtEnd, unlockFirstLessons } from "./helpers.ts";
+import {
+  allStudioTools,
+  api,
+  createSketch,
+  openSketch,
+  rms,
+  typeAtEnd,
+  unlockFirstLessons,
+  WB,
+} from "./helpers.ts";
 
 test.beforeEach(async ({ context, page }) => {
   await context.routeWebSocket(/.*/, () => {});
@@ -210,4 +219,49 @@ test("a lost album reply is reconciled before creating a second track", async ({
   const album = await api<{ tracks: { sketchId: string }[] }>(page, "GET", "/album");
   expect(album.body.tracks.filter((track) => track.sketchId === id)).toHaveLength(1);
   expect(await versions(page, id)).toHaveLength(2);
+});
+
+test("a return to the original groove while a save is in flight keeps the latest performance", async ({
+  page,
+}) => {
+  const original = 'setcpm(112/4)\ndrums: s("bd hh sd hh")';
+  const change = 'setcpm(112/4)\ndrums: s("bd*4")';
+  const id = await createSketch(page, "A return", original);
+  const takes = async () => (await versions(page, id)).map((v) => v.code);
+  await openSketch(page, id);
+
+  const play = page.getByTestId("play-toggle");
+  let release!: () => void;
+  const wait = new Promise<void>((complete) => {
+    release = complete;
+  });
+  let count = 0;
+  const url = `**/api/sketches/${id}/versions`;
+  await page.route(url, async (route) => {
+    if (++count === 1) await wait;
+    await route.continue();
+  });
+  const run = async (code: string) => {
+    await editor(page).click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(code);
+    await play.click();
+    await expect(page.locator(WB)).toHaveAttribute("data-playing", "1");
+    await expect.poll(() => rms(page, 400)).toBeGreaterThan(0.001);
+    await play.click();
+    await expect(page.locator(WB)).toHaveAttribute("data-playing", "0");
+  };
+  try {
+    await run(change);
+    await expect.poll(() => count).toBe(1);
+    await run(change);
+    await run(original);
+  } finally {
+    release();
+  }
+  await expect.poll(takes).toEqual([original, change, original]);
+  await expect(page.getByTestId("save-state")).toContainText("Saved v3");
+  await page.reload();
+  await expect(editor(page)).toContainText('s("bd hh sd hh")', { timeout: 20_000 });
+  await expect(page.getByTestId("save-state")).toContainText("Saved v3");
 });

@@ -349,6 +349,17 @@ describe("AC1 on the real grader (capstone mode, with the song and the other ver
   // The spec lets a version arrange only the A and B sections, and the brief invites swinging one version: the
   // learner's swing since U11.L07 is the triplet `.swingBy(1/3, 4)` (or `.swing(4)`). `song-melody-kept` now bounds
   // the song by the piece's length and straightens a swung tune (these were test.todo until the grader did).
+  test("muting the band after the first phrase cannot shorten the melody check", async () => {
+    for (const mask of ["1 0!63", "1!4 0!60"]) {
+      const fragment = AC1_PIECES.funk.replace(
+        /^(?:drums|bass|chords|mel):.+$/gm,
+        (line) => `${line}.mask("${mask}")`,
+      );
+      const result = await grade(fragment, AC1_PIECES.jazzSoul);
+      expect(failing(result)).toContain("melody");
+      expect(detail(result, "melody")).toContain("missing");
+    }
+  });
   test("a 16-bar version (the A and B sections) keeps the tune", async () => {
     const r = await grade(AC1_PIECES.funk16, AC1_PIECES.jazzSoul);
     expect(failing(r)).toEqual([]);

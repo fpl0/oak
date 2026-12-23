@@ -32,6 +32,9 @@ const ODE_1_2 = "<[e4 e4 f4 g4] [g4 f4 e4 d4]>";
 const SAINTS = "<[~ c4 e4 f4] [g4@4] [~ c4 e4 f4] [g4@4]>";
 
 const HOOK = mel(ODE, ".room(.4)");
+// The second phrase repeats the first three bars and answers E D D with D C C.
+// Both are solo so that neither the backing nor a different ending chord gives a cue.
+const ANSWER = mel(ODE.replace("e4 d4 d4@2", "d4 c4 c4@2"), ".room(.4)");
 
 /** Before U03.L02 the grader's melody feedback speaks in degrees; say it in places and letters instead. */
 const LETTER_FEEDBACK = {
@@ -47,7 +50,7 @@ const MAKE_STARTER = mel(ODE);
 
 export default defineLesson({
   id: "U02.L08",
-  version: 8,
+  version: 9,
   title: "Playing from the Page",
   objective: "I can read a short tune off the treble staff into code and put it in a room with reverb.",
   key: { tonic: "C", mode: "major" },
@@ -62,8 +65,8 @@ export default defineLesson({
     {
       id: "S1",
       kind: "listen",
-      title: "A tune you know",
-      minutes: 0.5,
+      title: "Two endings",
+      minutes: 0.75,
       ui: { panels: STAFF_ROLL, rollLabels: "note", band: BAND },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
@@ -72,11 +75,14 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Follow the notes along the staff as they sound. Listen for whether bar 4 ends the tune or leaves it waiting.",
+          "Follow the notes along the staff. Play the first four bars. Imagine the ending you expect the next time. Now play the second group. Where does the tune change?",
         skills: [{ skill: "N02", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "Ode to Joy, bars 1 to 4. Read along on the staff.", bars: 4 }],
+        items: [
+          { code: HOOK, caption: "Ode to Joy, bars 1 to 4.", bars: 4, withoutBand: true },
+          { code: ANSWER, caption: "Ode to Joy, bars 5 to 8.", bars: 4, withoutBand: true },
+        ],
       },
     },
     {

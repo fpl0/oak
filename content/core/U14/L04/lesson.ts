@@ -78,7 +78,7 @@ const earPart = (id: string, prompt: string, tonic: string, mode: Colour): Ident
   kind: "identify",
   id,
   key: { tonic, mode },
-  version: 2,
+  version: 3,
   role: "check",
   prompt,
   skills: [{ skill: "S13", w: 1 }],
@@ -137,7 +137,7 @@ export default defineLesson({
       kind: "listen",
       title: "The music lifts",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "note", band: false, initialPanels: ["chords"] },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",

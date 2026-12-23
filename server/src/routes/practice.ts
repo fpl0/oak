@@ -2,7 +2,6 @@
 import type { DrillFinish, DueBatch, ProgressReport, SrsReviewRequest, SrsReviewResult } from "@oak/api";
 import { practiceCategories } from "@oak/content-kit";
 import { introStage } from "@oak/drills";
-import { STREAK } from "@oak/srs";
 import type { ContentSource } from "../content/types.ts";
 import type { AppDeps } from "../deps.ts";
 import { ApiError, notFound } from "../errors.ts";
@@ -149,25 +148,9 @@ export function conditionReachedAt(
   return times.every((t) => t !== null) ? ((times as string[]).sort().at(-1) ?? null) : null;
 }
 
-/** `POST /srs/review`: one fact card answered on its own counts towards a review set (contracts §7.8 a). */
+/** The scheduler counts fact sets in the same transaction as the answer. */
 export async function reviewCard(d: AppDeps, body: SrsReviewRequest): Promise<SrsReviewResult> {
-  const result = await needSrs(d).review(body);
-  // Fact cards answered on their own make a review set every 5 cards of the day (contracts §7.8 a: "≥ 5
-  // fact cards"). Each card arrives in its own request, so the day's count comes from the revlog; passing
-  // a count of 1 per card (as before) never reached 5 and never qualified the day.
-  if (
-    body.drillSessionId === null &&
-    !body.factSession?.recallOf &&
-    result.rating !== null &&
-    d.repos.srs.card(body.cardId)?.card.kind === "fact"
-  ) {
-    const time = d.services.streak.time;
-    const today = time.day();
-    const since = new Date(d.clock.now().getTime() - 36 * 3_600_000).toISOString();
-    const n = d.repos.srs.factAnswersSince(since).filter((at) => time.day(new Date(at)) === today).length;
-    if (n > 0 && n % STREAK.factCards === 0) d.services.streak.reviewSet(n, { facts: true });
-  }
-  return result;
+  return needSrs(d).review(body);
 }
 
 /** `POST /drills/sessions/:id/finish`: the set's reviews, the repair queue, and the streak's review set. */
@@ -384,7 +367,7 @@ export function practiceRoutes(mount: Mounter, d: AppDeps): void {
   mount("practice.leechAction", async ({ params, body }) =>
     s.adaptive.applyAction(params.cardId, body.action, d.clock.now(), d.srs()),
   );
-  mount("practice.routines.list", () => s.routines.list(d.clock.now()));
+  mount("practice.routines.list", () => s.routines.list());
   mount("practice.routines.create", ({ body }) => s.routines.create(body, d.clock.now()));
   mount("practice.routines.update", ({ params, body }) => s.routines.update(params.id, body, d.clock.now()));
   mount("practice.routines.delete", ({ params }) => {

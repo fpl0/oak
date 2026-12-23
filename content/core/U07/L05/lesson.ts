@@ -79,7 +79,7 @@ const ROLL_LEAD = { roll: true, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L05",
-  version: 8,
+  version: 9,
   title: "Leaning & Holding",
   objective:
     "I can make a tune lean: a note outside the chord on the strong beat, held over or leapt to, that falls a step into the chord.",
@@ -113,6 +113,9 @@ export default defineLesson({
         skills: [{ skill: "M05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the held note into bar 3 and tap when it moves. Do you remember how long it waits after the chord changes?",
+        showObservationByEar: true,
         items: [{ code: HOOK, caption: "Four bars over I, IV, V and I, a chord a bar.", bars: 4 }],
       },
     },

@@ -12,7 +12,13 @@ import { idempotencyKey } from "../lib/idempotency.ts";
 import { StudyLink } from "../listen/StudyRoom.tsx";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
 import { Card } from "../ui/kit/basics.tsx";
-import { useIntroducedTerms, useReleaseSong, useSongAfterSave, useUnitSong } from "./hooks.ts";
+import {
+  useIntroducedTerms,
+  usePendingSongStyle,
+  useReleaseSong,
+  useSongAfterSave,
+  useUnitSong,
+} from "./hooks.ts";
 import { beforeId, nowId, takeId } from "./ids.ts";
 import { playableTakes, type SongView, type SongViewSection, songBandOf, songViewOf } from "./model.ts";
 import { playSong, setSongLoop, useSongPlay } from "./player.ts";
@@ -365,6 +371,7 @@ export function SongRelease({
   const def = given ?? unitSongOfUnit(unitId as UnitId);
   const q = useUnitSong(def ? unitId : null);
   const release = useReleaseSong();
+  const changingStyle = usePendingSongStyle(unitId);
   const [title, setTitle] = useState<string | null>(null);
   const [key, setKey] = useState(newReleaseKey);
   const [done, setDone] = useState<{ albumTrackId: string; title: string; releaseId: number } | null>(null);
@@ -396,7 +403,12 @@ export function SongRelease({
         params: { unitId: unitId as UnitId },
         body: { title: name.trim(), idempotencyKey: key },
       });
-      setDone({ albumTrackId: out.albumTrackId, title: name.trim(), releaseId: out.releaseId });
+      const saved = out.song.releases.find((r) => r.id === out.releaseId);
+      setDone({
+        albumTrackId: out.albumTrackId,
+        title: saved?.title ?? out.song.title,
+        releaseId: out.releaseId,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The song was not released.");
     }
@@ -492,7 +504,11 @@ export function SongRelease({
               type="text"
               value={name}
               maxLength={60}
-              onChange={(e) => setTitle(e.target.value)}
+              readOnly={release.isPending}
+              onChange={(e) => {
+                if (release.isError) setKey(newReleaseKey());
+                setTitle(e.target.value);
+              }}
               className="h-8 rounded-control border border-control-border bg-control px-2.5"
             />
           </label>
@@ -500,7 +516,7 @@ export function SongRelease({
             variant="primary"
             icon={<Disc3 aria-hidden className="size-4" />}
             loading={release.isPending}
-            disabled={!name.trim()}
+            disabled={!name.trim() || !!changingStyle}
             onClick={() => void go()}
             data-testid="song-release-go"
           >

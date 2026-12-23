@@ -1,13 +1,14 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createClient, OakApiError } from "@oak/api";
 import { midisOf } from "@oak/grader/testing";
+import { onlineManager } from "@tanstack/react-query";
 import { coverRings } from "../ui/AlbumCover.tsx";
 import { describeError, SERVER_DOWN } from "../ui/kit/QueryState.tsx";
 import { setApiClient } from "./api.ts";
 import { type Command, groupInOrder, matchScore, rankCommands } from "./commands.ts";
 import { accidentals, formatBytes, formatDuration, formatKey } from "./format.ts";
 import { formatNoteMidi } from "./notes.ts";
-import { shouldRetry } from "./query-client.ts";
+import { createQueryClient, shouldRetry } from "./query-client.ts";
 import { routeOfItem, routeOfPlan } from "./session-route.ts";
 
 setDefaultTimeout(30_000);
@@ -133,6 +134,24 @@ describe("album covers", () => {
 });
 
 describe("API errors and retries", () => {
+  test("local reads and writes start even when the browser reports no network", async () => {
+    const client = createQueryClient();
+    const online = onlineManager.isOnline();
+    try {
+      onlineManager.setOnline(false);
+      const queryKey = ["local"];
+      const read = client.fetchQuery({ queryKey, queryFn: async () => "loaded" });
+      const mutation = client.getMutationCache().build(client, { mutationFn: async () => "saved" });
+      const write = mutation.execute(undefined);
+      expect(client.getQueryState(queryKey)?.fetchStatus).not.toBe("paused");
+      expect(mutation.state.isPaused).toBe(false);
+      expect(await Promise.all([read, write])).toEqual(["loaded", "saved"]);
+    } finally {
+      onlineManager.setOnline(online);
+      client.clear();
+    }
+  });
+
   test("no retry when retrying cannot help", () => {
     expect(shouldRetry(0, new OakApiError("health", 0, "network", "down"))).toBe(false);
     expect(shouldRetry(0, new OakApiError("sketches.get", 404, "not_found", "gone"))).toBe(false);

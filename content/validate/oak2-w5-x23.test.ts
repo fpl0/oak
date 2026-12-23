@@ -158,9 +158,9 @@ describe("X23 lesson acceptance", () => {
     expect(copy.filter((text) => forbidden.test(text))).toEqual([]);
   });
   test("AC11 the revised lessons and exercises keep their grading versions", () => {
-    // U08 now compares matched attacks and teaches how long to hold the bass.
-    // R1 checks the rhythm of each hand. J3 distinguishes the bass-led chord from its spacing.
-    expect([U.version, R.version, J.version]).toEqual([5, 6, 5]);
+    // Oak 3 adds listening and recall work in all three lessons.
+    // The exercise criteria and their grading versions here stay the same.
+    expect([U.version, R.version, J.version]).toEqual([6, 7, 6]);
     for (const [lesson, versions] of [
       [U, { S4: 2, S5: 1, S6: 3 }],
       [R, { S1: 2, S4: 2, S5: 2, S6: 2 }],

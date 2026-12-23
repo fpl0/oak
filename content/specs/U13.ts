@@ -124,7 +124,7 @@ export const U13: UnitSpec = {
   summary:
     "Six lessons that take the learner's rhythm off the grid of U01 and put it where records put it. Until now every chord changed on beat 1 and every hit was as loud as the next. U13 teaches the five things that make a groove feel played: chords and notes that arrive early, the push, with `.early()` and `.late()` (U13.L01, the exemplar); loud and quiet hits inside a sixteenth-note groove, ghost notes, with `.velocity()` (U13.L02); notes that last longer than their beat, written with dots and ties, which is also how a page writes a push (U13.L03); beats that divide in three, 6/8 and 12/8 with the dotted-quarter beat (U13.L04); three in the time of two inside 4/4, triplets, with `.ply()`, and what the swing of U11 was made of (U13.L05); and writing down syncopated, swung and compound rhythms by ear (U13.L06). Every rhythm is felt before it is counted: tapped, then coded, then read. Funk and soul carry the unit: a kick, a snare and hats in the learner's own code, a finger bass, the seventh chords of U12 on the Rhodes, a clean guitar from U13.L02, a 6/8 soul ballad in U13.L04. In the default order U13.L01–L03 are sessions 138–140, GYM.13 follows, U13.L04–L06 are sessions 142–144, and U13.CP (session 147, after U14.L01 and GYM.14) covers U12 and U13 and opens the jazz and rhythm tracks.",
   conventions: [
-    "The groove is the lesson, so the drums are the learner's: every step's code carries its own `kick:`, `snare:` and `hats:` lines (one drum per line, the U01 way), and no Make takes a Band (`band: false`, each with its reason in `NO_BAND` of content/validate/specs.test.ts). A push, a ghost note and a triplet are heard against a grid the learner can see and edit; a Band's drums would double those lines, and the jazz-soul Band swings its ride (the off-beat two thirds of the way through the beat), so a chord pushed by a straight eighth would land a triplet away from it. Starters therefore carry a whole rhythm section (drums, `bass:` on `fingerbass`, `chords:` on `rhodes`), and a flavour changes only starter sounds that are already unlocked (`flavours.sounds`; contracts §5.10 rule 8). No Band is written in 6/8 or 12/8: U13.L04 could not take one in any case.",
+    "The groove is the lesson, so the drums are the learner's: every step's code carries its own `kick:`, `snare:` and `hats:` lines (one drum per line, the U01 way), and no Make takes a Band (`band: false`, each with its reason in `NO_BAND` of content/validate/specs.test.ts). A push, a ghost note and a triplet are heard against a grid the learner can see and edit; a Band's drums would double those lines, and the jazz-soul Band swings its ride (the off-beat two thirds of the way through the beat), so a chord pushed by a straight eighth would land a triplet away from it. Starters therefore carry a whole rhythm section (drums, `bass:` on `fingerbass`, `chords:` on `rhodes`), and a flavour changes only starter sounds that are already unlocked (`flavours.sounds`; contracts §5.10 rule 8). In U13.L04 a backing such as `band.soul-68` would supply the very backbeat the learner has to place.",
     'Felt, then coded, then read. Every lesson has a `tap` step before the first step that shows new code: the learner taps the push, the kick of a funk bar, the dotted figure, the two beats of 6/8, a triplet. Tap steps are never graded and never gate (contracts §8.4, §8.5; they need no mic, so Quiet mode changes nothing). The staff arrives in U13.L03: U13.L01 and L02 show the roll only, because a push cannot be engraved without a tie and "before U13.L03 nothing needs a tie or a dot" (contracts §2.8). From U13.L03 on, every staff example must render with `approximate = false` (check 9); @oak/notation engraves ties over beats and bar lines, dotted values, 6/8 and 12/8 beaming and triplet brackets from the events.',
     'Naming a place in the bar: prose counts eighths "1 & 2 & 3 & 4 &" and sixteenths "1 e & a" in simple meters, "1 la li 2 la li" in compound meters (contracts §6.9) and "1 trip let" for triplets, and names a spot as the learner would say it: "the “and” after beat 4", "the last sixteenth of the bar". In code a length or a shift is a share of the bar (the cycle): in 4/4 an eighth note is `1/8` and a sixteenth `1/16`; in 6/8 an eighth is a sixth of the bar and in 12/8 a twelfth. Say this once per lesson that uses a fraction.',
     '`.early(t)` and `.late(t)` move a whole line by `t` bars: `.early(1/8)` makes every note of the line arrive an eighth note sooner, `.late(1/8)` an eighth later (STYLE §11 rule 3). The amount is a bare JavaScript number, never a string: `.early("1/8")` shifts nothing and the lint says so (`code.time-fraction-string`; today the lint also adds a stray `code.uncatalogued` line about `slow` for the `/` inside the quotes, reported to its owner). The call goes after pitch and structure and before the sound (STYLE §1 rule 5): `chord(changes).voicing().struct("x x x x").late(1/8).s("organ")`. Written before `.struct()` it moves the chords under an unmoved rhythm, which is a realistic mistake to pin. In U13 the amount is always an eighth or a sixteenth; a patterned amount (`.late("<0 .125>")`, decimals) and shifts of a few milliseconds are R1.L05\'s. `.nudge()` never appears (contracts §3.1 rule 8).',
@@ -610,7 +610,7 @@ export const U13: UnitSpec = {
         ],
         band: false,
         flavours:
-          "No Band: none is written in 6/8. The starter is on `rhodes` and `fingerbass`; the pop flavour may take `piano` for the chords.",
+          "The starter supplies the whole rhythm section. The learner must hear where the snare falls against the kick in 6/8.",
       },
       srs: [
         { family: "fam.rhy.meter", mode: "review-if-due", level: 3 },
@@ -625,7 +625,7 @@ export const U13: UnitSpec = {
         "Make: the starter, and a snare on the third and fifth eighths: `rubric.unmet`",
       ],
       connects: {
-        back: "U01.L08 met 3/4 and 2/4 and the idea that the meter is how the pulse is grouped; U06.L07's doo-wop Band played its piano three to the beat without a name for it; U13.L03's dotted quarter is today's beat.",
+        back: "U01.L08 grouped pulses in 3/4 and 2/4. The piano and hats in the U06.L07 doo-wop hook played three to the beat. U13.L03’s dotted quarter is today’s beat.",
         forward:
           "U13.L05 borrows the three-feel for one beat at a time inside 4/4. In the rhythm track R2.L01 groups eighths in fives and sevens.",
       },
@@ -638,10 +638,10 @@ export const U13: UnitSpec = {
       },
       notes: [
         'Evaluated: the hook\'s kick is on eighths 1 and 6, the snare on 4, the bass on 1 and 4; `.arp("0 1 2 3 2 1")` on the default voicing of `C^7` plays C3 E4 G4 B4 G4 E4 in six even eighths. The lint accepts `setcpm(60/2)` under `meter: "6/8"` from this lesson on and refuses `setcpm(60/3)` (`code.setcpm-form`).',
-        'The whole lesson is in a compound meter: every step carries the PLANNED feature `meter.compound` (reported once per lesson by content:check), so the lesson fails check 2 until the roll, the counts, the tap pad and the grids draw the dotted-quarter beat (wave6.md §11). The 12/8 step declares `meter: "12/8"` on the exercise.',
+        "In compound meter the dotted quarter carries the beat. The joined bar of the 12/8 step holds four of these pulses.",
         "Tapping in 6/8 at 60: the two beats are a second apart, so the tap window is the full 120 ms. Do not ask for tapped eighths here (333 ms apart is fine, but six taps a bar for four bars drags).",
         "The Make keeps 6/8: its required rule reads positions as shares of a 6/8 bar, and a learner who rewrites the piece in 12/8 would put the snare on 1/4 and 3/4. The brief does not invite it.",
-        "No Band exists in 6/8 or 12/8 (`BAND_METERS`): the starter carries bass and chords. A 6/8 Band would be worth writing for U13.CP's Make and for the rhythm track; it is requested of author:CP in the result's apiNotes, not assumed here.",
+        "In `band.soul-68` the kit already marks the two beats. The Make leaves the Band out so that moving or omitting the snare has a clear audible consequence.",
         "`fam.rhy.meter` levels 3–4, `fam.rhy.count` level 4 and `fam.rhy.echo` level 7 open here (contracts §7.3).",
       ],
     },
@@ -727,7 +727,7 @@ export const U13: UnitSpec = {
         required: {
           rule: "custom",
           label: "The piano or hats play three even notes on every beat of every bar",
-          why: "The tuplets-every-bar rule checks each beat of a piano or hat part. Ride cymbals can cover the same role. A single-beat fill or a triplet bass alone leaves the accompaniment unchanged.",
+          why: "The `tuplets-every-bar` rule checks every beat of the piano or hats, including ride. The four-bar minimum keeps a single bar of triplets followed by three silent bars from passing.",
         },
         suggestions: [
           'a roll: three snare hits on beat 4 of bar 4 (`onsets`, `track: "@drums"`, `drum: "snare"`, `contains: [[15, 4], [23, 6], [47, 12]]`, `perBar: false`)',
@@ -748,10 +748,10 @@ export const U13: UnitSpec = {
         "read it: the triplet written as two eighths and a quarter (`[2 4] 7`): `melody.rhythm-note`; four sixteenths for three: `melody.extra-note`; the triplets on beats 1 and 3: `melody.rhythm-note` from the first wrong onset",
         "predict: 7 (four plus three) or 4: logged, never gates",
         'investigate: `s("[hh hh ~]*4")` chosen (the first and second of the triplet) or 2 parts: `investigate.wrong`',
-        "Make: the starter, and triplets in bar 4 only: `rubric.unmet`",
+        "A roll in the last bar alone or one bar of piano triplets followed by three silent bars gives `rubric.unmet`.",
       ],
       connects: {
-        back: "U11.L07 swung eighths \"long–short, two thirds of the way through the beat\" and promised the reason; U06.L07's doo-wop Band played these piano triplets under the learner's chords; U13.L04 made three-to-the-beat a meter of its own.",
+        back: "U11.L07 placed the shuffle’s second eighth two thirds of the way through the beat. The doo-wop hook in U06.L07 played piano in threes. U13.L04 made three-to-the-beat a feature of the meter.",
         forward:
           "U13.L06 takes triplets, swing and compound meter down by ear. In the rhythm track R1 swings sixteenths and R2.L04 sets three against two.",
       },
@@ -767,7 +767,7 @@ export const U13: UnitSpec = {
         '`.ply()` plays each step of the pattern on its left n times, so it must come after the rhythm it multiplies (`.struct("x*4").ply(3)`); before `.struct()` it changes nothing the ear can hear. Pin that mistake.',
         'N09 covers triplet and compound-meter notation: the read-it step shows both spellings of one bar (4/4 with brackets, 12/8 without). The 12/8 staff is a second example on the step with `meter: "12/8"` (PLANNED `meter.compound` for that example only; if it is not drawn in time the step keeps the 4/4 staff and the sentence). Evaluated: in 12/8 the bar is `n("0@3 2 4 7 4@3 2 1 0")` under `setcpm(76/4)`, a dotted quarter and three eighths twice, and both spellings engrave with `approximate = false`.',
         "Triplet staff writing (`8t`, feature `staff-input.triplets`) is not asked in the lesson: `fam.rhy.dictation` level 7 brings it after U13.L06.",
-        "A rule that asks for \"a triplet somewhere\" does not exist: `onsets` is positional. The Make therefore asks for triplets through every bar; a `tuplets` rule built on the grader's `tupletsOf` is requested in the result's apiNotes.",
+        "With `minBars: 4`, `tuplets-every-bar` checks the whole bridge. The piano or hats may carry the triplets. The bass or a snare fill alone cannot establish that part.",
         "`fam.rhy.subdivision` unlocks here; `fam.rhy.count` level 3 and the triplet items of `fam.rhy.echo` level 6 open here (contracts §7.3).",
       ],
     },

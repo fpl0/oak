@@ -28,6 +28,44 @@ function makeHost() {
 }
 
 describe("forgetCourseCache", () => {
+  test("a course restart adopts the new start date without a second full clear", () => {
+    const host = makeHost();
+    const { localStorage: ls, sessionStorage: ss } = host;
+    syncProfileEpoch("old", host);
+    ls.setItem("oak.studio.draft.sk_home", "unplayed");
+    ss.setItem("oak.transcribe.draft.tr_home", "phrase");
+    ss.setItem("oak.capture.pending", "hummed");
+    ss.setItem("oak.lesson.pair.U01.L02", "pair");
+    forgetCourseCache(true, host);
+    syncProfileEpoch("new", host);
+    expect(ls.getItem("oak.studio.draft.sk_home")).toBe("unplayed");
+    expect(ss.getItem("oak.transcribe.draft.tr_home")).toBe("phrase");
+    expect(ss.getItem("oak.capture.pending")).toBe("hummed");
+    expect(ss.getItem("oak.lesson.pair.U01.L02")).toBeNull();
+    syncProfileEpoch("different learner", host);
+    expect(ls.getItem("oak.studio.draft.sk_home")).toBeNull();
+    expect(ss.getItem("oak.transcribe.draft.tr_home")).toBeNull();
+    expect(ss.getItem("oak.capture.pending")).toBeNull();
+  });
+
+  test("a delayed tab notification leaves the new shared profile, draft and review receipts intact", () => {
+    const host = makeHost();
+    const { localStorage: ls, sessionStorage: ss } = host;
+    ls.setItem(PROFILE_EPOCH_KEY, "new");
+    ls.setItem("oak.studio.draft.sk_home", "new recording");
+    ls.setItem("oak.facts.sittings", "new review");
+    ss.setItem("oak.facts.sittings", "old review");
+    ss.setItem("oak.capture.pending", "old recording");
+    forgetCourseCache(true, host, "tab");
+    expect(ss.getItem("oak.facts.sittings")).toBeNull();
+    expect(ss.getItem("oak.capture.pending")).toBe("old recording");
+    forgetCourseCache(false, host, "tab");
+    expect(ss.getItem("oak.capture.pending")).toBeNull();
+    expect(ls.getItem("oak.facts.sittings")).toBe("new review");
+    expect(ls.getItem("oak.studio.draft.sk_home")).toBe("new recording");
+    expect(ls.getItem(PROFILE_EPOCH_KEY)).toBe("new");
+  });
+
   test("full reset clears drills, transcribe progression, review-done and album title while keeping unrelated keys", () => {
     const host = makeHost();
     const { localStorage: ls, sessionStorage: ss } = host;

@@ -2,7 +2,7 @@
 // Work from the pitches that sounded so names, degrees, inversion, rhythm and instrument can all change.
 import type { NEvent, Rat } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
-import { chordPcs, METERS, parseChordSymbol } from "@oak/theory";
+import { chordPcs, identifyChord, METERS, parseChordSymbol } from "@oak/theory";
 import { inCycles, locAt, mod12, onsets, pitched, ratKey } from "../analyze/events.ts";
 import { soundingNotes } from "../analyze/instrument-pitch.ts";
 import { type Note as MelodyNote, melodyLine } from "../analyze/melody.ts";
@@ -262,11 +262,66 @@ const kickWithBass: CorrectionRule = (n, ctx, p) => {
   return pass("The kick and bass lock together, including a hit between beats");
 };
 
+// In U05.CP the learner chooses the chart. Infer it from the first stack of each bar.
+// The bass can take any inversion and move freely after its first note.
+function learnerChart(
+  chords: Note[],
+  bass: Note[],
+  ctx: RubricContext,
+): ReturnType<typeof readChart> | CorrectionEval {
+  const chart: ReturnType<typeof readChart> = [];
+  const different = new Set<string>();
+  // Use two full passes when inferring the learner's period. Wrapping a five-bar
+  // answer after bar eight would invent a leap from its third bar to its first.
+  const sounding = [...bass, ...chords].map((e) => (e.clipDur ? { ...e, dur: e.clipDur } : e));
+  const period = periodOf(sounding, 8, Math.min(ctx.bars ?? 8, 16));
+  const bars = Math.ceil(4 / period) * period;
+  for (let b = 0; b < bars; b++) {
+    const start = rat(b);
+    const at = barOf(chords, b)[0]?.onset ?? start;
+    const stack = chords.filter((e) => R.lte(e.onset, at) && holdsAt(e, at));
+    const chord = identifyChord(stack.map((e) => e.midi))[0];
+    if (
+      !chord ||
+      !["maj", "min", "dim", "aug"].includes(chord.quality) ||
+      !sameClasses(stack, [...chordPcs(chord)])
+    )
+      return fail(
+        ctx,
+        "chords",
+        at,
+        `Play a complete triad on \`chords\` in bar ${b + 1}. Check all three notes`,
+      );
+    const pcs: number[] = [...chordPcs(chord)].sort((a, b) => a - b);
+    const low = bass.find((e) => R.lte(e.onset, start) && holdsAt(e, start)) ?? barOf(bass, b)[0];
+    if (!low || !pcs.includes(mod12(low.midi)) || low.midi >= Math.min(...stack.map((e) => e.midi)))
+      return fail(
+        ctx,
+        "bass",
+        low?.onset ?? start,
+        `Start the bass in bar ${b + 1} with any note of your triad below the three voices`,
+      );
+    different.add(pcs.join());
+    chart.push({ name: "the same triad", root: chord.rootPc, pcs });
+  }
+  if (different.size < 2)
+    return fail(
+      ctx,
+      "chords",
+      rat(1),
+      "Change the chord in at least one bar. Try keeping two notes and moving the third",
+    );
+  return chart;
+}
+
 // Compare hand-written voices, automatically voiced names or comping against the same chart.
 // A voice held over a change counts even when that pitch has no new attack.
 const chordLoop: CorrectionRule = (n, ctx, p) => {
-  const chords = notes(p.soundingNotes ? soundingNotes(n) : n, "chords");
-  const chart = readChart(p.chart);
+  const piece = p.soundingNotes ? soundingNotes(n) : n;
+  const chords = notes(piece, "chords");
+  const free = p.part === "free-hand";
+  const chart = free ? learnerChart(chords, notes(piece, "bass"), ctx) : readChart(p.chart);
+  if (!Array.isArray(chart)) return chart;
   const miss = (at: Rat, detail: string) => fail(ctx, "chords", at, detail);
   if (!chart.length || chart.some((c) => !c)) return miss(rat(0), "Choose a chord for each bar");
   const named = p.part === "named";
@@ -274,12 +329,12 @@ const chordLoop: CorrectionRule = (n, ctx, p) => {
   const landing = p.part === "landing";
   if (!chords.length) return miss(rat(0), "Play the four chords on the `chords` line");
   const uses = (...names: string[]) => usesMethodOnTracks(ctx.code, new Set(["chords"]), names);
-  if (p.part === "hand" && uses("voicing", "voicings"))
+  if ((free || p.part === "hand") && uses("voicing", "voicings"))
     return miss(rat(0), "Place the three notes of each chord by hand on `chords` without `.voicing()`");
   if (named && !uses("voicing", "voicings"))
     return miss(rat(0), "Write the chord names on `chords` and place the notes with `.voicing()`");
   if (comp && !uses("struct")) return miss(rat(0), "Give the `chords` line its own rhythm with `.struct()`");
-  const bars = loopBars(chart.length, chords, ctx);
+  const bars = free ? chart.length : loopBars(chart.length, chords, ctx);
   const stacks: VoicedChord[] = [];
   let afterDownbeat = false;
   for (let b = 0; b < bars; b++) {

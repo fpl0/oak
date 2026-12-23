@@ -41,7 +41,7 @@ const NOTE_FEEDBACK = {
 
 export default defineLesson({
   id: "U02.L04",
-  version: 8,
+  version: 9,
   title: "The Treble Staff",
   objective: "I can read and write notes from c4 to f5 on the treble staff and play them in code.",
   key: { tonic: "C", mode: "major" },
@@ -70,10 +70,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the four-note climb and watch the keys. Count how many white keys each note skips over on its way up.",
+          "Listen to the four-note climb. Does it visit every white key along the way? Show Strudel and count how many white keys each move skips.",
         skills: [{ skill: "N02", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Trace four notes in the air. Imagine singing down the same steps. Show Strudel to check your path on the keys.",
         items: [{ code: HOOK, caption: "Four white keys, one beat each, going up.", bars: 1 }],
       },
     },

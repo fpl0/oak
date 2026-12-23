@@ -195,7 +195,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U13.L06",
-  version: 8,
+  version: 9,
   title: "Rhythm Dictation II",
   objective:
     "I can write down a syncopated, swung or three-to-the-beat rhythm by ear: beat, division, then the hits.",

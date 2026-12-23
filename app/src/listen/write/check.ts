@@ -9,7 +9,7 @@ import {
   replyDifference,
   rhythmDifference,
 } from "./compare.ts";
-import { expression, type WritingBand, writingSong } from "./phrase.ts";
+import { readExpression, type WritingBand, writingSong } from "./phrase.ts";
 import { pitchPair } from "./pitch-pair.ts";
 import { singleVoice } from "./rehearse.ts";
 import type { WritingStudy } from "./types.ts";
@@ -28,8 +28,8 @@ export async function lineEvents(
   if (!ev.ok) throw Error(ev.error.message);
   // The evaluator reads a tempo and a standard part label. The learner
   // sees only their own line, including their indentation and optional label.
-  const body = expression(line);
-  const offset = line.lastIndexOf(body) - score.lastIndexOf(body);
+  const { body, from } = readExpression(line);
+  const offset = from - score.lastIndexOf(body);
   return phraseEvents(ev, meter).map((note) => ({
     ...note,
     locs: note.locs.map((r) => ({ ...r, from: r.from + offset, to: r.to + offset })),

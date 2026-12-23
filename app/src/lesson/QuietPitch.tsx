@@ -1,5 +1,6 @@
 // A private listening check, independent of the microphone and the review schedule.
 import { useEffect, useRef, useState } from "react";
+import { notesPlan } from "../drills/plans.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { type Playing, playPlan } from "./audio.ts";
 import { type Move, memoryPair, moves, nextComparison } from "./pitch-memory.ts";
@@ -25,7 +26,7 @@ export function QuietPitch({ midi, onDone }: { midi: number; onDone(): void }) {
     },
     [],
   );
-  const play = async (next: Move) => {
+  const play = async (next: Move, referenceOnly = false) => {
     stop();
     const controller = new AbortController();
     active.current = controller;
@@ -33,7 +34,10 @@ export function QuietPitch({ midi, onDone }: { midi: number; onDone(): void }) {
     setPlaying(true);
     setFailed(false);
     try {
-      const pair = await playPlan(memoryPair(midi, next), controller.signal);
+      const pair = await playPlan(
+        referenceOnly ? notesPlan([midi], 0.85) : memoryPair(midi, next),
+        controller.signal,
+      );
       if (controller.signal.aborted) {
         pair.stop();
         return;
@@ -75,6 +79,11 @@ export function QuietPitch({ midi, onDone }: { midi: number; onDone(): void }) {
         >
           {playing ? "Stop" : move ? "Play the pair again" : "Play the pair"}
         </Button>
+        {choice && move && !playing && (
+          <Button variant="secondary" onClick={() => void play(move, true)}>
+            Hear the first note alone
+          </Button>
+        )}
         {choice && !playing && (
           <Button variant="secondary" onClick={again}>
             Another comparison

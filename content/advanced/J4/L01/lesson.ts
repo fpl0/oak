@@ -154,7 +154,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J4.L01",
-  version: 6,
+  version: 7,
   title: "Turnarounds",
   objective: "I can end a tune with I–vi–ii–V or the brighter iii–VI–ii–V and send it back to the top.",
   key: Eb,

@@ -43,7 +43,8 @@ const NOTE_FEEDBACK = {
 /** Two bars for the ear: the riff, then a second version. */
 const pair = (second: string) => mel(`<[${RIFF_NOTES}] [${second}]>`);
 const ID_WRONG = {
-  "id.wrong": "Not this time. Hum the riff, then the second line: did the shape stay the same?",
+  "id.wrong":
+    "Start on the new first note. Imagine each jump and pause where the recording parts company with your inner tune. Try the two bars again.",
 } as const;
 const SAME_OR_NOT = [
   { id: "moved", label: "The same tune, moved up" },
@@ -52,7 +53,7 @@ const SAME_OR_NOT = [
 
 export default defineLesson({
   id: "U02.L05",
-  version: 7,
+  version: 8,
   title: "Moving Melodies",
   objective: "I can give a note its number and move a whole line up or down by half steps with .transpose().",
   key: { tonic: "C", mode: "major" },
@@ -85,6 +86,8 @@ export default defineLesson({
         skills: [{ skill: "P06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum or imagine the opening bar twice. Start the second copy higher. Can you keep the size of every jump?",
         items: [{ code: HOOK, caption: "Bar 1 sets the riff. Watch where bars 2 and 3 start.", bars: 4 }],
       },
     },
@@ -361,7 +364,7 @@ export default defineLesson({
           {
             id: "high",
             clips: [
-              { partId: "new-shape", code: mel("<[c4 e4 g4 e4] [g4 c5 b4 d5]>") },
+              { partId: "new-shape", code: mel("<[c4 e4 g4 e4] [g4 b4 e5 b4]>") },
               { partId: "moved-five", code: mel("<[c4 e4 g4 e4] [a4 c#5 e5 c#5]>") },
               { partId: "moved-two", code: mel("<[c4 e4 g4 e4] [e4 g#4 b4 g#4]>") },
             ],
@@ -371,11 +374,11 @@ export default defineLesson({
             clips: [
               { partId: "moved-two", code: mel("<[c4 e4 g4 e4] [eb4 g4 bb4 g4]>") },
               { partId: "moved-five", code: mel("<[c4 e4 g4 e4] [g4 b4 d5 b4]>") },
-              { partId: "new-shape", code: mel("<[c4 e4 g4 e4] [d4 g4 f4 a4]>") },
+              { partId: "new-shape", code: mel("<[c4 e4 g4 e4] [d4 f4 a4 f4]>") },
             ],
           },
         ],
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Listen to three clips. Each plays the riff, then a second line. For each, pick whether the second line is the same tune moved up or a different tune.",
@@ -396,8 +399,8 @@ export default defineLesson({
               "Listen to the riff, then the second line. Pick whether the second is the same tune moved up or a different tune.",
             skills: [{ skill: "P06", w: 1 }],
             hints: ladder(
-              "Follow the ups and downs of both lines. Does the second climb and fall back like the riff?",
-              "Hum both. Moved tunes keep their shape.",
+              "Both lines climb and fall. Does every jump keep its size?",
+              "Sing each jump separately. Compare the distance up to the third note in both bars.",
               "Listen again at a slower speed and hum along.",
             ),
             stimulus: { src: "code", code: pair("d4 f#4 a4 f#4"), bars: 2, showCode: false },
@@ -413,17 +416,17 @@ export default defineLesson({
           {
             kind: "identify",
             id: "new-shape",
-            version: 1,
+            version: 2,
             role: "check",
             prompt:
               "Listen to the riff, then the second line. Pick whether the second is the same tune moved up or a different tune.",
             skills: [{ skill: "P06", w: 1 }],
             hints: ladder(
-              "Follow the ups and downs of both lines. Does the second climb and fall back like the riff?",
-              "The riff goes up, up, then down. Does the second line?",
+              "Both lines climb and fall. Does every jump keep its size?",
+              "Hold the second note in your head. The first riff returns to it. Check the return and then the sizes of the jumps.",
               "Listen again at a slower speed and hum along.",
             ),
-            stimulus: { src: "code", code: pair("g4 e4 d4 a4"), bars: 2, showCode: false },
+            stimulus: { src: "code", code: pair("g4 b4 d5 a4"), bars: 2, showCode: false },
             cue: { context: "none", countInBars: 0, click: false, replays: 2 },
             answer: { ui: "choice", options: SAME_OR_NOT },
             feedbackText: ID_WRONG,
@@ -442,8 +445,8 @@ export default defineLesson({
               "Listen to the riff, then the second line. Pick whether the second is the same tune moved up or a different tune.",
             skills: [{ skill: "P06", w: 1 }],
             hints: ladder(
-              "Follow the ups and downs of both lines. Does the second climb and fall back like the riff?",
-              "Hum both. Moved tunes keep their shape, however far they move.",
+              "Both lines climb and fall. Does every jump keep its size?",
+              "Compare just the first two notes of each bar. Now check the next pair.",
               "Listen again at a slower speed and hum along.",
             ),
             stimulus: { src: "code", code: pair("f4 a4 c5 a4"), bars: 2, showCode: false },

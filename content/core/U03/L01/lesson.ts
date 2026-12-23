@@ -22,11 +22,11 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
  * over its F chord bar 2 starts on f and walks down to c, home.
  */
 const HOOK = mel("<[e4 g4 a4 g4] [f4 e4 d4 c4]>");
-/** Two climbs: the first arrives on c5, the second stops one note short. */
-const CLIMB_HOME = "c4 d4 e4 f4 g4 a4 b4 c5";
-const CLIMB_SHORT = "c4 d4 e4 f4 g4 a4 b4 ~";
+/** Same rising line through seven attacks. A missing attack would give away the answer. */
+const CLIMB_HOME = "c4 d4 e4 g4 a4 g4 a4 c5";
+const CLIMB_SHORT = "c4 d4 e4 g4 a4 g4 a4 b4";
 /** The C scale, one eighth each. */
-const C_SCALE = mel(CLIMB_HOME);
+const C_SCALE = mel("c4 d4 e4 f4 g4 a4 b4 c5");
 /** The rule worked from F, where it needs a flat: a key the steps S5 and S7 do not ask for. */
 const F_SCALE = mel("f4 g4 a4 bb4 c5 d5 e5 f5");
 /** G major: the answer of S5. */
@@ -58,7 +58,7 @@ const LETTERS = {
 
 export default defineLesson({
   id: "U03.L01",
-  version: 9,
+  version: 10,
   title: "Home & the Major Scale",
   objective:
     "I can hear which note is home, and spell a major scale from any note with whole and half steps, each letter once.",
@@ -91,6 +91,7 @@ export default defineLesson({
         skills: [{ skill: "E03", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Hold your last note through the start of the loop. Can you hear it against both chords?",
         items: [{ code: HOOK, caption: "Bar 1 climbs and turns; bar 2 walks down to rest.", bars: 2 }],
       },
     },
@@ -104,14 +105,14 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "which-climb-arrives",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt: "Hum the first note of each climb. Which climb reaches that same note an octave higher?",
         skills: [{ skill: "E03", w: 1 }],
         hints: ladder(
           "Keep humming the first note as the piano climbs. Listen for a match higher up.",
           "Both climbs start on `c4`. One stops just below `c5`.",
-          "Sing the step from `b4` to `c5`. Which card plays both notes at the end?",
+          "Sing just the last two notes of each card. Which line makes the bigger jump up from `a4`?",
         ),
         stimulus: { src: "code", code: mel(`<[${CLIMB_HOME}] [${CLIMB_SHORT}]>`), bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -126,7 +127,7 @@ export default defineLesson({
         correct: { choice: ["a"] },
         feedbackText: {
           "id.wrong":
-            "Card B stops on `b4`. Sing one step higher, then listen to the last note of card A. It’s `c5`, an octave above the start.",
+            "Keep the first note in mind. One ending falls a half step short of the octave. Which ending could you sing along with on your first note?",
         },
         tests: [
           { name: "A", response: { answer: { choice: ["a"] } }, expect: "pass" },

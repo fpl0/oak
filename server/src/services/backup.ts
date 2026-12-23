@@ -112,13 +112,13 @@ function matchesAudioName(name: string, hash: string): boolean {
 function unavailableRecording(label: string): never {
   throw badRequest(`“${label}” is missing or damaged. Restore the recording or export without audio.`);
 }
-interface AudioMove {
+interface FileMove {
   abs: string;
   aside: string;
 }
 
 /** A data directory can span mounts. Only cross-device moves need a copy. */
-function moveRecording(from: string, to: string) {
+function moveFile(from: string, to: string) {
   mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
   try {
     renameSync(from, to);
@@ -488,9 +488,10 @@ export class BackupService {
     const tables = this.#forward(manifest);
     const copy = safetyCopy(this.db, this.paths.backupsDir, "pre-import", this.opts.now());
     const staged = new Map<string, string>();
-    const displaced: AudioMove[] = [];
+    const displaced: FileMove[] = [];
     const installed: string[] = [];
     let audioFiles = 0;
+    let orphanedFiles = 0;
     let result: { tables: number; rows: number };
     try {
       result = this.#replaceAll(this.db, tables, () => {
@@ -503,7 +504,17 @@ export class BackupService {
         }
         const { moves, referenced } = this.#displacedRecordings(copy.replace(/\.db$/, "-audio"), writes);
         audioFiles = referenced;
-        for (const [abs, data] of walkthroughWrites) writes.set(abs, data);
+        orphanedFiles = moves.length;
+        // A step can already exist locally. Keep a differing copy beside
+        // the database and restore it too if installation or commit fails.
+        const oldSteps = copy.replace(/\.db$/, "-walkthroughs");
+        for (const [abs, data] of walkthroughWrites) {
+          if (existsSync(abs) && statSync(abs).isFile()) {
+            if (readFileSync(abs).equals(data)) continue;
+            moves.push({ abs, aside: join(oldSteps, relative(this.paths.walkthroughs, abs)) });
+          }
+          writes.set(abs, data);
+        }
         // Stage beside each destination. If space runs out, no live recording
         // has moved and SQLite still has the original rows to roll back to.
         for (const [abs, data] of writes) {
@@ -512,7 +523,7 @@ export class BackupService {
           this.paths.store.write(temp, data);
         }
         for (const file of moves) {
-          moveRecording(file.abs, file.aside);
+          moveFile(file.abs, file.aside);
           displaced.push(file);
         }
         for (const [abs, temp] of staged) {
@@ -533,16 +544,13 @@ export class BackupService {
       }
       for (const { aside, abs } of displaced) {
         try {
-          moveRecording(aside, abs);
+          moveFile(aside, abs);
         } catch (e) {
           failures.push(e);
         }
       }
       if (failures.length)
-        throw new AggregateError(
-          [error, ...failures],
-          `Could not restore every recording. Safety copy: ${copy}`,
-        );
+        throw new AggregateError([error, ...failures], `Could not restore every file. Safety copy: ${copy}`);
       throw error;
     } finally {
       for (const temp of staged.values()) {
@@ -567,7 +575,7 @@ export class BackupService {
       tables: result.tables,
       rows: result.rows,
       audioFiles,
-      orphanedFiles: displaced.length,
+      orphanedFiles,
       migratedFrom: manifest.schemaVersion === latestVersion() ? null : manifest.schemaVersion,
       safetyCopy: copy,
     };
@@ -580,13 +588,13 @@ export class BackupService {
   #displacedRecordings(
     dest: string,
     writes: Map<string, Uint8Array>,
-  ): { moves: AudioMove[]; referenced: number } {
+  ): { moves: FileMove[]; referenced: number } {
     const keep = new Set(this.#files(true).map((f) => f.abs));
     // Missing files normally arrive in the archive. Ignore any extras the imported rows do not use.
     for (const abs of writes.keys()) if (!keep.has(abs)) writes.delete(abs);
     const referenced = writes.size;
     const { audioDir, albumDir } = this.paths.store;
-    const moves: AudioMove[] = [];
+    const moves: FileMove[] = [];
     const walk = (dir: string, base: string, label: string): void => {
       if (!existsSync(dir)) return;
       for (const entry of readdirSync(dir, { withFileTypes: true })) {

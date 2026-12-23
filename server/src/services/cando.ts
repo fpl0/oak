@@ -6,6 +6,8 @@ import { trialMarks } from "@oak/drills";
 import { freshness, nodeFreshness, SHADING } from "@oak/srs";
 import { addDays, dayIndex, dayStartInstant } from "../lib/days.ts";
 import { voicedResolution } from "../lib/resolution.ts";
+import { starterOnly } from "./capstone-evidence.ts";
+import { transcribedByEar } from "./capstone-sessions.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
 import type { MasteryService } from "./mastery.ts";
 import type { SrsPort } from "./ports.ts";
@@ -423,6 +425,52 @@ export class CanDoService {
     return scores?.length === parts.length ? vocalEvidence(Math.min(e.score, ...scores)) : "attempted";
   }
 
+  /** Skill days can come from recognition, even in a programming lesson.
+   * For a new playing claim require the named source's own performance.
+   * Reuses stored work without awarding any additional skill days. */
+  #played(def: CanDoDef): boolean {
+    const { content, repos } = this.ctx;
+    const project = content.capstoneDef(def.source);
+    if (project) {
+      const track = repos.album.trackOfCapstone(def.source);
+      if (!track || !repos.album.versions(track.id).some((v) => !v.tutorAssisted)) return false;
+      if (def.area === "transcribe") return transcribedByEar(this.ctx, def.source);
+      if (!repos.mastery.hasIndependentCapstonePass(def.source)) return false;
+      return repos.mastery.capstoneMarks(def.source).some(
+        (m) =>
+          m.score >= SHADING.canDoSolid &&
+          // One independent effect cannot stand for the contrast between two arrangements.
+          (project.id !== "AC1" || m.skillId === "D09"),
+      );
+    }
+    // The usual onboarding route saves Sketch 001 without a graded
+    // attempt. The next Make asks the learner to change a loop too.
+    const sources = def.id === "cd.code.first-loop" ? [def.source, "U00.L02", "U01.L01"] : [def.source];
+    return sources.some((id) => {
+      const lesson = content.lessonDef(id);
+      if (!lesson) return false;
+      return lesson.steps.some((step) => {
+        const ex = step.exercise;
+        if (ex?.kind !== "code-make") return false;
+        return repos.lessons
+          .attemptsOfStep(lesson.id, step.id)
+          .some(
+            (take) =>
+              take.exerciseId === ex.id &&
+              take.passed &&
+              take.adjusted >= SHADING.canDoSolid &&
+              !take.practice &&
+              !take.assisted &&
+              !take.tutorAssisted &&
+              !take.disputed &&
+              !take.result?.assist.revealed &&
+              !!take.code &&
+              !starterOnly(take.code, [ex.code.starter]),
+          );
+      });
+    });
+  }
+
   #identified(def: CanDoDef): boolean {
     if (def.id === CONSONANCE) return this.#heardPair();
     if (def.id === KEY_FROM_SIGNATURE) return this.ctx.repos.mastery.evidenceOf("S04").some(namedMajorKey);
@@ -469,6 +517,12 @@ export class CanDoService {
         const [id] = e.sourceId.split("#");
         return !!id && this.ctx.content.exercise(id)?.exercise.kind === "identify";
       });
+    if (
+      def.area === "code" ||
+      def.area === "compose" ||
+      (def.area === "transcribe" && this.ctx.content.capstoneDef(def.source))
+    )
+      return this.#played(def);
     if (def.id !== DEGREE_HEARING) return true;
     const sources = new Map<string, Evidence>();
     for (const skill of def.skills) {
@@ -659,6 +713,9 @@ export class CanDoService {
         (opts.skills === undefined && opts.sourceId === undefined) ||
         def.source === opts.sourceId ||
         fromSource.has(def.id) ||
+        (def.id === "cd.code.first-loop" &&
+          opts.evidence.kind === "lesson" &&
+          (opts.evidence.id === "U00.L02" || opts.evidence.id === "U01.L01")) ||
         (def.id === CONSONANCE &&
           (touched.has("E06") ||
             (opts.evidence.kind === "lesson" &&

@@ -125,7 +125,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L01",
-  version: 6,
+  version: 7,
   title: "All Twelve Keys",
   objective: "I can move a ii–V–I round the cycle of fourths and play it in any key.",
   key: { tonic: "C", mode: "major" },

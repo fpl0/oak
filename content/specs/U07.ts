@@ -40,7 +40,7 @@ export const U07: UnitSpec = {
     "Eleven lessons on writing tunes that go somewhere, over the chords U05–U06 built. A line has a shape (contour, one high point, steps and leaps); it is built from a motif that comes back, moved (sequence) or turned round (retrograde), and from Oak 2.0 (U07.L11) upside down, begun from a later note, or moved in time; it lands on chord tones on the strong beats and decorates them with passing and neighbour tones on the weak ones; it leans on a strong beat and resolves (appoggiatura, suspension); its phrases ask and answer (antecedent, consequent), trade with another part (call and response), start before the bar (pickups), and are read and sung from a lead sheet (Amazing Grace, 3/4 with a pickup). The Hook Lab puts it together with controlled chance. Melodic dictation is pushed to `fam.mel.dictation` level 5–6 by a by-ear step in most lessons, which is what X1 needs (level ≥ 4). The Transcription Gym starts here (GYM.01 after U07.L03). U07.CP follows U08.L01 and GYM.03 in the default order and opens C2, then X1.",
   conventions: [
     'Melodies are written in degrees, `n("…").scale("C4:major")`, over chords an octave lower (U05 convention). Prose names a note degree first, letter in brackets: "degree 5 (G)". Chord names in prose are lead-sheet symbols and Roman numerals (U06.L02 on): "over V (G)".',
-    "The harmony under a tune is the Band's whenever the Band's chords fit the lesson (`band.axis-4bar` I–V–vi–IV, `band.phrase-8bar` I IV I V | I IV V I, `band.two-chord-vamp` I–IV), so a Make sounds like a song from the first run. Where the lesson needs chords the Band does not play (I–IV–V–I with a suspension, a pickup bar where the chords wait), the chords are a `chords:` line of stacks in the learner's code and the Band plays `tracks: [\"drums\"]`. A Band never starts late: its bass and chords loop from bar 0, so every lesson with a pickup uses drums only.",
+    "The harmony under a tune is the Band's whenever the Band's chords fit the lesson (`band.axis-4bar` I–V–vi–IV, `band.phrase-8bar` I IV I V | I IV V I, `band.two-chord-vamp` I–IV), so a Make sounds like a song from the first run. In L03 and L04 the Band supplies drums and bass. The learner’s `chords:` line gives both the ear and the grader the same triads in every flavour. Where the lesson needs chords the Band does not play (I–IV–V–I with a suspension, a pickup bar where the chords wait), the chords are a `chords:` line of stacks in the learner's code and the Band plays `tracks: [\"drums\"]`. A Band never starts late: its bass and chords loop from bar 0, so every lesson with a pickup uses drums only.",
     "Chord tones are judged on the strong beats, 1 and 3 in 4/4 (the `chord-tones-strong` rule's `strength: \"strong\"`; contracts §6.6). Every hook was checked by hand against its chords: on beats 1 and 3 every note is a chord tone of the chord sounding (a sixth or seventh in the jazz-soul Band's chords counts too), except where the lesson is about a note that is not (U07.L04 on the weak beats, U07.L05's leaning notes).",
     "Non-chord tones are named as the grader's `toneRole` names them (wave4.md §3.1): passing, neighbour, appoggiatura, suspension; anticipation and escape tone are left to later units. The chord-tone and range lenses (`tb.lens.chord-tones`, `tb.lens.range`) unlock in U07.L03 and U07.L01; a step opens them with `panels` (planned feature `step.initial-panels`).",
     "Melodic dictation (stage C, contracts §2.9) is pushed towards X1: a graded by-ear step (`dictate`, `byEar`, AUTHORING §16.4) in U07.L03, L07, L08 and L10, at `fam.mel.dictation` level 4–5 material (leaps, two bars, dictated rhythm), with evidence to the family. X1 opens at `fam.mel.dictation` level ≥ 4; U07.L04 opens level 6 (non-chord tones).",
@@ -384,7 +384,7 @@ export const U07: UnitSpec = {
       idea: "A tune sounds right over its chords when the notes on the strong beats, 1 and 3, belong to the chord sounding: chord tones. Between them anything goes.",
       hook: {
         hear: "A four-bar tune over the four-chord Band: on every beat 1 and 3 its note is one of the chord's three (G E over C, G D over G, E C over Am, C over F), and the notes between step through.",
-        code: `${T(92)}mel: n("<[4 3 2 3] [4 ~ 1 2] [2 1 0 1] [0 ~ ~ ~]>").scale("C4:major").s("piano")`,
+        code: `${T(92)}chords: n("<[0,2,4] [4,6,8] [5,7,9] [3,5,7]>").scale("C3:major").s("piano").gain(.6)\nmel: n("<[4 3 2 3] [4 ~ 1 2] [2 1 0 1] [0 ~ ~ ~]>").scale("C5:major").s("piano")`,
       },
       key: C,
       meter: "4/4",
@@ -464,8 +464,9 @@ export const U07: UnitSpec = {
           "the tune ends on home (`ends-on-degree` 1)",
         ],
         band: "band.axis-4bar",
+        tracks: ["drums", "bass"],
         flavours:
-          "All Band tracks. The jazz-soul and funk Bands play sevenths (Cmaj7 G7 Am7 Fmaj7): a 7th counts as a chord tone for the rule, and the hook keeps to triad notes so it fits every flavour.",
+          "Drums and bass from the Band. The piano plays C G Am F in the code. A strong-beat seventh over a triad therefore colours the line without counting as a chord tone.",
       },
       srs: [{ family: "fam.mel.dictation", mode: "evidence-only", level: 4 }],
       mistakes: [
@@ -491,7 +492,7 @@ export const U07: UnitSpec = {
       idea: "Between chord tones a tune may step through a note that is not in the chord (a passing tone) or step off one and come straight back (a neighbour tone). They sit on the weak beats and move by step, so the ear hears them as motion, not as wrong notes.",
       hook: {
         hear: "Over the I–IV vamp, a plain tune of chord tones, then the same tune with a note slipped between each pair: C D E, A B A, G F E, F E F.",
-        code: `${T(88)}mel: n("<[0 1 2 ~] [5 6 5 ~] [4 3 2 ~] [3 2 3 ~]>").scale("C4:major").s("piano")`,
+        code: `${T(88)}chords: n("<[0,2,4] [3,5,7]>").scale("C3:major").s("piano").gain(.6)\nmel: n("<[0 1 2 ~] [5 6 5 ~] [4 3 2 ~] [3 2 3 ~]>").scale("C4:major").s("piano")`,
       },
       key: C,
       meter: "4/4",
@@ -553,7 +554,7 @@ export const U07: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays I and IV. Start from a tune of chord notes only and connect them: a passing note between two of them, a neighbour above or below one, always by step.",
+          "The piano plays I and IV. Start from a tune of chord notes only. Connect two by step and let a different note step away and back.",
         required: {
           rule: "non-chord-tones",
           label: "Connect the chord notes by step",
@@ -564,8 +565,9 @@ export const U07: UnitSpec = {
           "the tune ends on home (`ends-on-degree` 1)",
         ],
         band: "band.two-chord-vamp",
+        tracks: ["drums", "bass"],
         flavours:
-          "All Band tracks. Jazz-soul and funk play C6 and F6 from U03/U06: their 6ths (A over C, D over F) are chord tones there, so a learner's neighbour A over C is a chord tone in those flavours. The lens follows the Band's real chord.",
+          "Drums and bass from the Band. C and F stay triads in the code, so D over F can act as a neighbour in every flavour.",
       },
       srs: [
         { family: "fam.mel.nct", mode: "seed", level: 1 },

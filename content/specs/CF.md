@@ -331,7 +331,7 @@ Author: **finale**. The third transcription on the album and the first whole son
   - Play drums, bass, chords and a tune with two or more pitches, entering in at least three bars. Keep the song’s sections in order, with an optional intro and ending. Keep its changes in at least three bars out of four overall and half the bars of each section, counted after the intro.
   - Bring back five consecutive notes of the tune, with at least two pitches, the same intervals and the same rhythm between attacks. A new instrument, a pickup, transposition, swing and changes of note length are welcome. Answer the phrase freely.
   - Release needs the form map and all twelve recorded phrase checks, passed or revealed, plus those four lines. Quoting the tune earns no further mastery evidence.
-- **Ends.** The tutor's transcription review is offered (`review: true`, contracts §10.6: two revisions, plausibility flags, a listening question; never pass or fail), then release (`release: true`): album track CF-T v1 with its recording, cover and liner notes. ms.20 "You can now transcribe a standard." The ladder counts the release as an L8 pass, and the gym may now serve another standard at L8.
+- **Ends.** The tutor's transcription review is offered (`review: true`, contracts §10.6: two revisions, plausibility flags, a listening question; never pass or fail), then release (`release: true`): album track CF-T v1 with its recording, cover and liner notes. ms.20 "You finished your standard transcription." A full set of passes without reveals or tutor code counts at L8.
 - **Enjoyment.** A song people have played for a hundred years, in the learner's arrangement, on their record. The take is a minute of listening to it.
 - **Pace.** Start with the transcription. Add drums, choose sounds, keep a phrase to recognise and record a take. An intro and an ending are optional.
 - **Return.** The Coda shows the track on Side A beside the others and says the gym can now serve another standard at L8. In the default order the four lessons of U17, its checkpoint, C7 and the single remain.
@@ -397,7 +397,7 @@ Ladder levels L7 and L8 (Wave 6). The slot rule, the gym session's budget and le
 
 **Moving up the ladder.**
 
-- L6 → L8 (L7 is not a rung to climb): offered once CF-T is released and two L6 songs have a graded pass on two different learner days (wave6.md §5.4). The released CF-T counts as one L8 pass. Before that `ladder.setLevel { level: 8 }` answers 409 with the reason in plain words.
+- L6 → L8 (L7 is not a rung to climb): offered once CF-T is released and two L6 songs have a graded pass on two different learner days (wave6.md §5.4). The released CF-T counts as one L8 pass only if every stage passed without reveals or tutor code. Before that `ladder.setLevel { level: 8 }` answers 409 with the reason in plain words.
 - A graded L8 pass is a standard whose four stages all passed unrevealed. A revealed stage opens the next and the song then does not count.
 - Down a level at any time. L8 is the top of the ladder in the core; the jazz track's transcriptions build on it.
 - Dev seed: `ladder L8` (CF-T released, the ladder at L8 and R1, a second standard with its form and bass passed; Transcribe opens it at the changes stage).

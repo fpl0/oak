@@ -138,6 +138,9 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
   useEffect(() => {
     if (!loaded || finished) return;
     const first = prevStep.current === null;
+    // On the first render the URL effect above may have requested a reachable
+    // earlier step. Let that visit land before mirroring the machine in history.
+    if (first && param !== step && isOnboardingStep(param) && canVisit(ctx, param)) return;
     prevStep.current = step;
     if (param !== step) void navigate({ to: "/onboarding/$step", params: { step }, replace: first });
     // Focus lands on the new screen: its primary action if it took focus, else its heading.

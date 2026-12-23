@@ -53,8 +53,16 @@ test("the first lesson after Quiet setup goes from a heard note to a chosen pian
   await expect(same).toBeEnabled({ timeout: 15000 });
   await same.click();
   await expect(page.getByTestId("quiet-verdict")).toBeVisible();
+  const recall = page.getByRole("button", { name: "Hear the first note alone" });
+  await recall.click();
+  await expect(page.getByTestId("hear-it")).toHaveAttribute("data-playing", "1");
+  await expect(recall).toBeVisible();
   await next(page);
   await stepIs(page, "S6");
+  await page.getByRole("button", { name: "Select last note" }).click();
+  await page.keyboard.insertText("1");
+  await expect(page.getByTestId("lesson-step")).toContainText("The tune ends on D.", { timeout: 30000 });
+  await expect(page.getByTestId("lesson-step")).not.toContainText("over I");
   await page.getByRole("button", { name: "Select last note" }).click();
   await page.keyboard.insertText("7");
   await expect(page.locator(".cm-content")).toContainText("[7 ~ ~ ~]");

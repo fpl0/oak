@@ -93,6 +93,13 @@ describe("analysisOfNormalized", () => {
       expect(analysisOfNormalized(n, opts).bars).toBe(1);
     }
   });
+  test("a three-bar sketch can answer two identical bars with a full bar of silence", async () => {
+    const code = 'mel: note("<c4 c4 ~>").s("piano")';
+    const n = await strudel(code, 3);
+    const a = analysisOfNormalized(n, { code, meter: "4/4", key: null, bars: 3 });
+    expect(a.bars).toBe(3);
+  });
+
   test("a three-beat bar inherits the editor pulse until a tempo expression overrides it", async () => {
     const code = 'mel: note("f4 a4 c5").s("piano")';
     const options = { meter: "3/4" as const, key: null, bars: 3, keepLength: true, defaultBpm: 108 };
@@ -140,6 +147,23 @@ describe("analysisOfNormalized", () => {
       pickup: { units: [1, 1] },
     });
     expect(a).toMatchObject({ bars: 5, bpm: 101, durationSec: 10.1, pickup: { units: [1, 1] } });
+  });
+
+  test("a four-to-eight-bar Make keeps the second pass when only its expression changes", async () => {
+    const line = 'mel: note("<d5 b4 e5 a4>").s("vibes")';
+    const read = async (control: string) => {
+      const code = line + control;
+      return analysisOfNormalized(await strudel(code, 16), {
+        code,
+        meter: "4/4",
+        key: null,
+        bars: 8,
+        minimumBars: 4,
+      }).bars;
+    };
+    expect(await read("")).toBe(4);
+    expect(await read('.gain("<.6!4 .3!4>")')).toBe(8);
+    expect(await read('.lpf("<500!4 2000!4>")')).toBe(8);
   });
 
   test("new music in the lead-in turns a pickup into a complete opening bar", async () => {

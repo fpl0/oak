@@ -17,6 +17,7 @@ import { checkpointMetas } from "../checkpoints.ts";
 import { deckById, familyById } from "../families.ts";
 import { courseGraph, registries } from "../index.ts";
 import { atOrBefore, skillOrderIssues } from "../lib/course.ts";
+import { loadLessons } from "../lib/load.bun.ts";
 import { songById } from "../repertoire/index.ts";
 import { unitSpecs } from "../specs/index.ts";
 import { renderUnit, specBudget } from "../specs/render.ts";
@@ -43,21 +44,24 @@ test("the skill graph is ordered in every legal order (contracts §4.2 rule 1)",
 });
 
 /**
- * Makes that write their own drums, each with its reason (AUTHORING §8 rule 8): a Band's drums would double or
- * flam against them.
+ * Makes that supply their own accompaniment or need space without a Band (AUTHORING §8 rule 8).
  */
 const NO_BAND: Record<string, string> = {
   "U09.L04": "the starter includes its own kick and snare to balance against the rising hats",
   "U09.L06": "an ending is heard in the silence after it; a Band playing on would fill it",
+  "U10.L05": "the starter has a straight kit to match the eighth-note bass in the first two choruses",
+  "U10.L06": "the last chorus keeps the kit from U10.L05 so the ear can follow the new pull home",
+  "U10.L09": "the tune starts alone before the strings and upright bass enter on the first full bar",
   "U11.L07": "the shuffle's swung hats are the learner's; a Band's straight hats would flam against them",
   "U11.L08": "the swung shuffle of U11.L07 again, hats, kick and snare in the learner's code",
+  "U12.L06": "hear the upright bass supply the missing roots under the Rhodes before the song adds drums",
   // U13 Rhythm II: the groove is the lesson, so kick, snare and hats are lines of the learner's code in every
   // step (content/specs/U13.ts, conventions).
   "U13.L01":
     "a push is heard against the learner's own straight kick, snare and hats; the jazz-soul Band swings its ride",
   "U13.L02": "the ghosted snare and the accented hats are the learner's; a Band's drums would double them",
   "U13.L03": "the tune's ties are read against the U13.L01 rhythm section, which is in the learner's code",
-  "U13.L04": "no Band is written in 6/8; the kick and the snare that make the two beats are the learner's",
+  "U13.L04": "the learner places the snare on the second beat of 6/8 and needs to hear that placement alone",
   "U13.L05":
     "the triplets are the learner's piano and hats; band.doo-wop plays the same triplets and would blur them",
   "U13.L06": "the call's drums are the learner's lines, and the answer is written in the same lines",
@@ -71,6 +75,27 @@ const NO_BAND: Record<string, string> = {
   "R2.L05": "the line that drifts and the line that keeps the bar are both the learner's",
   "R3.L05": "the lab tape carries its own clave, bell, kick, bass and piano; a Band would double the groove",
 };
+
+test("the backing and active parts in each Make match its spec", async () => {
+  const { lessons, errors } = await loadLessons();
+  expect(errors).toEqual([]);
+  const plans = new Map(unitSpecs.flatMap((u) => u.lessons.map((l) => [l.id, l.make] as const)));
+  // An omitted track selection plays every part in the Band.
+  const parts = (band: string | false, tracks?: readonly string[]) =>
+    band === false ? false : { band, tracks: [...(tracks ?? bandById.get(band)?.roles ?? [])].sort() };
+  for (const { def, sample } of lessons) {
+    if (sample) continue;
+    const plan = plans.get(def.id);
+    if (!plan) throw new Error(`Missing Make spec for ${def.id}`);
+    const step = def.steps.at(-1);
+    expect([def.id, step?.exercise?.kind]).toEqual([def.id, "code-make"]);
+    const backing = step?.ui.band;
+    expect([def.id, backing && parts(backing.band, backing.tracks)]).toEqual([
+      def.id,
+      parts(plan.band, plan.tracks),
+    ]);
+  }
+});
 
 for (const u of unitSpecs)
   describe(`${u.unit} spec`, () => {

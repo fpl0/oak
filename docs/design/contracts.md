@@ -382,8 +382,8 @@ A capstone opens when the checkpoint named in "Opens after" is passed or soft-pa
 | C4.S2 | C4 Minor Indie Ballad | U10.CP | Chorus cadence with the major V; release. |
 | C5.S1 | C5 12-Bar Shuffle | U11.CP | Changes, shuffle feel and riff. |
 | C5.S2 | C5 12-Bar Shuffle | U11.CP | Second chorus, turnaround, call and response; release. |
-| X2.S1 | X2 Blues Transcription | C5 | Transcribe Careless Love or St. Louis Blues (1914) by ear: bass, then changes. |
-| X2.S2 | X2 Blues Transcription | C5 | Melody, review, release. |
+| X2.S1 | X2 Blues Transcription | C5 | Hear the bass first, then the changes. Check bars 1–12 of Careless Love or St. Louis Blues (1914). |
+| X2.S2 | X2 Blues Transcription | C5 | Check the melody in bars 1–12. For Careless Love, try the closing four bars from memory before comparing them with the opening. Review and release. |
 | C6.S1 | C6 Modal Vamp | U14.CP | Mixolydian or Dorian vamp and characteristic tone. |
 | C6.S2 | C6 Modal Vamp | U14.CP | Melody, groove, release. |
 | C7.S1 | C7 Chromatic Colour | U17.CP | Colour chords: a secondary dominant and ♭VI–♭VII–I. |

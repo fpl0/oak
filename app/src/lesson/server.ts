@@ -24,6 +24,7 @@ import { ONBOARDING_LOOP } from "../onboarding/loop.ts";
 import { U00_LINT } from "../onboarding/services.ts";
 import { writeLength } from "../studio/draft.ts";
 import { analysisForSave } from "../studio/piece-read.ts";
+import { makeMinimumBars } from "./band.ts";
 import type { LessonDeps } from "./machine.ts";
 import { localRung, revealNeeds } from "./model.ts";
 import {
@@ -111,6 +112,7 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
     const meter = ex?.meter ?? o.lesson.meter;
     const pickup = ex?.pickup ?? o.lesson.pickup;
     const range = ex?.kind === "code-make" ? ex.bars : null;
+    const minimumBars = range ? makeMinimumBars(range, band) : 1;
     const defaultBpm =
       (band?.song && o.songTake?.()?.songBpm) ?? (typeof ex?.bpm === "number" ? ex.bpm : o.lesson.bpm);
     const sessionId = o.sessionId();
@@ -131,7 +133,7 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
         key,
         meter,
         bars: range?.[1] ?? 8,
-        minimumBars: range?.[0] ?? 1,
+        minimumBars,
         defaultBpm,
         ...(pickup ? { pickup } : {}),
       });
@@ -175,7 +177,7 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
     if (!save.saved) {
       const { sketch } = await callApi("sketches.create", { body: save.body });
       save.saved = { id: sketch.id, version: sketch.currentVersion };
-      if (!save.body.analysis && range) writeLength(sketch.id, range[0]);
+      if (!save.body.analysis && range) writeLength(sketch.id, minimumBars);
       invalidate("sketches.list", "lessons.sketch", "streak.get");
     }
     return { save, saved: save.saved };

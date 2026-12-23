@@ -26,7 +26,7 @@ import { PartLevels } from "../ui/kit/PartLevels.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { useWorkbenchServices } from "../workbench/services.tsx";
 import { RuleLabel } from "./Checklist.tsx";
-import { exportErrorText, pieceLength, renderableCode } from "./export.ts";
+import { exportErrorText, renderSource } from "./export.ts";
 import { mixParts, partLabel } from "./tracks.ts";
 import type { PieceForm } from "./wave5.ts";
 import type { FoundItem } from "./wave6.ts";
@@ -564,7 +564,7 @@ export function MixCard({
     try {
       // The grader host is loaded on demand: this module's readers stay importable without a worker.
       const { analyzeCode } = await import("../lib/grader-client.ts");
-      const renderable = renderableCode(src, await pieceLength(src, analyzeCode));
+      const score = await renderSource({ code: src }, analyzeCode);
       const list = mixParts(src, band);
       // One render for the mix, then one per part: the bar moves within each render, not only between them.
       let rendered = 0;
@@ -576,7 +576,7 @@ export function MixCard({
         async (solo, signal) => {
           try {
             const piece = await renderPiece({
-              code: renderable,
+              ...score,
               band,
               key: songKey,
               mutes: { muted: new Set(), solo },

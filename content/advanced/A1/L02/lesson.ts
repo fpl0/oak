@@ -104,7 +104,7 @@ const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straigh
 
 export default defineLesson({
   id: "A1.L02",
-  version: 7,
+  version: 8,
   title: "Filters & Filter Envelopes",
   objective: "I can darken a sound with `.lpf()`, make it ring with `.lpq()` and pluck it with `.lpenv()`.",
   key: { tonic: "C", mode: "major" },

@@ -110,7 +110,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U09.L01",
-  version: 8,
+  version: 9,
   title: "Phrases Make Sections",
   objective: "I can hear where a section starts and count a song in four- and eight-bar phrases.",
   key: { tonic: "C", mode: "major" },

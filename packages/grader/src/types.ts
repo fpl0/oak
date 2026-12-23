@@ -117,6 +117,8 @@ export type GraderErrorKind =
 
 export interface GraderErrorInfo {
   kind: GraderErrorKind;
+  /** The worker never became ready. No part of this request ran. */
+  duringStartup?: true;
   phase?: "syntax" | "mini" | "runtime";
   message: string;
   line?: number;

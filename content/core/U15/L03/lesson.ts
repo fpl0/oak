@@ -116,7 +116,7 @@ const LISTEN_AGAIN =
 const earPart = (n: number, form: string, target: Target, other: Target): IdentifyEx => ({
   kind: "identify",
   id: `aimed-at-${target}`,
-  version: 1,
+  version: 2,
   role: "check",
   key: C_MAJOR,
   prompt: `Loop ${n}, in C major. Bar 2 is a visitor. Which chord is it aimed at?`,

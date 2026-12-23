@@ -6,6 +6,7 @@ import { evaluateForGrading, gradeExercise, initRealm, lintOak } from "@oak/grad
 import type { ContentSource } from "../content/types.ts";
 import { realCourse } from "../testing/course.ts";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
+import { checkSlots } from "./capstone-sessions.ts";
 import { coverBars } from "./song-ladder.ts";
 import { standardGaps } from "./standard-ladder.ts";
 import { OAK_STUDIES, studyOf } from "./studies.ts";
@@ -58,7 +59,11 @@ function completeLesson(id: string) {
   });
 }
 
-async function release(capstoneId: "X1" | "X2" | "CF-T", songId: string) {
+async function release(
+  capstoneId: "X1" | "X2" | "CF-T",
+  songId: string,
+  help?: "reveal" | "tutor" | "missing",
+) {
   const { sketch } = await request<{ sketch: { id: string } }>("POST", "/sketches", {
     title: "Test transcription",
     originKind: "capstone",
@@ -70,7 +75,7 @@ async function release(capstoneId: "X1" | "X2" | "CF-T", songId: string) {
     key: null,
     analysis: null,
     note: null,
-    tutorAssisted: false,
+    tutorAssisted: help === "tutor",
     band: null,
     flags: { lockedTools: [], previewTools: [] },
     ranOk: true,
@@ -78,10 +83,32 @@ async function release(capstoneId: "X1" | "X2" | "CF-T", songId: string) {
   const { repos, services } = h.server.deps;
   services.library.patchSketch(sketch.id, { tags: [songId] });
   const at = h.clock.now().toISOString();
+  let first = true;
+  for (const session of h.server.deps.content.capstoneDef(capstoneId)?.sessionDefs ?? []) {
+    for (const { check, stage } of checkSlots(session)) {
+      const revealed = first && help === "reveal";
+      first = false;
+      if (help === "missing") continue;
+      repos.capstoneSessions.saveCheck({
+        capstoneId,
+        checkId: check.id,
+        stage,
+        capstoneSessionId: session.id,
+        bestScore: 1,
+        passed: !revealed,
+        revealed,
+        attempts: 1,
+        sketchId: sketch.id,
+        sketchVersion: 1,
+        lastResult: null,
+        lastAt: at,
+      });
+    }
+  }
   repos.capstones.save({
     capstoneId,
     status: "released",
-    sessions: [],
+    sessions: h.server.deps.content.capstoneSessionIds(capstoneId),
     sketchId: sketch.id,
     trackId: null,
     flavour: null,
@@ -91,6 +118,7 @@ async function release(capstoneId: "X1" | "X2" | "CF-T", songId: string) {
     releasedAt: at,
     updatedAt: at,
   });
+  return sketch.id;
 }
 
 function submit(
@@ -270,6 +298,19 @@ describe("evidence for the next level", () => {
     expect((await state()).history).toMatchObject([{ level: 1, score: 0.88, passed: true }]);
   });
 
+  for (const help of ["reveal", "tutor", "missing"] as const) {
+    test(`an X1 release with ${help} cannot replace hearing a second tune`, async () => {
+      await start(5, [FOLK, OTHER_FOLK, BLUES]);
+      await release("X1", FOLK, help);
+      completeLesson("U11.L05");
+      await finish(OTHER_FOLK);
+      expect(await state()).toMatchObject({ level: 5, levelUp: null, gradedPasses: { "5": 1 } });
+      expect(h.server.deps.repos.capstones.get("X1")?.status).toBe("released");
+      await finish(FOLK);
+      expect((await state()).levelUp?.to).toBe(6);
+    });
+  }
+
   test("a released folk transcription counts once for its tune, with the lesson still required", async () => {
     await start(5, [FOLK, OTHER_FOLK, BLUES]);
     await release("X1", FOLK);
@@ -311,6 +352,60 @@ describe("evidence for the next level", () => {
     await submit(old, { stage: "bass" });
     expect((await state()).levelUp).toBeNull();
     await finish(OTHER_BLUES);
+    expect((await state()).levelUp?.to).toBe(8);
+  });
+
+  test("an assisted release and a later independent X2 count on the day of the independent pass", async () => {
+    await start(6, [BLUES, OTHER_BLUES, STANDARD]);
+    await release("CF-T", STANDARD);
+    const sketchId = await release("X2", OTHER_BLUES, "tutor");
+    h.clock.advance(DAY);
+    await finish(BLUES);
+    expect(await state()).toMatchObject({ gradedPasses: { "6": 1 }, levelUp: null });
+    const { content, services } = h.server.deps;
+    const { sketch } = services.library.addSketchVersion(sketchId, {
+      sessionId: null,
+      code: 'bass: note("c3 f3 g3 c3")',
+      bpm: 96,
+      meter: "4/4",
+      key: null,
+      analysis: null,
+      note: null,
+      tutorAssisted: false,
+      band: null,
+      flags: { lockedTools: [], previewTools: [] },
+      ranOk: true,
+    });
+    const recheck = async () => {
+      for (const session of content.capstoneDef("X2")?.sessionDefs ?? []) {
+        for (const { check, stage } of checkSlots(session)) {
+          await request("POST", `/capstones/X2/checks/${check.id}`, {
+            capstoneSessionId: session.id,
+            sketchId,
+            sketchVersion: sketch.currentVersion,
+            stage,
+            result: gradeResult({ exerciseId: `X2/${check.id}`, mode: "capstone" }),
+          });
+        }
+      }
+    };
+    await recheck();
+    expect(await state()).toMatchObject({ gradedPasses: { "6": 2 }, levelUp: null });
+    services.library.patchSketch(sketchId, { archived: true });
+    const restored = await harness({ content: real, now: h.clock.now().toISOString() });
+    try {
+      restored.server.deps.services.backup.import(services.backup.export(false).bytes);
+      expect(restored.server.deps.services.ladder.state()).toMatchObject({
+        gradedPasses: { "6": 2 },
+        levelUp: null,
+      });
+    } finally {
+      await restored.close();
+    }
+    h.clock.advance(DAY);
+    await recheck();
+    expect((await state()).levelUp).toBeNull();
+    await finish(BLUES);
     expect((await state()).levelUp?.to).toBe(8);
   });
 

@@ -139,6 +139,7 @@ const SIXTEENTHS_LEAN: RubricRule = {
   skills: ["R13"],
   rule: "swing",
   track: "hats",
+  drums: ["hatClosed", "hatOpen"],
   subdivision: 16,
   ratio: [1.35, 2.4],
 };
@@ -154,7 +155,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L02",
-  version: 6,
+  version: 7,
   title: "Swing Ratios",
   objective:
     "I can set how hard a groove swings, from straight to hard swing, on the eighths or the sixteenths.",
@@ -354,7 +355,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "swing-the-sixteenths",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Change the hi-hat's swing call so each pair of sixteenths is long-short, from a light swing up to the triplet feel. Now the call swings the eighths: each half beat moves late as a block, and the sixteenth pairs stay even. Keep the other lines.",
@@ -455,11 +456,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-lean",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Neo-soul lean",
         prompt:
-          "Swing your sixteenths. Required: the hi-hat's sixteenth pairs lean long-short, from a light 3:2 to the triplet's 2:1. Put the same swing on every line that plays sixteenths with it. Your drums and bass then play your song's bridge. Also on the checklist: the swing changes from bar to bar, and a tempo of 76 to 96.",
+          "Give your bridge a long–short feel on the hi-hat’s sixteenth pairs. Aim for 3:2 to 2:1. Bring the kick and bass into that feel by ear. For a changing groove, pattern the swing amount across bars and try a tempo of 76 to 96.",
         skills: [{ skill: "R13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -472,12 +473,13 @@ export default defineLesson({
             skills: ["R13"],
             rule: "swing",
             track: ["hats", "@drums"],
+            drums: ["hatClosed", "hatOpen"],
             subdivision: 16,
             ratio: [1.35, 2.4],
           },
           {
             id: "swing-grows",
-            label: "The swing amount changes from bar to bar, with amounts written in `< >`",
+            label: "You wrote a pattern of swing amounts. Listen for a change between bars.",
             required: false,
             skills: ["R13"],
             rule: "uses",
@@ -553,6 +555,12 @@ export default defineLesson({
           {
             name: "too light to name: .swingBy(.1, 8)",
             response: { code: make(".swingBy(.1, 8)") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "snare rolls in place of the hats",
+            response: { code: make(LEAN).replace("hh*16", "sd*16") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

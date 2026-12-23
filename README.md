@@ -85,6 +85,12 @@ mel: note("c4 d4 e4 g4").s("piano")
 
 Change `g4` to `c4`. Play and stop again. Use **Hear original** and **Hear mine** to compare. Which ending makes the start of the next bar easier to hear? **Add a beat** gives the piano a drummer.
 
+### Write from silence
+
+After your first two lessons, open **Practice → Write from silence**. Imagine a three-note signal, then make one in Studio. The editor starts with just the tempo. Come back after a break and see if you can find the signal again before you play the saved version.
+
+Each of the 28 units opens a new [composition study](docs/practice.md#write-from-silence). By the end you can take that signal through a change of key, pass it between players or turn its rhythm into a groove in seven.
+
 ### Write by ear
 
 The Listening room has **40 challenges and 240 writing takes**. Hear a line in the full band, isolate it, then write it from memory. Stuck on the rhythm? Check just the note starts. Once you have the line, write an answer and save both parts in Studio.
@@ -124,7 +130,8 @@ After [source setup](#run-from-source), use `bun run dev` for the watched server
 
 - [Architecture, test commands and desktop releases](docs/development.md)
 - [Lesson authoring](content/AUTHORING.md) and [Strudel style](content/STYLE.md)
-- [Course review and known gaps](docs/reviews/course-practice.md)
+- [Oak 3.0 curriculum review, evidence and open questions](docs/reviews/oak-3/README.md)
+- [Previous course review](docs/reviews/course-practice.md)
 - [The artwork behind the first lesson](docs/design/first-turn.md)
 
 ## Credits and licences

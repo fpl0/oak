@@ -158,7 +158,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J4.L04",
-  version: 6,
+  version: 7,
   title: "Reading a Standard",
   objective: "I can play a standard's melody and changes from its lead sheet.",
   key: B_FLAT,

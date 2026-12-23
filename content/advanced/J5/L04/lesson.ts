@@ -118,7 +118,7 @@ const DRUMS = { band: "band.blues-12bar", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L04",
-  version: 7,
+  version: 8,
   title: "Reharm Techniques",
   objective: "I can reharmonize a tune with several jazz devices and keep its melody note for note.",
   key: C,

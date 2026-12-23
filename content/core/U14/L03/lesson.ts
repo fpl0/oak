@@ -119,7 +119,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L03",
-  version: 8,
+  version: 9,
   title: "Dorian ♮6",
   objective: "I can turn minor into Dorian by raising its 6th, and write a groove over i and the major IV.",
   key: { tonic: "D", mode: "minor" },

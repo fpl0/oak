@@ -5,7 +5,7 @@ Listen for the same riff on four sounds. The piano starts. Count four beats each
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>Only the piano fades: each note is struck once and dies away. The three synth sounds hold steady for as long as a note lasts, each with its own colour, and bar 3 buzzes hardest.</OnPass>
+<OnPass>Listen for the piano dying away after each strike. The three synths here hold a steadier sound. Did the hollow second bar or the buzzing third catch your ear first?</OnPass>
 </Step>
 
 <Step id="S2">
@@ -19,7 +19,7 @@ A brighter sound can fool your ear into hearing a higher note. Hum the last pian
 <Step id="S3">
 `.s(…)` picks the sound. Besides the piano, Strudel has four basic synth sounds: `sine`, `triangle`, `square` and `sawtooth`.
 
-<Callout kind="tip">Synths play at full strength with no fade, so they sound louder than the piano. A `.gain(.5)` keeps them from drowning the band.</Callout>
+<Callout kind="tip">The same gain can sound louder on one instrument. Start with `.gain(.5)`. Adjust by ear while you compare.</Callout>
 
 <OnPass>Each synth repeats one shape of vibration over and over, and that shape is its **waveform**. A sine is a smooth curve and sounds pure. A sawtooth ramps up and drops, and buzzes. A square jumps between two levels and sounds hollow; a triangle sits between sine and square, soft and round.</OnPass>
 </Step>
@@ -37,11 +37,11 @@ Try doubling the tune. A synth an octave above a piano plays the same letters hi
 
 <Editor exercise="double-it-up" />
 
-<OnPass>Two labelled lines, one line of music. The synth adds shine on top, and the piano still carries the tune.</OnPass>
+<OnPass>Two labelled lines, one line of music. Mute the synth, then bring it back. Can you still hear the piano at the start of each note?</OnPass>
 </Step>
 
 <Step id="S6">
-You can now choose what a line sounds like, not only which notes it plays. Your melody from The Treble Staff is back in the editor, for the first loud part of your song again, and this time it gets a double, the way Oak's version of that part doubles its tune on a second sound. `.transpose(12)` from Moving Melodies puts a copy an octave up without rewriting a note. A line that changes sound from bar to bar, like the riff this lesson began with, is welcome too.
+Double your earlier tune. Try the new voice at the same height, then move it up an octave with `.transpose(12)`. Turn it down until you miss it most when it drops out. Which version leaves more room for the rest of the band?
 
 <Make exercise="one-line-two-colours" />
 

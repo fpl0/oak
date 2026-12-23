@@ -63,7 +63,7 @@ const MINOR = { tonic: "A", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L04",
-  version: 9,
+  version: 10,
   title: "Minor-Key Chords",
   objective:
     "I can name the seven chords of a minor key, i ii° III iv v VI VII, and use its three major chords to lift a minor loop.",

@@ -119,7 +119,7 @@ const singPart = (
 ): SingEx => ({
   kind: "sing",
   id,
-  version: 1,
+  version: 2,
   role: "practice",
   prompt,
   skills: [

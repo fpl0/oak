@@ -68,7 +68,7 @@ const MINOR = { tonic: "C", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L01",
-  version: 8,
+  version: 9,
   title: "The Dark Twin",
   objective:
     "I can turn a tune minor by lowering degrees 3, 6 and 7, and sing the minor scale as do re me fa sol le te.",

@@ -119,6 +119,17 @@ describe("scraps side app", () => {
     await h.close();
   });
 
+  test("one retry key creates one scrap, without merging separate captures of the same line", async () => {
+    const body = { ...LESSON, idempotencyKey: "capture-retry" };
+    const [a, b] = await Promise.all([save(app, body), save(app, body)]);
+    expect(b.id).toBe(a.id);
+    const mismatch = await request(app, "POST", "/api/scraps", { ...body, bpm: 105 });
+    expect(mismatch.status).toBe(409);
+    const c = await save(app, { ...body, idempotencyKey: "another-take" });
+    expect(c.id).not.toBe(a.id);
+    expect(await list(app)).toHaveLength(2);
+  });
+
   test("AC1: current sketch lines are stable index scraps with consts and metadata", async () => {
     const s = await sketch(h);
     const before = all(h.server.deps.db, "SELECT * FROM sketch_versions");

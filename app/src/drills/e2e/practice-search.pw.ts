@@ -130,3 +130,18 @@ test("musical search opens the correct listening example and keeps playable dril
   await expect(search).toHaveValue("");
   await expect(now).toHaveAttribute("aria-pressed", "false");
 });
+
+test("Quiet mode keeps a microphone-only drill out of the first open count", async ({ page }) => {
+  const response = await page.request.put(`${stack.apiURL}/api/voice/quiet`, {
+    headers: { "X-Oak": "1", Origin: stack.baseURL, "Content-Type": "application/json" },
+    data: { quiet: true, scope: "today" },
+  });
+  expect(response.ok()).toBe(true);
+  await openPractice(page, ["U00.L01", "U00.L02"]);
+  const match = page.locator('[data-family="fam.pit.match"]');
+  await expect(match).toContainText("Needs mic");
+  await expect(page.getByTestId("stage-A-count")).toContainText("0 of");
+  await page.getByRole("button", { name: /Ready now/ }).click();
+  await expect(match).toHaveCount(0);
+  await expect(page.getByTestId("practice-listening")).toBeVisible();
+});

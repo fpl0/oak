@@ -62,8 +62,8 @@ export const U10: UnitSpec = {
     'The major V in code. Chord names are the simple way (`chord("<Am Dm E Am>").voicing()`: E is E G♯ B). A stack over `.scale("A2:harmonic:minor")` also gives V, but it turns III into an augmented chord (C E G♯) and VII into vii° (G♯ B D): so a loop that needs both VII and V (the Andalusian cadence) is written in chord names, never in harmonic-minor stacks, and U10.L06 shows the augmented III once as the reason. A melody may use harmonic minor over V and natural minor elsewhere with a patterned `.scale()` (`"<A3:minor!3 A3:harmonic:minor>"`), the idiom U10.L08 extends to melodic minor.',
     'Melodic minor in Strudel is one scale (`melodic:minor`: raised 6 and 7 both ways). U10.L08 teaches the classical rule "raised going up, natural coming down" as a patterned `.scale()` per bar (`"<A3:melodic:minor A3:minor>"`) or as note names; a descending line in melodic minor is not wrong, it is the jazz sound, and the lesson says so.',
     'Words that wait: "mode" and "modal" (U14.L01; say "minor", "the minor scale"), "Dorian", "Phrygian" (U14), "borrowed chord" (U16.L01: U10.L02 says "a chord from the parallel minor" only as plain words, and does not use one), "modulation" (U17.L01; U10.L02 says "move to the twin key"), "secondary dominant" (U15), "dominant seventh" (U11.L04: E7 may be played in C4 as a chord symbol, never named as a type), "swing", "blue note", "pentatonic" (U11), "syncopation" (U13). New terms in U10, one lesson each: natural minor (L01), relative minor and parallel minor (L02, a pair counted once), subtonic (L04), Aeolian (L05), harmonic minor (L06), Andalusian cadence (L07), melodic minor (L08). L03 and L09 introduce none.',
-    'Harmony under a tune is a chord line in the learner\'s code whenever a rule reads it (the grader is not given the Band, AUTHORING §8 rule 5), so every U10 Make plays over `band.axis-4bar` with `tracks: ["drums"]`. There is no minor Band yet: author:CP is asked (apiNotes) for `band.aeolian-4bar` (4/4, A minor, i–VI–III–VII, all four flavours) for checkpoint and gym use; until it exists no lesson needs it.',
-    "Grading (AUTHORING §18.3): the Makes use only implemented rules: `degree-set` (`contains`, judged in the declared minor key: L01, L03, L08), `ends-on-degree` (L02), `contains-rn` (L04, L06 with `mustResolve`), `progression` with `schema` (L05 `schema.aeolian`, L07 `schema.andalusian`) and `matches` (L09). A Make whose rule counts degrees or numerals does not invite another key. Code steps that write a minor line are `events` matches (`absolute` when the letters are the point, `octave-free` otherwise); chord steps are `pcset` per onset; numeral answers are `rn-palette` with the exercise's minor `key`.",
+    "The learner’s code supplies any harmony the grader reads. L01–04 and L07–08 use only the drums of `band.axis-4bar`. The choruses in L05–06 carry their own straight kit. In L09 the pickup precedes the strings and bass.",
+    "The Makes use `chart-phrase` in L01–03, L05 and L07–08, `triad-phrase` in L04 and `minor-turn` in L06. L09 compares the complete melody with `matches`, keeping its rhythm and allowing octave changes.",
     "Staff and scaffolds (AUTHORING §6, U08–U10 row): degrees on the roll (they now read ♭3 ♭6 ♭7 in minor), lead sheet on the staff, numerals in the chord band. A minor key signature is its relative major's (A minor: none; D minor: B♭; E minor: F♯); the raised 6 and 7 appear as accidentals (G♯, F♯ in A minor), engraved by @oak/notation from the key (wave5.md §3.3). U10's Play from the page step is U10.L09 S5: a phrase of Go Down Moses on the staff only, written in code.",
     'Singing: syllables with numbers shown (contracts §8.3), do-based minor (me, le, te; la and ti for the raised 6 and 7), `labels: "syllables"`, `fallback: "identify"`; never graded, never gating. Quiet mode replaces each sing step with naming the degrees; U10.L09\'s sight-singing becomes naming the phrase\'s last three degrees from the lead sheet.',
     "Ear training (stage E, contracts §2.9, §7.3): `fam.key.mode` (major or minor) is seeded in U10.L01 at level 1; `fam.deg.fet-minor` (minor degrees after a minor cadence) in U10.L03 at level 1, its 6 and 7 categories opening at U10.L06; `fam.har.bass` level 5 (bass degree in minor) is played in U10.L04; `fam.har.schema` level 3 (Aeolian and Andalusian among the loops) in U10.L07; `fam.mel.dictation` level 7 and `fam.mel.sight` level 4 (both gated at U10.L01) are reviewed in U10.L09. `deck.key.signature`'s eight minor cards open at U10.L02.",
@@ -590,10 +590,9 @@ export const U10: UnitSpec = {
           why: "`chart-phrase` checks Am, F, C, G in both turns, bass roots at each change and a moving tune. A chord can repeat within its bar and the tune can answer itself.",
         },
         suggestions: ["the tune ends on A (`ends-on-degree`)", "the tune stays within an octave (`range`)"],
-        band: "band.axis-4bar",
-        tracks: ["drums"],
+        band: false,
         flavours:
-          "Drums from the Band in the flavour's kit (indie puts the snare on 3: a half-time ballad feel); jazz-soul swaps `fingerbass` for `upright`; sevenths by name pass on the triad core.",
+          "The first two choruses have a kit in the starter. Its straight hats sit with the finger bass in eighths. A second kit could blur that pulse.",
       },
       srs: [
         { family: "fam.har.progression", mode: "review-if-due", level: 4 },
@@ -700,10 +699,9 @@ export const U10: UnitSpec = {
           "G♯, the raised seventh, in the tune (`degree-set`)",
           "the tune ends on A (`ends-on-degree`)",
         ],
-        band: "band.axis-4bar",
-        tracks: ["drums"],
+        band: false,
         flavours:
-          "Drums from the Band; seventh symbols wait for U11.L04 and U12.L01, so jazz-soul plays the triads on `rhodes`; funk keeps `fingerbass`.",
+          "Keep the kit from L05 in the revised chorus so the ear can follow how E major pulls home to Am. Oak’s fallback sketch includes the same straight beat.",
       },
       srs: [
         { family: "fam.har.rn", mode: "review-if-due", level: 3 },
@@ -1013,17 +1011,16 @@ export const U10: UnitSpec = {
         required: {
           rule: "matches",
           label: "The tune is the spiritual's phrase",
-          why: 'Compare the complete first line, pickup included, with `matches` on `mel` using `pitch: "key-relative"`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]` and `durations: true`. At `min: 0.9` a single slip passes. Two G naturals replacing the raised 7s fail.',
+          why: 'Compare the complete first line, pickup included, with `matches` on `mel` using `pitch: "octave-free"`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]` and `durations: true`. At `min: 0.9` a single slip passes. Two G naturals replacing the raised 7s fail.',
         },
         suggestions: [
           "an echo on the tune (`uses` `tb.delay`)",
           'the strings or a Rhodes under it (`sounds`, `anyOf: ["snd.strings", "snd.rhodes"]`)',
           "four parts or more (`tracks`, `min: 4`)",
         ],
-        band: "band.axis-4bar",
-        tracks: ["drums"],
+        band: false,
         flavours:
-          "The Band's drums are optional here (the pad and the bass carry the pulse); jazz-soul swaps `piano` for `rhodes`.",
+          "Let the pickup sound alone. The strings and upright bass rest until the first full bar. There is no drum count under the tune.",
       },
       srs: [
         { family: "fam.mel.dictation", mode: "review-if-due", level: 7 },
@@ -1094,7 +1091,7 @@ export const U10: UnitSpec = {
       "U10.CP follows GYM.08 and U11.L01 in the default order (session 113), so it always falls on a later day than U10.L09; passing or soft-passing it opens C4 and A2 (contracts §2.4, §2.6) and shows milestone ms.12.",
       "Gated: S05 S06 S07 S08 H07 H08 H09; level-setting: E10 (content/checkpoints.ts).",
       "Keys differ from the lessons on purpose (E minor, D minor): the checkpoint asks for the idea in a key the learner has not drilled. Every item names its key; nothing asks for a key signature with more than three accidentals.",
-      "The checkpoint's Make plays over `band.axis-4bar` drums until author:CP adds `band.aeolian-4bar`; its chords are in the learner's code either way.",
+      "The checkpoint Make uses the straight drums of `band.aeolian-4bar`. The learner writes the chords and decides how to come home after the first four bars.",
     ],
   },
   capstones: [

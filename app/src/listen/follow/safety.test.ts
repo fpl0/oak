@@ -25,6 +25,14 @@ test("a differently spelled line keeps the same pitches and its own voice in bot
   }
 });
 
+test("a trailing comment cannot swallow the piano or the instrument used in Studio", async () => {
+  for (const end of [" // my notes", '; // try .s("rhodes")', " /* take */;"]) {
+    const line = `note("c4 d4 e4")${end}`;
+    expect((await hear(music(band, line, false))).map((e) => e.s)).toEqual(Array(3).fill("piano"));
+    expect((await hear(replySong(band, line).code, 2)).map((e) => e.s)).toEqual(Array(6).fill(band.lead));
+  }
+});
+
 test("noise, drums, silence and a missing attack cannot stand in for three pitches", async () => {
   for (const code of [
     'note("g4 f4 a4").s("white pink brown")',

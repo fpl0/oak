@@ -30,7 +30,7 @@
 // because the unit's harmony is U12's sevenths by name (every U13 starter writes C^7 Am7 F^7 G7 or Dm7 G7), not a
 // kit's colour: Cmaj7 C E G B, Am7 C E G A, Fmaj7 F A C E, G7 B D F G, Dm7 C D F A, voiced close and low under the
 // tune; the choruses lift to Dm7 F A C D and G7 F G B D. Wherever one of these is struck, the bass sounds its root
-// (Am7 is C6 and Dm7 is F6 without it). The guitar plays triads above them, which read alone (C: G C E, Am: A C E,
+// (Am7 is C6 and Dm7 is F6 without it). The guitar plays three-note shapes (C: G C E, Am: C A E,
 // F: F A C, G: G B D, Dm: F A D). The tune and the bass touch no chord or guitar note a half step away, at any length,
 // in any flavour (AUTHORING §13 asks it of held notes): the tune has no C over Cmaj7 or G7, no F over Cmaj7, Am7 or
 // Fmaj7, no B under the C of Am7 or Dm7. That holds against the learner's own Rhodes too (`chord(changes).voicing()`:
@@ -121,7 +121,7 @@ interface Chord {
 }
 const CHORD: Readonly<Record<ChordName, Chord>> = {
   C: { r: "c2", f: "g2", o: "c3", low: "g3,b3,c4,e4", gtr: "g3,c4,e4" },
-  Am: { r: "a1", f: "e2", o: "a2", low: "g3,a3,c4,e4", gtr: "a3,c4,e4" },
+  Am: { r: "a1", f: "e2", o: "a2", low: "g3,a3,c4,e4", gtr: "c3,a3,e4" },
   F: { r: "f1", f: "c2", o: "f2", low: "f3,a3,c4,e4", gtr: "f3,a3,c4" },
   G: { r: "g1", f: "d2", o: "g2", low: "f3,g3,b3,d4", high: "g3,b3,d4,f4", gtr: "g3,b3,d4" },
   Dm: { r: "d2", f: "a2", o: "d3", low: "f3,a3,c4,d4", high: "a3,c4,d4,f4", gtr: "f3,a3,d4" },
@@ -631,7 +631,7 @@ const POP: Kit = {
 const INDIE: Kit = {
   bank: "rockkit",
   sounds: { bass: "ebass", chords: "cleangtr", lead: "organ", gtr: "acgtr" },
-  gain: { kick: 0.24, snare: 0.24, hats: 0.15, perc: 0.14, bass: 0.3, chords: 0.21, lead: 0.84, gtr: 0.29 },
+  gain: { kick: 0.24, snare: 0.24, hats: 0.15, perc: 0.14, bass: 0.3, chords: 0.21, lead: 0.84, gtr: 0.26 },
   room: 0.3,
   lpf: 750,
   kick: {
@@ -1101,9 +1101,8 @@ export const U13_SONG = defineUnitSong({
       GROOVE,
       "oak",
       "Your groove, its Rhodes chords pushed ahead of the beat, plays the intro, both verses and the ending.",
-      // The guitar's chops (a sixteenth, clipped to half) play the song's chords on the "and"s. A learner who writes
-      // other chords (U13.L01's "beyond the brief" test, F^7 Em7 Dm7 G7) meets one in verse2 and the ending a half
-      // step away (Em7's B under Am's C); kept anyway, since a guitar this step claimed would never come back.
+      // Put C below the B of an alternate Em7. That way the guitar plays a major 7th
+      // below that note, clearing the minor second between the players in the upper register.
       ["lead", "gtr"],
     ),
     take(

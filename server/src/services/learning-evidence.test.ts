@@ -601,3 +601,57 @@ test("the ledger waits for a performance and two days on every part of a combine
   expect(repos.lessons.attemptsOfStep(echo, "S2")[0]?.passed).toBe(false);
   expect(repos.mastery.evidenceOf("V01").map((e) => e.score)).toEqual([0, 1, 1, 1]);
 });
+
+describe("direct performance behind a playing claim", () => {
+  for (const [claim, id, first, second, make] of [
+    ["cd.code.polyrhythm", "R2.L04", ["R2.L03", "S4"], ["R2.L04", "S5"], "S6"],
+    ["cd.code.coltrane-changes", "J5.L05", ["J5.L03", "S5"], ["J5.L04", "S2"], "S4"],
+    ["cd.code.first-loop", "U00.L01", ["U00.L02", "S2"], ["U00.L02", "S4"], "S5"],
+  ] as const) {
+    for (const help of [false, true])
+      test(`${claim} needs an independent Make even after two days of identification (tutor ${help})`, async () => {
+        const { repos, services } = h.server.deps;
+        for (const source of [id, first[0], second[0]])
+          repos.lessons.saveProgress({ ...services.gates.lessonProgress(source), status: "in_progress" });
+        const send = async (lesson: string, step: string, tutor = false) => {
+          const ex = services.course.step(lesson, step).exercise;
+          if (!ex) throw Error(step);
+          const parts = ex.kind === "all" ? ex.parts : [ex];
+          const responses = parts.map((p) => {
+            const pass = p.tests.find((t) => t.expect === "pass");
+            if (!pass) throw Error(step);
+            return pass.response;
+          });
+          const response = ex.kind === "all" ? { parts: responses } : responses[0];
+          await attempt(lesson, step, response as StepAttemptCreate["response"], { tutor });
+        };
+        await send(first[0], first[1]);
+        h.clock.advanceDays(1);
+        await send(second[0], second[1]);
+        await send(id, make, help);
+        repos.lessons.saveProgress({
+          ...services.gates.lessonProgress(id),
+          status: "completed",
+          completedAt: h.clock.now().toISOString(),
+        });
+        const status = () => {
+          services.cando.evaluate({ sourceId: id, evidence: { kind: "lesson", id } });
+          return repos.cando.history(claim).at(-1)?.status;
+        };
+        expect(status()).toBe(help ? "emerging" : "solid");
+      });
+  }
+});
+
+test("onboarding saves a sketch without a grade and the next independent Make can demonstrate loop editing", async () => {
+  const { services, repos } = h.server.deps;
+  await services.onboarding.put({ finished: true });
+  expect(repos.lessons.attemptsOfStep("U00.L01", "S5")).toHaveLength(0);
+  const status = () => services.cando.list().find((c) => c.candoId === "cd.code.first-loop")?.status;
+  await attempt("U00.L02", "S2", { answer: { choice: ["a"] } });
+  h.clock.advanceDays(1);
+  await attempt("U00.L02", "S4", { answer: { choice: ["b"] } });
+  expect(status()).toBe("emerging");
+  await attempt("U00.L02", "S6", { code: 'mel: n("0 2 4 0").scale("C4:major")' });
+  expect(status()).toBe("solid");
+});

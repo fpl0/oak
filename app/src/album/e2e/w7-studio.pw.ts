@@ -106,6 +106,41 @@ test("Side B: AC1 on its own side; Export renders a WAV of the version with its 
   expect(errors.filter((e) => !/501|Not Implemented/.test(e))).toEqual([]);
 });
 
+test("the exported WAV keeps the second, louder bar of a commented loop", async ({ page }) => {
+  await blockHmr(page);
+  await seedOrSkip(page, "AC2 open");
+  await page.route(/\/api\/album\/tracks\/[^/]+\/versions\/\d+\/source$/, async (route) => {
+    const response = await route.fetch();
+    const json = {
+      ...(await response.json()),
+      code: 'setcpm(120/4)\nkeys: note("c4*4").s("sine").gain("<.1 .6>"); // answer louder',
+      band: null,
+      mutes: {},
+    };
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/album");
+  await page.locator("section[data-side='A'] li[data-track]").first().getByRole("link").first().click();
+  const [file] = await Promise.all([
+    page.waitForEvent("download", { timeout: 60_000 }),
+    page.getByTestId("export-wav").click(),
+  ]);
+  const bytes = (await import("node:fs")).readFileSync(await file.path());
+  const rate = bytes.readUInt32LE(24);
+  expect(bytes.readUInt32LE(40)).toBeGreaterThanOrEqual(4 * rate * 4);
+  // Sample the middle second of each bar, away from fade-in and release.
+  const level = (bar: number) => {
+    let power = 0;
+    for (let i = 0; i < rate; i++) {
+      const frame = Math.floor((2 * bar + 0.5) * rate) + i;
+      power += (bytes.readInt16LE(44 + 4 * frame) / 32768) ** 2;
+    }
+    return Math.sqrt(power / rate);
+  };
+  expect(level(0)).toBeGreaterThan(0.001);
+  expect(level(1)).toBeGreaterThan(level(0) * 2);
+});
+
 test("the whole course complete: the album says so, both sides as records, Play everything", async ({
   page,
 }) => {

@@ -1,11 +1,13 @@
 import { scrapCode } from "@oak/content-kit";
 import { tempoLine, tempoOfCode } from "@oak/theory";
 import { Ear, Play, Square } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import { barNames, practiceRange } from "../lib/practice-starts.ts";
 import { usePreview } from "../lib/use-preview.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { chipName } from "../workbench/chip-words.ts";
+import { pieceSpan } from "../workbench/piece-span.ts";
+import type { WorkbenchListening } from "../workbench/Workbench.tsx";
 import { useStepHost } from "./frame.tsx";
 import { type MakePair, type PracticeStart, practiceStarts } from "./make-practice.ts";
 
@@ -23,12 +25,14 @@ function practiceCue(pair: MakePair, chordSource?: string) {
 export function MakePractice({
   pair,
   code,
+  listening,
   onStart,
   onFocus,
   onSwitch,
 }: {
   pair: MakePair | null;
   code: string;
+  listening: RefObject<WorkbenchListening | null>;
   onStart(start: PracticeStart): void;
   onFocus(range: MakePair["range"]): void;
   onSwitch(): void;
@@ -52,6 +56,23 @@ export function MakePractice({
     const track = section?.track ?? (chordSource ? pair.label : null);
     const solo = second && track ? scrapCode(pair.first.code, track) : null;
     const bpm = tempoOfCode(pair.first.code, meter) ?? defaultBpm;
+    // Keep the live editor untouched. The other draft gets the same backing,
+    // mutes and loop, even when today's part starts halfway through a song.
+    const hearOther = () => {
+      const bench = listening.current;
+      if (!bench?.editor || bench.editor.disposed) return;
+      const { editor } = bench;
+      const draft = editor.recordingSource();
+      const otherCode = second ? pair.first.code : pair.second.code;
+      void toggle({
+        id: other,
+        name: other,
+        draft: { ...draft, code: otherCode },
+        mutes: editor.getMutes(),
+        fromBar: bench.region?.from ?? 0,
+        bars: bench.region?.bars ?? pieceSpan(otherCode, draft.lessonCtx.loopBars),
+      });
+    };
     const listenInPlace = (alone: boolean) =>
       void toggle({
         id: alone ? "alone" : "in-place",
@@ -130,18 +151,8 @@ export function MakePractice({
               )
             }
             data-testid="hear-other-draft"
-            title="Play the other draft once, without the band"
-            onClick={() =>
-              void toggle({
-                id: other,
-                name: other,
-                code: second ? pair.first.code : pair.second.code,
-                bpm: tempoOfCode(second ? pair.first.code : pair.second.code, meter) ?? defaultBpm,
-                bars: loopBars,
-                meter,
-                lint: h.workbench.lint,
-              })
-            }
+            title="Play the other draft once with the current backing and mix"
+            onClick={hearOther}
           >
             {playing === other ? (loading ? "Cancel" : "Stop") : `Hear ${other.toLowerCase()}`}
           </Button>

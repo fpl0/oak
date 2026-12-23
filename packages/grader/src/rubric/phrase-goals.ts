@@ -4,7 +4,8 @@ import { R, type Rat, rat } from "@oak/content-kit";
 import { keyFromScaleCtx, noteToMidi, parseStrudelInterval, scalePcs } from "@oak/theory";
 import { inCycles, locAt, mod12, onsets, pitched, ratKey, simultaneities } from "../analyze/events.ts";
 import { soundingNotes } from "../analyze/instrument-pitch.ts";
-import { melodyLine, type Note } from "../analyze/melody.ts";
+import { keyFromContext } from "../analyze/key.ts";
+import { melodyLine, motifReuse, type Note } from "../analyze/melody.ts";
 import { periodOf, selectTrack, tracksOfRole } from "../analyze/tracks.ts";
 import {
   type AstNode,
@@ -308,7 +309,14 @@ const melodyShape: CorrectionRule = (n, ctx, p) => {
         ? yes("The first half pauses on G")
         : fail("Try leaving the melody on G, degree 5, in bar 4", rat(3));
     }
-    if (!motion(line)) return fail("Move between at least two note names on the melody line");
+    // Both halves need a melody. A note held across the midpoint can start the answer.
+    for (const start of [0, 4]) {
+      const half = line.filter(
+        (e) => R.lt(e.onset, rat(start + 4)) && R.lt(rat(start), R.add(e.onset, e.dur)),
+      );
+      if (!motion(half))
+        return fail(`Use two different note names in bars ${start + 1}–${start + 4}`, rat(start));
+    }
     const period = periodOf(tune, 8, bars);
     if (period < 8)
       return fail("Vary a pitch or rhythm so the melody takes eight bars before it repeats", rat(period));
@@ -475,9 +483,22 @@ const clashRelease: CorrectionRule = (n, ctx) => {
     : fail("Play B and F at the same moment on keys. Try [b3,f4] in bar 2", rat(1));
 };
 
-const riffReplies: CorrectionRule = (n, ctx) => {
-  const mel = melodyLine(heard(n, "mel", 12));
+const riffReplies: CorrectionRule = (n, ctx, p) => {
+  const calls = heard(n, "mel", 12);
+  const mel = melodyLine(calls);
   const vox = melodyLine(heard(n, "vox", 12));
+  // In the checkpoint a call may follow the harmony. Compare each return with
+  // bars 1–2, including rhythm, never with an incidental repeat in the answers.
+  const moved =
+    p.allowTransposition === true
+      ? motifReuse(mel, 2, {
+          shape: "either",
+          key: keyFromContext(calls) ?? ctx.key ?? null,
+          minSimilarity: 1,
+          figure: true,
+          fromOpening: true,
+        }).reusedAt
+      : [];
   const replyShapes = new Set<string>();
   let opening = "";
   for (const start of [0, 4, 8]) {
@@ -502,9 +523,9 @@ const riffReplies: CorrectionRule = (n, ctx) => {
     }
     const here = signature(call, start, true);
     if (!start) opening = here;
-    else if (here !== opening)
+    else if (here !== opening && !moved.includes(start))
       return no(ctx, "mel")(
-        `Repeat the notes and rhythm of bars 1–2 in bars ${start + 1}–${start + 2}`,
+        `Repeat the ${p.allowTransposition ? "shape" : "notes"} and rhythm of bars 1–2 in bars ${start + 1}–${start + 2}`,
         rat(start),
       );
     const answer = signature(reply, start + 2);

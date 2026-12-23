@@ -30,6 +30,25 @@ Open an unlocked sound, scale, chord or code example in **Toolbox**. Choose **Tr
 
 Try four evenly spaced hi-hats with one accent. Predict which beat will stand out. Can you move the accent without moving a note?
 
+### Write from silence
+
+After **Find the Home Note**, try **Practice → Write from silence**. Choose a piece and read the listening question. Imagine a possible answer. Listen with all the parts together, then pick one part if it’s hard to follow. Some players wait a bar or two before coming in.
+
+**Start with just the tempo** opens your own sketch. Try to make the sound in your head first. If you need a way in, **Listen, compare and revisit** offers the example and, in the early studies, a small Strudel technique. Play to keep a version. Change one thing, listen again and name the version for the reason you kept it. There’s no grade.
+
+Come back to the same brief in Practice. **Continue** opens the earlier sketch. **Begin another take** gives you a fresh editor. Before playing anything, recall a phrase and write what you remember. **Hear earlier piece** plays up to four bars of a saved idea without putting its code in front of you. Try moving its rhythm to a different player or changing one fairly certain ending into a question.
+
+When you see **Play it live**, let the whole sketch loop. Change one note while it plays. Choose **Next bar** before the downbeat and listen for the new note. If you miss the change, count another bar. Repeat with a single voice alone and bring the other parts back one at a time.
+
+For a performance outside Oak, try replacing two labelled lines with a single expression in Strudel.
+
+```js
+setcpm(72/2)
+stack(note("a4 ~ e4 ~").s("sine"), note("d3 a2").s("triangle"))
+```
+
+Here one cycle lasts two dotted beats. Hear the second bass note meet the E. Which part could change without hiding that meeting? Use built-in synths if the other setup lacks your samples. Bring over your own expressions and decide how to count the cycle.
+
 ## Practice by ear
 
 **Quick ear practice** in Practice, Studio or the tutor panel runs locally. Compare two loops before looking at their code and predict a third. In Studio, the exercise follows your meter. Try counting the three beats of *The orchard gate* in 3/4, then the two sways of *Across the harbour* in 6/8.
@@ -88,6 +107,8 @@ To write a reply, save a version and choose **Write in Studio → Write an answe
 **Goals** opens with G then G. Start with a track, write a project with your own steps or count lessons, practice days or sessions. Pin a goal to Today. Link a recording and a Studio sketch to move between a transcription and your own answer.
 
 **Capstones** can start with just the tempo, or with the melody or chord changes the brief calls for. Tap over four bars of pulse, add an empty part and put the first sound in yourself. You can hear Oak’s example without replacing your draft. Each finished project becomes an album track you can export offline.
+
+On the last composing session, open **Final listen**. Describe what you want someone to hear, then play without looking at the code. Mark a moment and try changing the passage. Would you keep the change? A good reason can be as short as “I left the last beat free so the bass could answer.” These private notes don’t affect release. For transcription projects, use **Check your hearing** to choose a detail to retry.
 
 **The Oak** shows skills as leaves. **What’s next** opens the suggested activity. The review scheduler caps the daily warm-up. Your main streak counts weeks in which you met your goal. Rest days are banked, and you can repair a missed day within 48 hours.
 

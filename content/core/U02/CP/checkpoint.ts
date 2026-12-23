@@ -7,7 +7,7 @@ import { type CheckpointDef, defineCheckpoint } from "@oak/content-kit";
 
 const T = `setcpm(96/4)\n\n`;
 const mel = (notes: string, extra = "") => `${T}mel: note("${notes}")${extra}.s("piano")`;
-const wave = (sound: string) => `${T}mel: note("c4 e4 g4 e4").s("${sound}").gain(.5)`;
+const wave = (sound: string) => `${T}mel: note("g4 d4 f4 e4").s("${sound}").gain(.5)`;
 
 /** Before U03.L02 the grader's melody feedback is worded in degrees; say it in places and letters. */
 const LETTER_FEEDBACK = {
@@ -24,7 +24,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U02"],
   gated: ["P01", "P02", "P03", "P04", "P05", "P06", "N02", "D01"],
   levelSetting: ["E02", "V01"],
-  version: 5,
+  version: 6,
   authored: [
     {
       kind: "code-modify",
@@ -93,7 +93,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "identify",
       id: "which-is-square",
-      version: 2,
+      version: 3,
       role: "checkpoint",
       prompt:
         "Listen to the same four notes twice, first on A and then on B. Pick the square wave. You can play either sound separately.",
@@ -136,13 +136,13 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     kind: "code-make",
     id: "checkpoint-line",
     title: "Your melody",
-    version: 2,
+    version: 3,
     role: "checkpoint",
     prompt:
-      "Write a melody over the band in note names like `e4`. Aim for 2–4 bars. Use at least five different pitches on one line and let it run for at least two bars before it repeats. Try `piano` or `plainkeys`. Sharps and flats are optional.",
+      "Imagine a call and reply over the band. Write both on one line using note names with octave numbers. Use at least five different pitches. Let the melody run for two or more bars before it repeats. Aim for 2–4 bars.",
     skills: [{ skill: "P02", w: 1 }],
     hints: null,
-    code: { starter: mel("<[c4 e4 g4 e4] [c4 e4 g4 ~]>") },
+    code: { starter: mel("c4") },
     bars: [2, 4],
     saveAs: "sketch",
     rubric: [
@@ -168,13 +168,19 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     ],
     tests: [
       {
-        name: "the starter: three notes",
+        name: "the starter gives one pitch",
+        response: { code: mel("c4") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the old three-note starter",
         response: { code: mel("<[c4 e4 g4 e4] [c4 e4 g4 ~]>") },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
       {
-        name: "minimal: two more notes",
+        name: "two bars with five different pitches",
         response: { code: mel("<[c4 e4 g4 e4] [f4 a4 g4 ~]>") },
         expect: "pass",
       },

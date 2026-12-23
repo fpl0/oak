@@ -62,7 +62,7 @@ const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L02",
-  version: 5,
+  version: 6,
   title: "Roman Numerals",
   objective:
     "I can name the chords of a major key with Roman numerals, I ii iii IV V vi vii°, and play a loop from them in any key.",

@@ -156,6 +156,10 @@ export interface SrsWorkingState {
     releasedFamilies?: number;
     releasedFacts?: number;
     restReturned?: boolean;
+    /** Graded facts on this learner day, excluding quick recalls. */
+    factAnswers?: number;
+    /** Answers since the first "a little more" request. Absent during the warm-up. */
+    extraFacts?: number;
   };
   /** Credits of the last composite trials of each graduated member, newest last. */
   compositeCredits: Record<string, number[]>;
@@ -216,6 +220,8 @@ export interface SrsLearnerPort {
   debtSkills(): SkillId[];
   /** Skills the next lesson builds on. */
   nextLessonSkills(): SkillId[];
+  /** An explicit request to shelve a card survives changes in microphone availability. */
+  isShelved?(id: string): boolean;
   /** Active (`open` or `in_rehab`) leeches for cooldown throttling and rehab slot planning. */
   activeLeeches?(): ReadonlyMap<
     string,
@@ -223,6 +229,8 @@ export interface SrsLearnerPort {
   >;
   /** The latest learner day with recorded activity: today never runs backwards past it (`monotonicDay`). */
   dayFloor?(): string | null;
+  /** Count the just-recorded fact answer and credit each completed set to this learner day. */
+  recordFact?(day: string, previous: number | undefined): number;
   /**
    * The kinds of the next `n` sessions of the learner's course (the New block of each), for the intake
    * throttle: checkpoint and capstone days have shorter warm-ups. Fewer than `n` when the course runs out.
@@ -386,11 +394,24 @@ export class SrsService {
     const s: SrsWorkingState = structuredClone({ ...EMPTY_SRS_STATE, ...(this.deps.state.get() ?? {}) });
     s.today = { ...EMPTY_SRS_STATE.today, ...s.today, deckIntro: { ...(s.today.deckIntro ?? {}) } };
     const day = this.day(now);
-    if (s.today.day !== day) s.today = { day, agains: 0, newFamilies: 0, newFacts: 0, deckIntro: {} };
+    if (s.today.day !== day)
+      s.today = { day, agains: 0, newFamilies: 0, newFacts: 0, deckIntro: {}, factAnswers: 0 };
     return s;
   }
   private saveState(s: SrsWorkingState): void {
     this.deps.state.put(s);
+  }
+
+  /** Count answers in commit order, even after a restart or at identical clock readings. */
+  extraFacts(now: Date, begin: boolean, legacy: () => number): number {
+    const s = this.loadState(now);
+    if (s.today.extraFacts !== undefined) return s.today.extraFacts;
+    const count = legacy();
+    if (begin) {
+      s.today.extraFacts = count;
+      this.saveState(s);
+    }
+    return count;
   }
 
   // --- reading ---
@@ -601,11 +622,7 @@ export class SrsService {
       return true;
     for (const d of Object.values(s.deferUntil)) if (dayIndex(d) <= today) return true;
     const cfg = this.governor();
-    if (!cfg.quiet) {
-      for (const stored of this.deps.store.cards({ status: "paused", kind: "family" })) {
-        if (this.deps.catalog.family(stored.card.id as FamilyId)?.mic === true) return true;
-      }
-    }
+    if (!cfg.quiet && this.pausedByQuiet().length > 0) return true;
     const backlog = s.backlogUntil !== null && dayIndex(s.backlogUntil) >= today;
     if (!backlog && s.recallPending.length > 0) return true;
     if (this.deps.store.cards({ status: "deferred" }).length > 0) return true;
@@ -621,6 +638,16 @@ export class SrsService {
       if (s.deckHeldSince !== null) return true;
     }
     return false;
+  }
+
+  private pausedByQuiet() {
+    return this.deps.store
+      .cards({ status: "paused", kind: "family" })
+      .filter(
+        ({ card }) =>
+          this.deps.catalog.family(card.id as FamilyId)?.mic === true &&
+          !this.deps.learner.isShelved?.(card.id),
+      );
   }
 
   /**
@@ -659,8 +686,7 @@ export class SrsService {
     // Production cards seeded while the learner was in Quiet mode were created paused (contracts §8.5). Once
     // the mic is back they join the deferred queue and are released like any other waiting family.
     if (!cfg.quiet)
-      for (const stored of this.deps.store.cards({ status: "paused", kind: "family" })) {
-        if (this.deps.catalog.family(stored.card.id as FamilyId)?.mic !== true) continue;
+      for (const stored of this.pausedByQuiet()) {
         this.deps.store.setCardStatus(stored.card.id, "deferred", now.toISOString());
         s.deferredSeq[stored.card.id] = ++s.seq;
       }
@@ -1215,6 +1241,11 @@ export class SrsService {
     });
     // The Again cascade counts cards entering relearning today (contracts §7.9).
     if (rating === 1 && c.state === 2) s.today.agains++;
+    if (c.kind === "fact" && req.drillSessionId === null && !req.factSession?.recallOf) {
+      if (s.today.extraFacts !== undefined) s.today.extraFacts++;
+      if (this.deps.learner.recordFact)
+        s.today.factAnswers = this.deps.learner.recordFact(s.today.day, s.today.factAnswers);
+    }
     delete s.deferUntil[c.id];
 
     let levelChange: "promoted" | "demoted" | null = null;
